@@ -8,7 +8,7 @@ import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao.RequestedDraft;
 
 public interface IssueKnowledgeBlo {
-    NewKnowledge.Created create(RequestActor actor, UUID caseId, String key, IssueKnowledge input);
+    NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input);
     Optional<RequestedDraft> nextRequested();
     void draftRequested(RequestedDraft request);
     void failRequested(UUID event, String code);

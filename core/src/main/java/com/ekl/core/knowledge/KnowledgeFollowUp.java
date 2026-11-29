@@ -11,15 +11,15 @@ public final class KnowledgeFollowUp {
     private KnowledgeFollowUp() {
     }
 
-    public record CaseRef(UUID id, String title) {
+    public record IssueRef(UUID id, String title) {
     }
 
     /** A system suggestion to turn on AI knowledge for a representative Case. It never drafts or publishes. */
-    public record Candidate(UUID id, String signal, List<CaseRef> cases, OffsetDateTime createdAt, long rowVersion,
+    public record Candidate(UUID id, String signal, List<IssueRef> issues, OffsetDateTime createdAt, long rowVersion,
                             boolean canPromote) {
     }
 
-    public record Promote(@JsonProperty("issue_id") UUID caseId, @JsonProperty("expected_version") Long expectedVersion) {
+    public record Promote(@JsonProperty("issue_id") UUID issueId, @JsonProperty("expected_version") Long expectedVersion) {
     }
 
     public record Dismiss(String reason, @JsonProperty("expected_version") Long expectedVersion) {

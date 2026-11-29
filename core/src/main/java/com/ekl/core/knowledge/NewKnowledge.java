@@ -10,7 +10,7 @@ public record NewKnowledge(String title, String kind, String body, @JsonProperty
                            @JsonProperty("acl_id") UUID acl, @JsonProperty("sharing_scope") String sharing) {
     public record Source(@JsonProperty("source_role") String role,
                          @JsonProperty("document_version_id") UUID document,
-                         @JsonProperty("issue_id") UUID caseId, @JsonProperty("outcome_id") UUID outcome,
+                         @JsonProperty("issue_id") UUID issueId, @JsonProperty("outcome_id") UUID outcome,
                          @JsonProperty("source_locator") String locator) {
     }
 

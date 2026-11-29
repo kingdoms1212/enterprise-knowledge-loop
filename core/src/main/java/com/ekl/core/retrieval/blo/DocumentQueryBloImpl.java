@@ -62,8 +62,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         var entry = actor.context() != null ? actor.context() : login.current(actor);
         commands.lockOrganizationForQuery(entry.organizationId());
         var session = login.current(actor);
-        if (request.caseId() != null) {
-            var read = authorization.checkRead(session, request.caseId(), "ISSUE");
+        if (request.issueId() != null) {
+            var read = authorization.checkRead(session, request.issueId(), "ISSUE");
             if (!read.allowed() || read.emergency()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
@@ -90,7 +90,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         var auditReason = scopes.isEmpty() ? "ALL_FILTERED" : result.outcomeReason();
-        dao.record(session, pipeline, request.caseId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
+        dao.record(session, pipeline, request.issueId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
                 latency, result, auditReason, retrieved, sent);
         return result;
     }

@@ -15,7 +15,7 @@ public final class KnowledgeWorkspace {
      * replaced by a newer published version: the knowledge stays readable under its own policy and dependencies,
      * but it needs review and cannot be submitted or approved on the old evidence.
      */
-    public record Source(UUID documentId, UUID caseId, String title, Integer versionNumber, String locator,
+    public record Source(UUID documentId, UUID issueId, String title, Integer versionNumber, String locator,
                          boolean current) {
     }
 

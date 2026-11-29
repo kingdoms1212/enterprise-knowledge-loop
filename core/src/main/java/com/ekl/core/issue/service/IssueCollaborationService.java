@@ -8,9 +8,9 @@ import com.ekl.common.support.CommandResult;
 import com.ekl.core.issue.IssueCollaboration;
 
 public interface IssueCollaborationService {
-    IssueCollaboration.Tasks forCase(RequestActor actor, UUID caseId);
+    IssueCollaboration.Tasks forIssue(RequestActor actor, UUID issueId);
     List<IssueCollaboration.Task> received(RequestActor actor);
-    CommandResult request(RequestActor actor, UUID caseId, String key, IssueCollaboration.Request input);
+    CommandResult request(RequestActor actor, UUID issueId, String key, IssueCollaboration.Request input);
     CommandResult transition(RequestActor actor, UUID taskId, String command, IssueCollaboration.Transition input);
     IssueCollaboration.Records records(RequestActor actor, UUID taskId);
     UUID opinion(RequestActor actor, UUID taskId, IssueCollaboration.Opinion opinion);

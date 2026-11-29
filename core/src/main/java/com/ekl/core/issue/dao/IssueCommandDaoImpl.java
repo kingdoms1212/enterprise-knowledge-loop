@@ -132,38 +132,38 @@ class IssueCommandDaoImpl implements IssueCommandDao {
     }
 
     @Override
-    public void setKnowledge(UUID caseId, long version, boolean enabled, UUID actor) {
+    public void setKnowledge(UUID issueId, long version, boolean enabled, UUID actor) {
         jdbc.sql("""
                 update casework.issues set knowledge_requested = :enabled,
                     knowledge_requested_by = case when :enabled then cast(:actor as uuid) end,
                     knowledge_requested_at = case when :enabled then now() end, row_version = row_version + 1
                  where id = :id and row_version = :version
-                """).param("enabled", enabled).param("actor", actor).param("id", caseId).param("version", version).update();
+                """).param("enabled", enabled).param("actor", actor).param("id", issueId).param("version", version).update();
     }
 
     @Override
-    public void bumpVersion(UUID caseId) {
+    public void bumpVersion(UUID issueId) {
         jdbc.sql("update casework.issues set row_version = row_version + 1 where id = :id")
-                .param("id", caseId).update();
+                .param("id", issueId).update();
     }
 
     @Override
-    public Optional<LockedCase> lock(UUID organization, UUID id) {
+    public Optional<LockedIssue> lock(UUID organization, UUID id) {
         return jdbc.sql("""
                 select c.department_id, c.state, c.current_decision_id, c.knowledge_requested, c.row_version
                 from casework.issues c join iam.resource_policies p on p.resource_id = c.id
                 where c.id = :id and c.organization_id = :org for update of c, p
                 """).param("org", organization).param("id", id)
-                .query((row, index) -> new LockedCase(row.getObject(1, UUID.class), row.getString(2),
+                .query((row, index) -> new LockedIssue(row.getObject(1, UUID.class), row.getString(2),
                         row.getObject(3, UUID.class), row.getBoolean(4), row.getLong(5))).optional();
     }
 
     @Override
-    public Optional<HandlerContext> handlerContext(UUID organization, UUID caseId) {
+    public Optional<HandlerContext> handlerContext(UUID organization, UUID issueId) {
         return jdbc.sql("""
                 select department_id, handler_id, state from casework.issues
                  where id = :id and organization_id = :org
-                """).param("id", caseId).param("org", organization)
+                """).param("id", issueId).param("org", organization)
                 .query((row, index) -> new HandlerContext(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
                         row.getString(3))).optional();
     }
@@ -185,13 +185,13 @@ class IssueCommandDaoImpl implements IssueCommandDao {
     }
 
     @Override
-    public void changeHandler(UUID caseId, UUID handler, UUID actor, String reason) {
+    public void changeHandler(UUID issueId, UUID handler, UUID actor, String reason) {
         jdbc.sql("update casework.issues set handler_id = :handler, row_version = row_version + 1 where id = :id")
-                .param("handler", handler).param("id", caseId).update();
+                .param("handler", handler).param("id", issueId).update();
         jdbc.sql("""
                 insert into casework.issue_assignments (issue_id, handler_id, assigned_by, reason)
                 values (:id, :handler, :actor, :reason)
-                """).param("id", caseId).param("handler", handler).param("actor", actor).param("reason", reason).update();
+                """).param("id", issueId).param("handler", handler).param("actor", actor).param("reason", reason).update();
     }
 
     @Override
@@ -222,7 +222,7 @@ class IssueCommandDaoImpl implements IssueCommandDao {
     }
 
     @Override
-    public void recordDecision(UUID id, LockedCase row, UUID decision, UUID actor) {
+    public void recordDecision(UUID id, LockedIssue row, UUID decision, UUID actor) {
         var next = "IN_ACTION".equals(row.state()) ? "IN_ACTION" : "DECIDED";
         jdbc.sql("""
                 update casework.issues set current_decision_id = :decision, state = :state, row_version = row_version + 1
@@ -297,7 +297,7 @@ class IssueCommandDaoImpl implements IssueCommandDao {
     }
 
     @Override
-    public void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note, boolean knowledge) {
+    public void close(UUID id, LockedIssue row, UUID actor, UUID decision, String type, String note, boolean knowledge) {
         jdbc.sql("""
                 update casework.issues set state = 'CLOSED', closed_reason = 'COMPLETED',
                     close_type = :type, close_note = :note, current_decision_id = :decision, row_version = row_version + 1,

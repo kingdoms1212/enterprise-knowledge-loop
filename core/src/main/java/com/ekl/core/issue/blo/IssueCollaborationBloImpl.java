@@ -41,14 +41,14 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public IssueCollaboration.Tasks forCase(RequestActor actor, UUID caseId) {
+    public IssueCollaboration.Tasks forIssue(RequestActor actor, UUID issueId) {
         var session = login.current(actor);
-        var row = tasks.recordContext(session.organizationId(), caseId).orElseThrow(this::notFound);
+        var row = tasks.recordContext(session.organizationId(), issueId).orElseThrow(this::notFound);
         var owner = row.department();
-        requirePrimaryRead(session, caseId, owner);
-        boolean canManage = mayManage(session, caseId, owner);
-        boolean canRequest = canManage && !"CLOSED".equals(row.state()) && tasks.supportsCollaboration(caseId);
-        return new IssueCollaboration.Tasks(tasks.forCase(session.organizationId(), caseId), canRequest, canManage,
+        requirePrimaryRead(session, issueId, owner);
+        boolean canManage = mayManage(session, issueId, owner);
+        boolean canRequest = canManage && !"CLOSED".equals(row.state()) && tasks.supportsCollaboration(issueId);
+        return new IssueCollaboration.Tasks(tasks.forIssue(session.organizationId(), issueId), canRequest, canManage,
                 canRequest ? tasks.targetDepartments(session.organizationId(), owner) : List.of());
     }
 
@@ -60,25 +60,25 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public CommandResult request(RequestActor actor, UUID caseId, String key, IssueCollaboration.Request input) {
+    public CommandResult request(RequestActor actor, UUID issueId, String key, IssueCollaboration.Request input) {
         var session = login.current(actor);
         commands.lockWork(session.organizationId());
-        var row = cases.lock(session.organizationId(), caseId).orElseThrow(this::notFound);
-        requirePrimaryRead(session, caseId, row.department());
-        if (!mayManage(session, caseId, row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var row = cases.lock(session.organizationId(), issueId).orElseThrow(this::notFound);
+        requirePrimaryRead(session, issueId, row.department());
+        if (!mayManage(session, issueId, row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var note = CommandRules.required(input.note(), 4000);
         var type = CommandRules.required(input.type(), 20);
         if (!TASK_TYPES.contains(type) || input.department() == null) throw invalid();
         boolean required = !Boolean.FALSE.equals(input.required());
         var hash = CommandRules.digest(input.department(), type, required, note, input.dueAt());
-        return commands.once(session, "POST /cases/" + caseId + "/department-tasks", key, hash, 201, () -> {
+        return commands.once(session, "POST /issues/" + issueId + "/department-tasks", key, hash, 201, () -> {
             requireOpen(row);
-            if (!tasks.supportsCollaboration(caseId)) throw conflict();
+            if (!tasks.supportsCollaboration(issueId)) throw conflict();
             boolean validDepartment = tasks.targetDepartments(session.organizationId(), row.department()).stream()
                     .anyMatch(department -> department.id().equals(input.department()));
             if (!validDepartment) throw invalid();
             var request = new IssueCollaboration.Request(input.department(), type, required, note, input.dueAt());
-            var id = tasks.create(session, caseId, row.department(), request);
+            var id = tasks.create(session, issueId, row.department(), request);
             tasks.addTransition(id, null, "REQUESTED", session.accountId(), null);
             return new CommandResult(id, null, 0L);
         });
@@ -89,11 +89,11 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         var session = login.current(actor);
         commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
-        var row = cases.lock(session.organizationId(), task.caseId()).orElseThrow(this::notFound);
+        var row = cases.lock(session.organizationId(), task.issueId()).orElseThrow(this::notFound);
         boolean fromPrimary = "cancel".equals(command) || "request".equals(command);
         if (fromPrimary) {
-            requirePrimaryRead(session, task.caseId(), row.department());
-            if (!mayManage(session, task.caseId(), row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            requirePrimaryRead(session, task.issueId(), row.department());
+            if (!mayManage(session, task.issueId(), row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         } else {
             requireTargetWrite(session, task);
         }
@@ -121,9 +121,9 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     public IssueCollaboration.Records records(RequestActor actor, UUID taskId) {
         var session = login.current(actor);
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
-        var context = tasks.recordContext(session.organizationId(), task.caseId()).orElseThrow(this::notFound);
-        boolean ownCase = primaryRead(session, task.caseId(), context.department());
-        if (!ownCase && !targetAccess(session, task, "READ")) throw notFound();
+        var context = tasks.recordContext(session.organizationId(), task.issueId()).orElseThrow(this::notFound);
+        boolean ownIssue = primaryRead(session, task.issueId(), context.department());
+        if (!ownIssue && !targetAccess(session, task, "READ")) throw notFound();
         var entries = new ArrayList<>(tasks.entries(taskId));
         for (var reference : tasks.references(taskId)) {
             var source = cases.readablePublishedSource(session.organizationId(),
@@ -133,7 +133,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
                         (reference.document() == null ? reference.knowledge() : reference.document()).toString()));
             }
         }
-        boolean canRespond = !"CLOSED".equals(context.state()) && !ownCase && targetAccess(session, task, "COMMENT");
+        boolean canRespond = !"CLOSED".equals(context.state()) && !ownIssue && targetAccess(session, task, "COMMENT");
         boolean writable = canRespond && isWorking(task.status());
         return new IssueCollaboration.Records(canRespond, writable, writable && context.decision() != null, entries);
     }
@@ -172,7 +172,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         var session = login.current(actor);
         commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
-        var row = cases.lock(session.organizationId(), task.caseId()).orElseThrow(this::notFound);
+        var row = cases.lock(session.organizationId(), task.issueId()).orElseThrow(this::notFound);
         requireTargetWrite(session, task);
         requireOpen(row);
         if (!isWorking(task.status())) throw conflict();
@@ -185,7 +185,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     private boolean targetAccess(SessionContext session, IssueCollaboration.Task task, String action) {
-        return auth.allowsTaskAccess(session, task.caseId(), task.id(), action);
+        return auth.allowsTaskAccess(session, task.issueId(), task.id(), action);
     }
 
     private boolean primaryRead(SessionContext session, UUID id, UUID department) {
@@ -226,7 +226,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         return "ACCEPTED".equals(status) || "IN_PROGRESS".equals(status);
     }
 
-    private void requireOpen(IssueCommandDao.LockedCase row) {
+    private void requireOpen(IssueCommandDao.LockedIssue row) {
         if ("CLOSED".equals(row.state())) throw conflict();
     }
 
@@ -242,5 +242,5 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
-    private record Work(SessionContext session, IssueCollaboration.Task task, IssueCommandDao.LockedCase row) {}
+    private record Work(SessionContext session, IssueCollaboration.Task task, IssueCommandDao.LockedIssue row) {}
 }

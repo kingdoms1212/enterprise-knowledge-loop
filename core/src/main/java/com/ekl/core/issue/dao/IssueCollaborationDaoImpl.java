@@ -32,11 +32,11 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     }
 
     @Override
-    public List<IssueCollaboration.Task> forCase(UUID organization, UUID caseId) {
+    public List<IssueCollaboration.Task> forIssue(UUID organization, UUID issueId) {
         return jdbc.sql(TASK + """
-                 and t.issue_id = :caseId
+                 and t.issue_id = :issueId
                  order by (t.status in ('COMPLETED', 'CANCELLED')), t.requested_at desc, t.id desc limit 100
-                """).param("org", organization).param("caseId", caseId).query(this::task).list();
+                """).param("org", organization).param("issueId", issueId).query(this::task).list();
     }
 
     @Override
@@ -57,24 +57,24 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     }
 
     @Override
-    public Optional<RecordContext> recordContext(UUID organization, UUID caseId) {
+    public Optional<RecordContext> recordContext(UUID organization, UUID issueId) {
         return jdbc.sql("""
                 select department_id, state, current_decision_id from casework.issues
-                 where id = :caseId and organization_id = :org
-                """).param("caseId", caseId).param("org", organization)
+                 where id = :issueId and organization_id = :org
+                """).param("issueId", issueId).param("org", organization)
                 .query((row, i) -> new RecordContext(row.getObject(1, UUID.class), row.getString(2),
                         row.getObject(3, UUID.class))).optional();
     }
 
     @Override
-    public boolean supportsCollaboration(UUID caseId) {
+    public boolean supportsCollaboration(UUID issueId) {
         return jdbc.sql("""
                 select count(distinct entry.action) = 2 and count(*) filter (where entry.effect = 'DENY') = 0
                   from iam.resource_policies policy
                   join iam.policy_template_entries entry on entry.template_id = policy.template_id
-                 where policy.resource_id = :caseId and policy.acl_origin = 'TEMPLATE'
+                 where policy.resource_id = :issueId and policy.acl_origin = 'TEMPLATE'
                    and entry.subject_kind = 'TASK_DEPARTMENTS' and entry.action in ('READ', 'COMMENT')
-                """).param("caseId", caseId).query(Boolean.class).single();
+                """).param("issueId", issueId).query(Boolean.class).single();
     }
 
     @Override
@@ -89,15 +89,15 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     }
 
     @Override
-    public UUID create(SessionContext session, UUID caseId, UUID primary, IssueCollaboration.Request input) {
+    public UUID create(SessionContext session, UUID issueId, UUID primary, IssueCollaboration.Request input) {
         return jdbc.sql("""
                 insert into casework.issue_department_tasks (organization_id, issue_id, requested_by_department_id,
                     requested_by_user_id, department_id, task_type, required, request_note, due_at)
-                values (:org, :caseId, :primary, :actor, :target, :type, :required, :note, :due)
+                values (:org, :issueId, :primary, :actor, :target, :type, :required, :note, :due)
                 on conflict (issue_id, department_id, task_type) where status not in ('COMPLETED','CANCELLED')
                     do nothing
                 returning id
-                """).param("org", session.organizationId()).param("caseId", caseId).param("primary", primary)
+                """).param("org", session.organizationId()).param("issueId", issueId).param("primary", primary)
                 .param("actor", session.accountId()).param("target", input.department()).param("type", input.type())
                 .param("required", input.required()).param("note", input.note()).param("due", input.dueAt())
                 .query(UUID.class).optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
@@ -132,8 +132,8 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     public UUID addOpinion(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Opinion opinion) {
         var id = jdbc.sql("""
                 insert into casework.opinions (issue_id, author_id, department_id, stance, department_task_id)
-                values (:caseId, :actor, :department, :stance, :task) returning id
-                """).param("caseId", task.caseId()).param("actor", actor).param("department", task.departmentId())
+                values (:issueId, :actor, :department, :stance, :task) returning id
+                """).param("issueId", task.issueId()).param("actor", actor).param("department", task.departmentId())
                 .param("stance", opinion.stance()).param("task", task.id()).query(UUID.class).single();
         jdbc.sql("""
                 insert into casework.opinion_revisions (opinion_id, revision_no, author_id, stance, body)
@@ -147,8 +147,8 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     public UUID addAction(IssueCollaboration.Task task, UUID actor, UUID decision, String description) {
         return jdbc.sql("""
                 insert into casework.actions (issue_id, decision_id, assignee_id, description, department_task_id)
-                values (:caseId, :decision, :actor, :description, :task) returning id
-                """).param("caseId", task.caseId()).param("decision", decision).param("actor", actor)
+                values (:issueId, :decision, :actor, :description, :task) returning id
+                """).param("issueId", task.issueId()).param("decision", decision).param("actor", actor)
                 .param("description", description).param("task", task.id()).query(UUID.class).single();
     }
 
@@ -157,9 +157,9 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
         return jdbc.sql("""
                 insert into casework.issue_references (issue_id, department_task_id, reference_type, document_version_id,
                     knowledge_version_id, selection_origin, usage_type, reason, added_by, policy_hash_at_use)
-                values (:caseId, :task, :type, :document, :knowledge, 'USER_SELECTED', :usage, :reason, :actor, :hash)
+                values (:issueId, :task, :type, :document, :knowledge, 'USER_SELECTED', :usage, :reason, :actor, :hash)
                 on conflict do nothing returning id
-                """).param("caseId", task.caseId()).param("task", task.id())
+                """).param("issueId", task.issueId()).param("task", task.id())
                 .param("type", reference.document() == null ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
                 .param("document", reference.document()).param("knowledge", reference.knowledge())
                 .param("usage", reference.usage()).param("reason", reference.reason()).param("actor", actor)

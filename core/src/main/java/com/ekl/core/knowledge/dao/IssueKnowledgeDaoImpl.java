@@ -74,8 +74,8 @@ class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
     public UUID outcome(ClosedCase source, String applicability) {
         return jdbc.sql("""
                 insert into casework.outcomes (issue_id, decision_id, result, summary, applicability)
-                values (:caseId, :decision, 'NO_ACTION', :summary, :applicability) returning id
-                """).param("caseId", source.id()).param("decision", source.decision())
+                values (:issueId, :decision, 'NO_ACTION', :summary, :applicability) returning id
+                """).param("issueId", source.id()).param("decision", source.decision())
                 .param("summary", source.note()).param("applicability", applicability).query(UUID.class).single();
     }
 
@@ -90,8 +90,8 @@ class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
     }
 
     @Override
-    public Optional<UUID> organization(UUID caseId) {
-        return jdbc.sql("select organization_id from casework.issues where id = :id").param("id", caseId)
+    public Optional<UUID> organization(UUID issueId) {
+        return jdbc.sql("select organization_id from casework.issues where id = :id").param("id", issueId)
                 .query(UUID.class).optional();
     }
 

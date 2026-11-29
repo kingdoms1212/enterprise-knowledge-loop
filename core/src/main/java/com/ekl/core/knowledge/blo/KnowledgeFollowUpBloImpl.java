@@ -56,8 +56,8 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
             dao.createCandidate("NO_EVIDENCE_REPEAT", group);
             created++;
         }
-        for (var caseId : dao.collaborationWithoutKnowledge(windowDays)) {
-            dao.createCandidate("MULTI_DEPT", List.of(caseId));
+        for (var issueId : dao.collaborationWithoutKnowledge(windowDays)) {
+            dao.createCandidate("MULTI_DEPT", List.of(issueId));
             created++;
         }
         return created;
@@ -70,7 +70,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         if (department == null) return List.of();
         boolean mayPromote = auth.hasRole(session, "DECIDE", department) && auth.hasRole(session, "CREATE", department);
         return dao.openCandidates(session.organizationId(), department).stream().map(row -> {
-            var cases = dao.candidateCases(row.id());
+            var cases = dao.candidateIssues(row.id());
             return cases.stream().allMatch(item -> readable(session, item.id(), "ISSUE"))
                     ? new KnowledgeFollowUp.Candidate(row.id(), row.signal(), cases, row.createdAt(), row.rowVersion(),
                             mayPromote)
@@ -85,14 +85,14 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
         if (!auth.hasRole(session, "DECIDE", row.department()) || !auth.hasRole(session, "CREATE", row.department())
-                || input.caseId() == null || !auth.check(session, input.caseId(), "ISSUE", "DECIDE").allowed()) {
+                || input.issueId() == null || !auth.check(session, input.issueId(), "ISSUE", "DECIDE").allowed()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (dao.candidateCases(id).stream().noneMatch(item -> item.id().equals(input.caseId()))) {
+        if (dao.candidateIssues(id).stream().noneMatch(item -> item.id().equals(input.issueId()))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        dao.promote(id, row.rowVersion(), input.caseId());
-        return new CommandResult(input.caseId(), null, row.rowVersion() + 1);
+        dao.promote(id, row.rowVersion(), input.issueId());
+        return new CommandResult(input.issueId(), null, row.rowVersion() + 1);
     }
 
     @Override
@@ -138,7 +138,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         var row = dao.lockCandidate(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.department().equals(department(session))
-                || dao.candidateCases(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))) {
+                || dao.candidateIssues(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if (!"OPEN".equals(row.status())) throw new ResponseStatusException(HttpStatus.CONFLICT);

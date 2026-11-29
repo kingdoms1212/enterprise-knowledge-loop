@@ -29,14 +29,14 @@ class KnowledgeDraftDaoImpl implements KnowledgeDraftDao {
                 select c.id, 'ISSUE', p.owner_department_id, p.classification_level
                 from casework.outcomes o join casework.issues c on c.id = o.issue_id
                 join iam.resource_policies p on p.resource_id = c.id
-                where o.id = :source and c.id = :caseId and o.state = 'VERIFIED' and c.state = 'CLOSED'
+                where o.id = :source and c.id = :issueId and o.state = 'VERIFIED' and c.state = 'CLOSED'
                   and p.organization_id = :org and p.classification_level is not null
                 for share of c, o, p
                 """;
         var statement = jdbc.sql(query).param("org", organization)
                 .param("source", source.document() != null ? source.document() : source.outcome());
-        if (source.caseId() != null) {
-            statement.param("caseId", source.caseId());
+        if (source.issueId() != null) {
+            statement.param("issueId", source.issueId());
         }
         return statement.query((row, index) -> new SourcePolicy(row.getObject(1, UUID.class), row.getString(2),
                 row.getObject(3, UUID.class), row.getInt(4))).optional();
@@ -63,7 +63,7 @@ class KnowledgeDraftDaoImpl implements KnowledgeDraftDao {
                 insert into knowledge.knowledge_sources (version_id, document_version_id, issue_id,
                     outcome_id, source_locator, source_role)
                 values (:version, :document, :case, :outcome, jsonb_build_object('location', cast(:locator as text)), :role)
-                """).param("version", version).param("document", source.document()).param("case", source.caseId())
+                """).param("version", version).param("document", source.document()).param("case", source.issueId())
                 .param("outcome", source.outcome()).param("locator", source.locator()).param("role", source.role()).update();
         jdbc.sql("""
                 insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)

@@ -21,8 +21,8 @@ class IssueCollaborationServiceImpl implements IssueCollaborationService {
 
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public IssueCollaboration.Tasks forCase(RequestActor actor, UUID caseId) {
-        return blo.forCase(actor, caseId);
+    public IssueCollaboration.Tasks forIssue(RequestActor actor, UUID issueId) {
+        return blo.forIssue(actor, issueId);
     }
 
     @Override
@@ -33,8 +33,8 @@ class IssueCollaborationServiceImpl implements IssueCollaborationService {
 
     @Override
     @Transactional
-    public CommandResult request(RequestActor actor, UUID caseId, String key, IssueCollaboration.Request input) {
-        return blo.request(actor, caseId, key, input);
+    public CommandResult request(RequestActor actor, UUID issueId, String key, IssueCollaboration.Request input) {
+        return blo.request(actor, issueId, key, input);
     }
 
     @Override

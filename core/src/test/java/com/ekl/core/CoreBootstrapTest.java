@@ -1196,7 +1196,7 @@ class CoreBootstrapTest {
         var listed = authRequest(client, "GET", "/api/v1/knowledge-candidates", null, cookie, null);
         assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
         var candidate = java.util.stream.StreamSupport.stream(JSON.readTree(listed.body()).spliterator(), false)
-                .filter(item -> item.get("cases").toString().contains(caseId.toString())).findFirst().orElseThrow();
+                .filter(item -> item.get("issues").toString().contains(caseId.toString())).findFirst().orElseThrow();
         assertThat(candidate.get("signal").asString()).isEqualTo("MULTI_DEPT");
         assertThat(followUps.detect()).isZero();
         var promoted = authRequest(client, "POST", "/api/v1/knowledge-candidates/" + candidate.get("id").asString()

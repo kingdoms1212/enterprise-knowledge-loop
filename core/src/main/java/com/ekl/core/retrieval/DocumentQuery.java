@@ -9,7 +9,7 @@ public final class DocumentQuery {
     private DocumentQuery() {
     }
 
-    public record Request(String question, @JsonProperty("top_k") Integer topK, @JsonProperty("issue_id") UUID caseId) {
+    public record Request(String question, @JsonProperty("top_k") Integer topK, @JsonProperty("issue_id") UUID issueId) {
     }
 
     public record Response(@JsonProperty("request_id") UUID requestId, String status,

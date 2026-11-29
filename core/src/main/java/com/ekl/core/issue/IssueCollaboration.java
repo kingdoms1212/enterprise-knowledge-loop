@@ -16,7 +16,7 @@ public final class IssueCollaboration {
     public record Transition(@JsonProperty("expected_version") Long version, @JsonProperty("assignee_id") UUID assignee,
                              @JsonProperty("completion_note") String completion, String reason) {}
 
-    public record Task(UUID id, UUID caseId, UUID departmentId, String department, String type, boolean required,
+    public record Task(UUID id, UUID issueId, UUID departmentId, String department, String type, boolean required,
                        String status, String note, String completion, OffsetDateTime dueAt, UUID assignee,
                        long rowVersion, String lastReason) {}
 

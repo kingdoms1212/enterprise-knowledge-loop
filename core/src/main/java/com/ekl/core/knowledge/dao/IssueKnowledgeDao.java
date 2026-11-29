@@ -13,12 +13,12 @@ public interface IssueKnowledgeDao {
     void requireApplicability(UUID outcome, String applicability);
     UUID outcome(ClosedCase source, String applicability);
     Optional<RequestedDraft> claimRequested();
-    Optional<UUID> organization(UUID caseId);
+    Optional<UUID> organization(UUID issueId);
     Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler);
     void finishRequested(UUID event);
     void failRequested(UUID event, String code);
 
-    record RequestedDraft(UUID event, UUID caseId) {}
+    record RequestedDraft(UUID event, UUID issueId) {}
 
     record ClosedCase(String title, UUID id, UUID handler, UUID department, Integer classification, long revision, String state,
                       String closeType, String note, UUID decision, UUID outcome, String result,

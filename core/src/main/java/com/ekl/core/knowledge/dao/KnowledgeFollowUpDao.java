@@ -20,11 +20,11 @@ public interface KnowledgeFollowUpDao {
 
     List<Row> openCandidates(UUID organization, UUID department);
 
-    List<KnowledgeFollowUp.CaseRef> candidateCases(UUID candidate);
+    List<KnowledgeFollowUp.IssueRef> candidateIssues(UUID candidate);
 
     Optional<Row> lockCandidate(UUID organization, UUID candidate);
 
-    void promote(UUID candidate, long version, UUID caseId);
+    void promote(UUID candidate, long version, UUID issueId);
 
     void dismiss(UUID candidate, long version, String reason);
 

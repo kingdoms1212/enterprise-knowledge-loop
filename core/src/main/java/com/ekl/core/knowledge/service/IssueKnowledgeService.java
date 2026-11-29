@@ -8,7 +8,7 @@ import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao.RequestedDraft;
 
 public interface IssueKnowledgeService {
-    NewKnowledge.Created create(RequestActor actor, UUID caseId, String key, IssueKnowledge input);
+    NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input);
 
     /** Next Case whose AI knowledge setting asked for a draft at close time. */
     Optional<RequestedDraft> nextRequested();

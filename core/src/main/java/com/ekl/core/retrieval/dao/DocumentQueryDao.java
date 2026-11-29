@@ -16,6 +16,6 @@ public interface DocumentQueryDao {
     List<UUID> indexed(UUID organization, String type);
     List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question, Pipeline pipeline, String vector, int limit);
     boolean isCurrent(UUID organization, Hit hit);
-    void record(SessionContext session, Pipeline pipeline, UUID caseId, byte[] questionHash, int latency,
+    void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
                 Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context);
 }

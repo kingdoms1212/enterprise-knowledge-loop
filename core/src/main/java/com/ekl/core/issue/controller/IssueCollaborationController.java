@@ -31,8 +31,8 @@ class IssueCollaborationController {
     }
 
     @GetMapping("/issues/{id}/department-tasks")
-    public IssueCollaboration.Tasks forCase(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
-        return collaboration.forCase(RequestActor.from(request, auth), id);
+    public IssueCollaboration.Tasks forIssue(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
+        return collaboration.forIssue(RequestActor.from(request, auth), id);
     }
 
     @GetMapping("/department-tasks")

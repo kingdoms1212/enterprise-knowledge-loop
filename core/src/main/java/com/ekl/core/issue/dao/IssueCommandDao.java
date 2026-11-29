@@ -17,24 +17,24 @@ public interface IssueCommandDao {
     Optional<UUID> removableLink(UUID organization, UUID issue, UUID link);
     void removeLink(UUID link, UUID actor, String reason);
     void closeDuplicate(UUID id, String state, long version, UUID actor, String note);
-    void bumpVersion(UUID caseId);
-    void setKnowledge(UUID caseId, long version, boolean enabled, UUID actor);
+    void bumpVersion(UUID issueId);
+    void setKnowledge(UUID issueId, long version, boolean enabled, UUID actor);
     Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler);
-    Optional<LockedCase> lock(UUID organization, UUID id);
-    Optional<HandlerContext> handlerContext(UUID organization, UUID caseId);
+    Optional<LockedIssue> lock(UUID organization, UUID id);
+    Optional<HandlerContext> handlerContext(UUID organization, UUID issueId);
     List<IssueChange.HandlerOption> handlers(UUID organization, UUID department);
-    void changeHandler(UUID caseId, UUID handler, UUID actor, String reason);
+    void changeHandler(UUID issueId, UUID handler, UUID actor, String reason);
     boolean validAnalysis(UUID id, UUID analysis);
     boolean unfinishedTasks(UUID id);
     UUID addDecision(UUID id, UUID actor, UUID previous, UUID analysis, String decision, String reason);
-    void recordDecision(UUID id, LockedCase row, UUID decision, UUID actor);
+    void recordDecision(UUID id, LockedIssue row, UUID decision, UUID actor);
     void addOutcome(UUID id, UUID decision, IssueChange.Outcome outcome);
     Optional<PublishedSource> publishedSource(UUID organization, IssueChange.Reference reference);
     Optional<PublishedSource> readablePublishedSource(UUID organization, IssueChange.Reference reference);
     void recordReference(UUID id, UUID actor, UUID decision, IssueChange.Reference reference, PublishedSource source);
-    void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note, boolean knowledge);
+    void close(UUID id, LockedIssue row, UUID actor, UUID decision, String type, String note, boolean knowledge);
 
-    record LockedCase(UUID department, String state, UUID decision, boolean knowledgeRequested, long version) {
+    record LockedIssue(UUID department, String state, UUID decision, boolean knowledgeRequested, long version) {
     }
 
     record LinkTarget(UUID id, String state, String closedReason) {}

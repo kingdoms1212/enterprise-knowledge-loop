@@ -121,7 +121,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     /** Before triage the triage officer handles the issue; after triage the main department's DECIDE holders do. */
-    private void requireLinkAccess(SessionContext session, UUID id, IssueCommandDao.LockedCase row) {
+    private void requireLinkAccess(SessionContext session, UUID id, IssueCommandDao.LockedIssue row) {
         if (!readable(session, id)) throw missing();
         boolean allowed = row.department() == null
                 ? auth.hasRole(session, "VOICE_TRIAGE", null)
@@ -227,7 +227,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         });
     }
 
-    private UUID closeDecision(SessionContext session, UUID id, IssueCommandDao.LockedCase row, String type, String note,
+    private UUID closeDecision(SessionContext session, UUID id, IssueCommandDao.LockedIssue row, String type, String note,
                                IssueChange.Outcome outcome, IssueChange.Reference reference) {
         var actor = session.accountId();
         return switch (type) {
@@ -272,7 +272,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         };
     }
 
-    private IssueCommandDao.LockedCase locked(SessionContext session, UUID id) {
+    private IssueCommandDao.LockedIssue locked(SessionContext session, UUID id) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

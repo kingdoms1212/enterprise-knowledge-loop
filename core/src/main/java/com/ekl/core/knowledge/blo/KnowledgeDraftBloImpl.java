@@ -83,7 +83,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         var sourceHash = CommandRules.digest(sources.stream().map(source -> CommandRules.digest(source.role(),
-                source.document(), source.caseId(), source.outcome(), source.locator())).toArray());
+                source.document(), source.issueId(), source.outcome(), source.locator())).toArray());
         var requestHash = CommandRules.digest(title, kind, body, sourceHash, level, input.acl(), input.sharing());
         var result = commands.once(session, "POST /knowledge", key, requestHash, 201, () -> {
             var knowledge = UUID.randomUUID();
@@ -106,12 +106,12 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
         var identities = new HashSet<UUID>();
         return sources.stream().map(source -> {
             if (source == null || !("PRIMARY".equals(source.role()) || "RELATED".equals(source.role()))
-                    || (source.document() == null && (source.caseId() == null || source.outcome() == null))
-                    || (source.document() != null && (source.caseId() != null || source.outcome() != null))
+                    || (source.document() == null && (source.issueId() == null || source.outcome() == null))
+                    || (source.document() != null && (source.issueId() != null || source.outcome() != null))
                     || !identities.add(source.document() == null ? source.outcome() : source.document())) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             }
-            return new NewKnowledge.Source(source.role(), source.document(), source.caseId(), source.outcome(),
+            return new NewKnowledge.Source(source.role(), source.document(), source.issueId(), source.outcome(),
                     CommandRules.required(source.locator(), 2000));
         }).toList();
     }

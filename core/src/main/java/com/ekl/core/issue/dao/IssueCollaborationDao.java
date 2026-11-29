@@ -8,13 +8,13 @@ import com.ekl.common.auth.SessionContext;
 import com.ekl.core.issue.IssueCollaboration;
 
 public interface IssueCollaborationDao {
-    List<IssueCollaboration.Task> forCase(UUID organization, UUID caseId);
+    List<IssueCollaboration.Task> forIssue(UUID organization, UUID issueId);
     List<IssueCollaboration.Task> received(SessionContext session);
     Optional<IssueCollaboration.Task> find(UUID organization, UUID taskId);
-    Optional<RecordContext> recordContext(UUID organization, UUID caseId);
-    boolean supportsCollaboration(UUID caseId);
+    Optional<RecordContext> recordContext(UUID organization, UUID issueId);
+    boolean supportsCollaboration(UUID issueId);
     List<IssueCollaboration.Department> targetDepartments(UUID organization, UUID primary);
-    UUID create(SessionContext session, UUID caseId, UUID primary, IssueCollaboration.Request input);
+    UUID create(SessionContext session, UUID issueId, UUID primary, IssueCollaboration.Request input);
     void change(IssueCollaboration.Task task, String status, UUID assignee, String completion);
     void addTransition(UUID task, String from, String to, UUID actor, String reason);
     UUID addOpinion(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Opinion opinion);

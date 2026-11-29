@@ -156,14 +156,14 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
-    public void record(SessionContext session, Pipeline pipeline, UUID caseId, byte[] questionHash, int latency,
+    public void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
                        Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context) {
         jdbc.sql("""
                 insert into ops.rag_requests (id, organization_id, actor_id, issue_id, policy_epoch,
                     pipeline_version_id, status, question_hash, latency_ms, retrieval_config_hash, outcome_reason)
-                values (:id, :org, :actor, :caseId, :epoch, :pipeline, :status, :hash, :latency, :config, :reason)
+                values (:id, :org, :actor, :issueId, :epoch, :pipeline, :status, :hash, :latency, :config, :reason)
                 """).param("id", response.requestId()).param("org", session.organizationId())
-                .param("actor", session.accountId()).param("caseId", caseId).param("epoch", pipeline.epoch())
+                .param("actor", session.accountId()).param("issueId", issueId).param("epoch", pipeline.epoch())
                 .param("pipeline", pipeline.id()).param("status", response.status()).param("hash", questionHash)
                 .param("latency", latency).param("config", pipeline.model() == null || response.degraded() ? FTS_CONFIG : HYBRID_CONFIG).param("reason", auditReason).update();
         int rank = 0;

@@ -179,10 +179,10 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         }
         sources.forEach(source -> {
             if (source.documentId() != null) requireRead(session, source.documentId(), "DOCUMENT");
-            else requireRead(session, source.caseId(), "ISSUE");
+            else requireRead(session, source.issueId(), "ISSUE");
         });
         var documents = dao.documentSourceHash(version);
-        return sources.stream().allMatch(source -> source.caseId() == null) ? documents
+        return sources.stream().allMatch(source -> source.issueId() == null) ? documents
                 : CommandRules.digest(documents, dao.caseSourceHash(version));
     }
 

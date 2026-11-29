@@ -64,9 +64,9 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
                 """).param("signal", signal).param("first", cases.getFirst())
                 .param("key", signal + ":" + String.join(",", cases.stream().map(UUID::toString).sorted().toList()))
                 .query(UUID.class).single();
-        for (var caseId : cases) {
+        for (var issueId : cases) {
             jdbc.sql("insert into casework.knowledge_candidate_issues (candidate_id, issue_id) values (:id, :case)")
-                    .param("id", id).param("case", caseId).update();
+                    .param("id", id).param("case", issueId).update();
         }
     }
 
@@ -88,12 +88,12 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     }
 
     @Override
-    public List<KnowledgeFollowUp.CaseRef> candidateCases(UUID candidate) {
+    public List<KnowledgeFollowUp.IssueRef> candidateIssues(UUID candidate) {
         return jdbc.sql("""
                 select c.id, c.title from casework.knowledge_candidate_issues kc join casework.issues c on c.id = kc.issue_id
                  where kc.candidate_id = :id order by c.id
                 """).param("id", candidate)
-                .query((rs, i) -> new KnowledgeFollowUp.CaseRef(rs.getObject(1, UUID.class), rs.getString(2))).list();
+                .query((rs, i) -> new KnowledgeFollowUp.IssueRef(rs.getObject(1, UUID.class), rs.getString(2))).list();
     }
 
     @Override
@@ -107,11 +107,11 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     }
 
     @Override
-    public void promote(UUID candidate, long version, UUID caseId) {
+    public void promote(UUID candidate, long version, UUID issueId) {
         jdbc.sql("""
                 update casework.knowledge_candidates set status = 'PROMOTED', promoted_issue_id = :case,
                     row_version = row_version + 1 where id = :id and row_version = :version
-                """).param("case", caseId).param("id", candidate).param("version", version).update();
+                """).param("case", issueId).param("id", candidate).param("version", version).update();
     }
 
     @Override

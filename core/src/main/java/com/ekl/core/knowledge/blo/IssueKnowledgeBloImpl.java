@@ -52,7 +52,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         if (!mayDraft(session, row)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var title = CommandRules.required(input.title(), 255);
         var applicability = input.applicability() == null ? null : CommandRules.required(input.applicability(), 2000);
-        var result = commands.once(session, "POST /cases/" + id + "/knowledge-drafts", key,
+        var result = commands.once(session, "POST /issues/" + id + "/knowledge-drafts", key,
                 CommandRules.digest(title, applicability, input.expectedVersion()), 201, () -> {
                     var existing = cases.draft(id);
                     if (existing.isPresent()) return new CommandResult(existing.get().knowledgeId(), null, 0L);
@@ -75,13 +75,13 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
 
     @Override
     public void draftRequested(IssueKnowledgeDao.RequestedDraft request) {
-        var organization = cases.organization(request.caseId()).orElse(null);
+        var organization = cases.organization(request.issueId()).orElse(null);
         if (organization == null) {
             cases.finishRequested(request.event());
             return;
         }
         commands.lockWork(organization);
-        var row = cases.lock(organization, request.caseId()).orElse(null);
+        var row = cases.lock(organization, request.issueId()).orElse(null);
         if (row == null || cases.draft(row.id()).isPresent()) {
             cases.finishRequested(request.event());
             return;

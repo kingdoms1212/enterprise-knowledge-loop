@@ -17,8 +17,8 @@ class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
 
     @Override
     @Transactional
-    public NewKnowledge.Created create(RequestActor actor, UUID caseId, String key, IssueKnowledge input) {
-        return blo.create(actor, caseId, key, input);
+    public NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input) {
+        return blo.create(actor, issueId, key, input);
     }
 
     @Override
