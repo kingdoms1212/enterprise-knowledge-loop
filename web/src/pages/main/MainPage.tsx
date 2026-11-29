@@ -10,6 +10,8 @@ import { knowledgeWorkspaceApi } from '../../features/knowledge/api/knowledgeWor
 import { useAssignments, useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
+const kindLabels: Record<string, string> = { REFERENCE: '참고 자료', SOLUTION: '해결 방법', LESSON: '교훈' }
+
 export function MainPage() {
   const { data: session } = useSession()
   return session ? <Overview session={session} /> : null
@@ -91,7 +93,7 @@ function Overview({ session }: { session: Session }) {
         {approvals.length ? <ul className="flat-list">{approvals.slice(0, 4).map((row) => <li key={row.id} className="flat-list__item">
           <div className="flat-list__main">
             <Link to={'/knowledge?version=' + row.id} className="flat-list__title">{row.title} v{row.versionNumber}</Link>
-            <span className="flat-list__meta">{row.kind}</span>
+            <span className="flat-list__meta">{kindLabels[row.kind] ?? row.kind}</span>
           </div>
           <Chip tone={row.state === 'REVIEW' ? 'warning' : 'ai'}>{row.state === 'REVIEW' ? '승인 대기' : '초안'}</Chip>
         </li>)}</ul> : <EmptyState title="진행 중인 지식 승인이 없습니다." description="지식으로 남긴 이슈가 올라오면 표시됩니다." />}

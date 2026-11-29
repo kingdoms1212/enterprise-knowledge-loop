@@ -8,6 +8,7 @@ import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/
 import { FormField, Textarea } from '../../common/components/Fields'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
+import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody'
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
 import { knowledgeDraftApi } from '../../features/knowledge/api/knowledgeDraftApi'
@@ -33,7 +34,9 @@ function Workspace({ session }: { session: Session }) {
   const [params, setParams] = useSearchParams()
   const id = params.get('version') ?? ''
   const view: View = params.get('view') === 'reviews' ? 'reviews' : 'drafts'
-  if (uuidPattern.test(id)) return <VersionView key={id} session={session} version={id} back={() => setParams({ view })} />
+  const [flash, setFlash] = useState('')
+  if (uuidPattern.test(id)) return <VersionView key={id} session={session} version={id}
+    back={(message?: string) => { setFlash(message ?? ''); setParams({ view }) }} />
   return <main className="master-detail">
     <section className="master-pane" aria-label="지식 목록">
       <div className="master-pane__head">
@@ -45,6 +48,7 @@ function Workspace({ session }: { session: Session }) {
             onClick={() => setParams({ view: 'reviews' })}>승인 대기</button>
         </div>
       </div>
+      {flash && <div className="master-pane__head"><Notice tone="success" announce>{flash}</Notice></div>}
       <DraftList session={session} view={view} onSelect={(version) => setParams({ view, version })} />
     </section>
     <section className="detail-pane" aria-label="지식 상세">
@@ -101,7 +105,7 @@ function Route({ detail }: { detail: KnowledgeDraftDetail }) {
   </div>
 }
 
-function VersionView({ session, version, back }: { session: Session; version: string; back: () => void }) {
+function VersionView({ session, version, back }: { session: Session; version: string; back: (message?: string) => void }) {
   const queryKey = [...workspaceKey(session), 'knowledge-detail', version]
   const client = useQueryClient()
   const query = useQuery({ queryKey, queryFn: ({ signal }) => knowledgeWorkspaceApi.detail(version, signal) })
@@ -110,12 +114,14 @@ function VersionView({ session, version, back }: { session: Session; version: st
   if (query.isPending) return <main className="studio-canvas"><LoadingState label="지식 버전 조회 중" /></main>
   if (query.isError) return <main className="studio-canvas"><Notice tone="danger" announce action={
     <Button size="sm" onClick={() => void query.refetch()}>다시 조회</Button>}>{apiErrorMessage(query.error)}</Notice>
-    <div><Button onClick={back}>목록으로</Button></div></main>
+    <div><Button onClick={() => back()}>목록으로</Button></div></main>
   const detail = query.data
   const [label, tone] = states[detail.version.state] ?? [detail.version.state, 'neutral']
   const issueSource = detail.sources.find((source) => source.issueId)
-  const done = (text: string) => {
+  const done = (text: string, decided: boolean) => {
     setCommand(null)
+    // After a decision the step is no longer the reviewer's; the version may not be readable any more.
+    if (decided) { void client.invalidateQueries({ queryKey: [...workspaceKey(session), 'knowledge-list'] }); back(text); return }
     setMessage(text)
     void client.invalidateQueries({ queryKey })
     void client.invalidateQueries({ queryKey: [...workspaceKey(session), 'knowledge-list'] })
@@ -123,7 +129,7 @@ function VersionView({ session, version, back }: { session: Session; version: st
   const head = <div className="row-between">
     <div className="issue-head-compact">
       <div className="issue-breadcrumb">
-        <button type="button" className="btn btn--link" onClick={back}>지식 승인</button>
+        <button type="button" className="btn btn--link" onClick={() => back()}>지식 승인</button>
         <span aria-hidden="true">/</span>
         <Chip tone="ai">AI 초안</Chip>
         <Chip tone={tone}>v{detail.version.versionNumber} · {label}</Chip>
@@ -151,7 +157,7 @@ function VersionView({ session, version, back }: { session: Session; version: st
           <Chip tone="ai">AI 초안 · 담당자 검토</Chip>
         </div>
         <div className="card__body stack">
-          <p className="refined-voc__body raw-text">{detail.body}</p>
+          <KnowledgeBody text={detail.body} />
           <Sources detail={detail} />
         </div>
       </section>
@@ -181,7 +187,7 @@ function VersionView({ session, version, back }: { session: Session; version: st
           void client.invalidateQueries({ queryKey })
         }} /> : <section className="card" aria-labelledby="knowledge-body">
         <div className="card__head"><h2 id="knowledge-body" className="card__title">본문</h2></div>
-        <div className="card__body"><p className="refined-voc__body raw-text">{detail.body}</p></div>
+        <div className="card__body"><KnowledgeBody text={detail.body} /></div>
       </section>}
       {detail.canEdit && <FeedbackStrip key={detail.version.id} target="KNOWLEDGE_DRAFT"
         subject={{ knowledge_version_id: detail.version.id }} question="AI 초안 품질 피드백" />}
@@ -246,7 +252,7 @@ function IssueResult({ session, id }: { session: Session; id: string }) {
 }
 
 function ReviewDialog({ detail, command, onClose, onDone }: {
-  detail: KnowledgeDraftDetail; command: ReviewDecision | 'SUBMIT' | 'WITHDRAW'; onClose: () => void; onDone: (message: string) => void
+  detail: KnowledgeDraftDetail; command: ReviewDecision | 'SUBMIT' | 'WITHDRAW'; onClose: () => void; onDone: (message: string, decided: boolean) => void
 }) {
   const [reason, setReason] = useState('')
   const [pending, setPending] = useState(false)
@@ -263,15 +269,15 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
     try {
       if (command === 'SUBMIT') {
         await knowledgeWorkspaceApi.submit(detail, text)
-        onDone('올렸습니다. 관련 부서 합의와 승인자 승인이 진행됩니다.')
+        onDone('올렸습니다. 관련 부서 합의와 승인자 승인이 진행됩니다.', false)
       } else if (command === 'WITHDRAW') {
         await knowledgeWorkspaceApi.withdraw(detail, text)
-        onDone('올림을 회수했습니다. 초안을 고쳐 다시 올릴 수 있습니다.')
+        onDone('올림을 회수했습니다. 초안을 고쳐 다시 올릴 수 있습니다.', false)
       } else if (detail.approval) {
         if (attempt.current?.reason !== text) attempt.current = { reason: text, key: crypto.randomUUID() }
         const result = await knowledgeWorkspaceApi.decide(detail.approval, command, text, attempt.current.key)
         onDone(command === 'APPROVE' ? (result.job_id ? '게시했습니다. 검색 준비와 부서 전달을 요청했습니다.' : '합의 승인을 기록했습니다.')
-          : command === 'RETURN' ? '보완 요청을 기록했습니다.' : '반려를 기록했습니다.')
+          : command === 'RETURN' ? '보완 요청을 기록했습니다.' : '반려를 기록했습니다.', true)
       }
     } catch (failure) {
       setError(apiErrorMessage(failure, '결재, 근거 또는 권한 상태가 변경되었습니다. 상세를 다시 조회해 주세요.'))

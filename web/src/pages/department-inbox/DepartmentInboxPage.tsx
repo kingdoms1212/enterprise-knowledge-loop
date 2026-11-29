@@ -6,6 +6,7 @@ import { Button } from '../../common/components/Button'
 import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { departmentInboxApi, type DepartmentInboxItem } from '../../features/knowledge/api/departmentInboxApi'
+import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody'
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { knowledgeWorkspaceApi } from '../../features/knowledge/api/knowledgeWorkspaceApi'
 import type { Session } from '../../features/session/api/sessionApi'
@@ -106,7 +107,7 @@ function KnowledgeReceipt({ session, item }: { session: Session; item: Departmen
         {issue && <span className="card__meta">원본 이슈: <Link to={'/issues/' + issue.issueId}>{issue.title}</Link></span>}
       </div>
       <div className="card__body stack">
-        <p className="refined-voc__body raw-text">{detail.data.body}</p>
+        <KnowledgeBody text={detail.data.body} />
         {documents.map((source) => <div key={source.documentId} className="inspector-item">
           <span className="field-label">공식 근거</span>
           <Link to={'/documents?document=' + encodeURIComponent(source.documentId ?? '')} className="inspector-item__title">

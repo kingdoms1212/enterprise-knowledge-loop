@@ -96,7 +96,7 @@ export function IssueWorkspace({ session, detail }: { session: Session; detail: 
       <Tabs label="이슈 상세 탭" selected={tab} onSelect={setTab} tabs={[
         { id: 'process', label: '처리', content: process },
         { id: 'collab', label: '협업', content: <>
-          <RequestedTasks session={session} issueId={issue.id} closed={closed} />
+          {(main || closed) && <RequestedTasks session={session} issueId={issue.id} closed={closed} />}
           {!main && <ReceivedTasks session={session} issueId={issue.id} />}
         </> },
         { id: 'history', label: '연결·근거·기록', content: <History detail={detail} /> },

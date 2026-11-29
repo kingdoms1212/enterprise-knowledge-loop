@@ -10,6 +10,8 @@ export function useDocumentList(session: Session, view: DocumentView, folder: st
     queryFn: ({ pageParam, signal }) => documentsApi.list(view, folder, pageParam, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    refetchInterval: (query) => query.state.data?.pages.some((page) => page.items.some(({ document }) =>
+      document.parseStatus === 'PENDING')) ? 5_000 : false,
   })
 }
 

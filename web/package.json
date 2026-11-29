@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run src",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:live": "playwright test e2e/live.spec.ts --trace off"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.0",

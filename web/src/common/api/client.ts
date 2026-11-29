@@ -34,11 +34,19 @@ export function apiErrorMessage(error: unknown, conflict = '다른 변경이 먼
 type RequestOptions = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal; idempotencyKey?: string }
 type CsrfToken = { headerName: string; token: string }
 
+let csrfInFlight: Promise<CsrfToken> | null = null
+
+/** Parallel commands share one token request; the token itself is fetched per command burst, never cached. */
+function csrfToken() {
+  csrfInFlight ??= apiRequest<CsrfToken>('/authentication/csrf').finally(() => { csrfInFlight = null })
+  return csrfInFlight
+}
+
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, signal, idempotencyKey } = options
   const headers = new Headers({ Accept: 'application/json' })
   if (method !== 'GET') {
-    const csrf = await apiRequest<CsrfToken>('/authentication/csrf', { signal })
+    const csrf = await csrfToken()
     headers.set(csrf.headerName, csrf.token)
   }
   if (idempotencyKey) headers.set('Idempotency-Key', idempotencyKey)

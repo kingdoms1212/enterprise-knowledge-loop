@@ -1,3 +1,4 @@
+import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -76,6 +77,12 @@ function IssueList({ session, rows, selected, loading, error, hasMore, loadingMo
   const current = assignments.data?.find((item) => item.id === session.assignmentId)
   const department = current ? { id: current.departmentId, name: current.departmentName } : null
   const visible = rows.filter((row) => issueGroup(row.state) === filter)
+  // Development only: the demo organization's three synthetic VOCs (EKL_DEMO_ENABLED on Core).
+  const samples = useMutation({
+    mutationFn: () => issueApi.createSamples(crypto.randomUUID()),
+    onSuccess: (result) => { void refresh(); setMessage('시연용 가상 VOC ' + result.issue_ids.length + '건을 접수했습니다. 정제가 끝나면 분류할 수 있습니다.') },
+    onError: (failure) => setMessage(apiErrorMessage(failure, '오늘은 이미 샘플 VOC를 만들었습니다.')),
+  })
 
   return <section className="master-pane" aria-label="VOC 이슈 목록">
     <div className="master-pane__head">
@@ -84,6 +91,8 @@ function IssueList({ session, rows, selected, loading, error, hasMore, loadingMo
         {department && <div className="row-inline">
           {capabilities.data?.intake && <Button size="sm" onClick={() => setDialog('intake')}>테스트 접수</Button>}
           {capabilities.data?.csvImport && <Button size="sm" onClick={() => setDialog('import')}>CSV 반입</Button>}
+          {import.meta.env.DEV && capabilities.data?.intake && <Button size="sm" variant="ghost" busy={samples.isPending}
+            onClick={() => samples.mutate()}>샘플 VOC 3건</Button>}
         </div>}
       </div>
       <div className="seg-filters" role="group" aria-label="이슈 목록 필터">
