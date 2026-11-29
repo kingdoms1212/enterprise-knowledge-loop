@@ -6,14 +6,15 @@ import { Button } from '../../common/components/Button'
 import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { issueApi } from '../../features/issue/api/issueApi'
-import type { IssueDetail, IssueRow } from '../../features/issue/api/issueApi'
+import type { IssueDetail, IssueRow, SimilarIssue } from '../../features/issue/api/issueApi'
+import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { IssueChip, StageTrack } from '../../features/issue/components/IssueParts'
 import { IssueImportDialog } from '../../features/issue/components/IssueImportDialog'
 import { IssueIntakeDialog } from '../../features/issue/components/IssueIntakeDialog'
 import { IssueRawDialog } from '../../features/issue/components/IssueRawDialog'
 import {
   issueCode, issueGroup, optionLabel, typeOptions, urgencyOptions, useIssueCapabilities, useIssueDetail, useIssueQueue,
-  useRefreshIssues,
+  useRefreshIssues, useSimilarIssues,
 } from '../../features/issue/model/issue'
 import type { IssueGroup } from '../../features/issue/model/issue'
 import { useAssignments, useSession } from '../../features/session/model/session'
@@ -57,7 +58,7 @@ function Issues({ session }: { session: Session }) {
         description="왼쪽 목록에서 VOC 이슈를 고르면 분류·처리 화면이 열립니다." /></div>
         : detail.isPending ? <LoadingState label="이슈 불러오는 중" />
         : detail.isError ? <Notice tone="danger" announce>{apiErrorMessage(detail.error)}</Notice>
-        : <TriageView session={session} detail={detail.data} rows={rows} />}
+        : <TriageView session={session} detail={detail.data} />}
     </section>
   </main>
 }
@@ -117,16 +118,7 @@ function IssueList({ session, rows, selected, loading, error, hasMore, loadingMo
   </section>
 }
 
-const words = (text: string | null) => (text ?? '').split(/[\s.,!?]+/).filter((word) => word.length >= 2)
-
-/** Same-title-word issues the reader can already see; labelled as candidates, not as an AI verdict. */
-function duplicateCandidates(detail: IssueDetail, rows: IssueRow[]) {
-  const mine = new Set(words(detail.issue.title))
-  return rows.filter((row) => row.id !== detail.issue.id && row.closedReason !== 'DUPLICATE'
-    && words(row.title).some((word) => mine.has(word))).slice(0, 3)
-}
-
-function TriageView({ session, detail, rows }: { session: Session; detail: IssueDetail; rows: IssueRow[] }) {
+function TriageView({ session, detail }: { session: Session; detail: IssueDetail }) {
   const navigate = useNavigate()
   const refresh = useRefreshIssues(session)
   const assignments = useAssignments(session)
@@ -142,7 +134,8 @@ function TriageView({ session, detail, rows }: { session: Session; detail: Issue
   const issue = detail.issue
   const departmentDiffers = Boolean(proposal?.department && current && proposal.department !== current.departmentId)
   const differs = Boolean(proposal && (proposal.type !== type || proposal.urgency !== urgency)) || departmentDiffers
-  const candidates = duplicateCandidates(detail, rows)
+  const similar = useSimilarIssues(session, detail.issue.id, detail.cleanText != null)
+  const candidates = similar.data ?? []
   const quarantined = issue.state === 'QUARANTINED'
   const cleaning = issue.state === 'RECEIVED' || issue.state === 'CLEANING'
 
@@ -230,7 +223,9 @@ function TriageView({ session, detail, rows }: { session: Session; detail: Issue
           <input id="override-reason" className={'text-input' + (error && !reason.trim() ? ' is-error' : '')} value={reason}
             onChange={(event) => setReason(event.target.value)} maxLength={2000} />
         </div>}
-        <DuplicatePicker candidates={candidates} pending={pending} onPick={(row) => void duplicateOf(row)} />
+        {proposal && <FeedbackStrip key={issue.id} target="CLASSIFICATION" subject={{ issue_id: issue.id }}
+          question="AI 분류 제안이 도움이 되었나요?" />}
+        <DuplicatePicker candidates={candidates} loading={similar.isPending} pending={pending} onPick={(row) => void duplicateOf(row)} />
         {error && <Notice tone="danger" announce>{error}</Notice>}
         <div className="feedback-strip">
           <span className="feedback-strip__text">관련 부서 협업은 분류 확정 뒤 처리 화면에서 요청합니다.</span>
@@ -238,7 +233,7 @@ function TriageView({ session, detail, rows }: { session: Session; detail: Issue
         </div>
       </div>
     </form> : !cleaning && !quarantined && <Notice>이 이슈를 분류할 권한이 없거나 이미 처리 중입니다.</Notice>}
-    {!detail.canTriage && detail.canLink && <DuplicatePicker candidates={candidates} pending={pending} onPick={(row) => void duplicateOf(row)} />}
+    {!detail.canTriage && detail.canLink && <DuplicatePicker candidates={candidates} loading={similar.isPending} pending={pending} onPick={(row) => void duplicateOf(row)} />}
     {detail.links.length > 0 && <section className="stack" aria-label="이슈 연결">
       {detail.links.map((link) => <div key={link.id} className="inspector-item">
         <div className="inspector-item__head"><Chip tone="dup">{link.type === 'DUPLICATE_OF' ? '중복' : '연결'}</Chip>
@@ -250,16 +245,20 @@ function TriageView({ session, detail, rows }: { session: Session; detail: Issue
   </div>
 }
 
-function DuplicatePicker({ candidates, pending, onPick }: { candidates: IssueRow[]; pending: boolean; onPick: (row: IssueRow) => void }) {
+function DuplicatePicker({ candidates, loading, pending, onPick }: {
+  candidates: SimilarIssue[]; loading: boolean; pending: boolean; onPick: (row: IssueRow) => void
+}) {
   return <div className="stack" style={{ gap: 'var(--space-2)' }}>
     <div className="row-between"><span className="field-label">비슷한 이슈 (중복 후보)</span>
-      <span className="card__meta">제목이 겹치는, 볼 수 있는 이슈</span></div>
-    {candidates.length ? candidates.map((row) => <div key={row.id} className="inspector-item">
+      <span className="card__meta">정제문 글자가 겹치는, 볼 수 있는 이슈 · 연결은 사람이 판단</span></div>
+    {loading ? <LoadingState label="비슷한 이슈 찾는 중" />
+      : candidates.length ? candidates.map(({ issue: row, level }) => <div key={row.id} className="inspector-item">
       <div className="row-between">
         <div className="row-inline">
-          <span className="code-id">{issueCode(row.issueNo)}</span>
+          <Link to={'/issues/' + row.id} className="code-id">{issueCode(row.issueNo)}</Link>
           <strong className="inspector-item__title">{row.title}</strong>
           <IssueChip issue={row} />
+          <Chip tone={level === 'HIGH' ? 'warning' : 'neutral'}>{level === 'HIGH' ? '많이 비슷함' : '조금 비슷함'}</Chip>
         </div>
         <Button size="sm" busy={pending} onClick={() => onPick(row)}>중복으로 연결</Button>
       </div>

@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { apiErrorMessage } from '../../common/api/client'
 import { Chip, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
+import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { queryDocuments } from '../../features/retrieval/api/documentQueryApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession } from '../../features/session/model/session'
@@ -93,6 +94,8 @@ function Query({ session }: { session: Session }) {
             {source.paragraph != null && <span className="inspector-item__meta">문단 {source.paragraph}</span>}
           </li>)}</ul>
         </div>}
+        <FeedbackStrip key={result.request_id} target="ANSWER" subject={{ rag_request_id: result.request_id }}
+          question="이 답변이 업무에 도움이 되었나요?" />
       </div>
     </section>}
     {noEvidence && <section className="empty-state" aria-labelledby="no-ev-title">

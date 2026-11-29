@@ -17,7 +17,7 @@ import { IssueChip, StageTrack } from '../../features/issue/components/IssuePart
 import { IssueRawDialog } from '../../features/issue/components/IssueRawDialog'
 import { ReceivedTasks, RequestedTasks } from '../../features/issue/components/IssueTaskPanels'
 import {
-  closeTypeLabel, issueCode, linkLabel, optionLabel, typeOptions, urgencyOptions, useIssueQueue, useRefreshIssues,
+  closeTypeLabel, issueCode, linkLabel, optionLabel, typeOptions, urgencyOptions, useIssueQueue, useRefreshIssues, useSimilarIssues,
 } from '../../features/issue/model/issue'
 import { departmentInboxApi } from '../../features/knowledge/api/departmentInboxApi'
 import type { Session } from '../../features/session/api/sessionApi'
@@ -118,6 +118,7 @@ export function IssueWorkspace({ session, detail }: { session: Session; detail: 
         </dl>
       </section>
       <LinksSection session={session} detail={detail} onAdd={() => setDialog('link')} />
+      {!closed && <SimilarSection session={session} detail={detail} />}
     </aside>
     {dialog === 'raw' && <IssueRawDialog id={issue.id} onClose={() => setDialog(null)} />}
     {dialog === 'decision' && <IssueDecisionDialog session={session} detail={detail} onClose={() => setDialog(null)} onDone={done} />}
@@ -307,6 +308,27 @@ function History({ detail }: { detail: IssueDetail }) {
       <span className="log-card__time">{formatDateTime(detail.decision.decidedAt)}</span></div>
       <p className="log-card__text">{detail.decision.description}</p></li>}
   </ol>
+}
+
+function SimilarSection({ session, detail }: { session: Session; detail: IssueDetail }) {
+  const linked = new Set(detail.links.map((link) => link.issueId))
+  const similar = useSimilarIssues(session, detail.issue.id)
+  const rows = (similar.data ?? []).filter(({ issue }) => !linked.has(issue.id))
+  return <section className="prop-section" aria-labelledby="prop-similar">
+    <div className="prop-section__head">
+      <h2 id="prop-similar" className="prop-section__title">비슷한 이슈</h2>
+      <span className="card__meta">연결은 사람이 판단</span>
+    </div>
+    {similar.isPending ? <p className="card__meta">찾는 중</p> : rows.length ? <ul className="inspector-list">{rows.map(({ issue, level }) =>
+      <li key={issue.id} className="inspector-item">
+        <div className="inspector-item__head">
+          <span className="code-id">{issueCode(issue.issueNo)}</span>
+          <IssueChip issue={issue} />
+          {level === 'HIGH' && <Chip tone="warning">많이 비슷함</Chip>}
+        </div>
+        <Link to={'/issues/' + issue.id} className="inspector-item__title">{issue.title ?? '이슈'}</Link>
+      </li>)}</ul> : <p className="card__meta">비슷한 이슈가 없습니다.</p>}
+  </section>
 }
 
 function LinksSection({ session, detail, onAdd }: { session: Session; detail: IssueDetail; onAdd: () => void }) {

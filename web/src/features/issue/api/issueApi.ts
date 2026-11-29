@@ -24,6 +24,7 @@ export type IssueDetail = {
   links: IssueLink[]; pendingTasks: boolean; knowledgeRequested: boolean
   canTriage: boolean; canReadRaw: boolean; canDecide: boolean; canLink: boolean; canDraftKnowledge: boolean
 }
+export type SimilarIssue = { issue: IssueRow; level: 'HIGH' | 'MEDIUM' }
 export type IssueCapabilities = { intake: boolean; csvImport: boolean; triage: boolean }
 export type IssueIntake = { title: string; body: string; product_code: string; received_department_id: string; received_at: string }
 export type IssueTriage = {
@@ -42,6 +43,7 @@ const path = (id: string, suffix = '') => '/issues/' + encodeURIComponent(id) + 
 export const issueApi = {
   list: (cursor: string | null, signal?: AbortSignal) => apiRequest<CursorPage<IssueRow>>(cursorPath('/issues', cursor), { signal }),
   detail: (id: string, signal?: AbortSignal) => apiRequest<IssueDetail>(path(id), { signal }),
+  similar: (id: string, signal?: AbortSignal) => apiRequest<SimilarIssue[]>(path(id, '/similar'), { signal }),
   raw: (id: string, signal?: AbortSignal) => apiRequest<{ title: string | null; body: string }>(path(id, '/raw'), { signal }),
   capabilities: (signal?: AbortSignal) => apiRequest<IssueCapabilities>('/issues/capabilities', { signal }),
   intake: (body: IssueIntake, idempotencyKey: string) =>

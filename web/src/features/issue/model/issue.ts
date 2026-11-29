@@ -27,6 +27,12 @@ export function useIssueDetail(session: Session, id: string | null) {
   })
 }
 
+/** Readable issues that look like this one (character-bigram score on the cleaned text, never an AI verdict). */
+export function useSimilarIssues(session: Session, id: string, enabled = true) {
+  return useQuery({ queryKey: [...issueKey(session), 'similar', id], queryFn: ({ signal }) => issueApi.similar(id, signal),
+    enabled, staleTime: 30_000 })
+}
+
 export function useIssueCapabilities(session: Session) {
   return useQuery({ queryKey: [...issueKey(session), 'capabilities'], queryFn: ({ signal }) => issueApi.capabilities(signal),
     staleTime: 60_000 })

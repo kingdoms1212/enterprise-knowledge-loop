@@ -109,6 +109,17 @@ async function mockCore(page: Page) {
         canTriage: !triaged, canReadRaw: false, canDecide: triaged && !outcome, canLink: false, canDraftKnowledge: false } })
       return
     }
+    if (path === '/issues/' + issueId + '/similar' && method === 'GET') {
+      await route.fulfill({ json: [{ issue: { ...issueRow(), id: 'similar-1', issueNo: 236, title: '문의 응답이 늦어요',
+        state: 'OPEN' }, level: 'HIGH' }] })
+      return
+    }
+    if (path === '/feedback' && method === 'POST') {
+      expect(request.postDataJSON()).toEqual({ target: 'ANSWER', rag_request_id: 'rag-1', rating: 'NOT_HELPFUL',
+        reason_code: 'OUTDATED' })
+      await route.fulfill({ status: 201, json: { feedback_id: 'feedback-1', recorded: true } })
+      return
+    }
     if (path === '/issues/' + issueId + '/triage' && method === 'POST') {
       expect(request.postDataJSON()).toMatchObject({ type_final: 'INQUIRY', urgency_final: 'NORMAL',
         primary_department_id: 'd1', handler_id: 'actor', expected_version: 4 })
@@ -246,7 +257,7 @@ async function mockCore(page: Page) {
     if (path === '/rag/queries' && method === 'POST') {
       expect(request.postDataJSON()).toEqual({ question: '검색 지연 점검 순서' })
       await route.fulfill({ json: context.assignmentId === 'a1'
-        ? { status: 'ANSWERED', outcome_reason: null, generation_mode: 'DUMMY', answer: '색인 작업을 확인하세요.',
+        ? { request_id: 'rag-1', status: 'ANSWERED', outcome_reason: null, generation_mode: 'DUMMY', answer: '색인 작업을 확인하세요.',
           sources: [{ citation_key: 's1', document_id: documentId, title: document.title, version_number: 1, page: 4, paragraph: null }] }
         : { status: 'NO_EVIDENCE', outcome_reason: 'NO_EVIDENCE', sources: [] } })
       return
@@ -351,6 +362,9 @@ test('문서 등록·게시, 지식 초안, 권한 기반 문서 질의', async 
   await page.getByRole('button', { name: '질문하기' }).click()
   await expect(page.getByText('테스트 답변')).toBeVisible()
   await expect(page.getByText('문서 · v1 · 4쪽')).toBeVisible()
+  await page.getByRole('button', { name: '도움 안 됨' }).click()
+  await page.getByRole('button', { name: '최신 절차가 아님' }).click()
+  await expect(page.getByText('피드백을 남겼습니다.', { exact: false })).toBeVisible()
   await page.getByRole('link', { name: '운영 업무 매뉴얼' }).click()
   await expect(detail.getByText('운영 업무 매뉴얼')).toBeVisible()
   await expectNoHorizontalScroll(page)
@@ -392,6 +406,8 @@ test('VOC 이슈 반입·접수·분류 확정과 협업·종결', async ({ page
   await intake.getByRole('button', { name: '접수', exact: true }).click()
   await expect(page.getByText('정제된 문의 내용')).toBeVisible()
   await expect(page.getByText('원본 접수 문구')).toHaveCount(0)
+  await expect(page.getByText('문의 응답이 늦어요')).toBeVisible()
+  await expect(page.getByText('많이 비슷함')).toBeVisible()
   await expect(page.getByRole('navigation', { name: '열린 작업 탭' }).getByText('VOC-0241')).toBeVisible()
   await shot(page, '03-triage')
   await page.getByRole('button', { name: '분류 확정', exact: true }).click()

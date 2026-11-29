@@ -6,6 +6,7 @@ import { Button } from '../../common/components/Button'
 import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { departmentInboxApi, type DepartmentInboxItem } from '../../features/knowledge/api/departmentInboxApi'
+import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { knowledgeWorkspaceApi } from '../../features/knowledge/api/knowledgeWorkspaceApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession, workspaceKey } from '../../features/session/model/session'
@@ -111,6 +112,8 @@ function KnowledgeReceipt({ session, item }: { session: Session; item: Departmen
           <Link to={'/documents?document=' + encodeURIComponent(source.documentId ?? '')} className="inspector-item__title">
             {source.title}{source.versionNumber ? ' v' + source.versionNumber : ''}{source.locator ? ' · ' + source.locator : ''}</Link>
         </div>)}
+        <FeedbackStrip key={item.versionId} target="KNOWLEDGE" subject={{ knowledge_version_id: item.versionId }}
+          question="이 지식에 보완할 점이 있나요? 소유 부서에 전달됩니다." />
       </div>
     </section>
     <section className="decision-card" aria-label="열람 확인">

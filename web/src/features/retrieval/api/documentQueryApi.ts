@@ -1,6 +1,7 @@
 import { apiRequest } from '../../../common/api/client'
 
 type DocumentQueryResponse = {
+  request_id: string
   status: string
   outcome_reason: string | null
   generation_mode: string | null

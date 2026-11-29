@@ -8,6 +8,7 @@ import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/
 import { FormField, Textarea } from '../../common/components/Fields'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
+import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
 import { knowledgeDraftApi } from '../../features/knowledge/api/knowledgeDraftApi'
 import { knowledgeWorkspaceApi, type KnowledgeDraftDetail, type ReviewDecision } from '../../features/knowledge/api/knowledgeWorkspaceApi'
@@ -182,6 +183,8 @@ function VersionView({ session, version, back }: { session: Session; version: st
         <div className="card__head"><h2 id="knowledge-body" className="card__title">본문</h2></div>
         <div className="card__body"><p className="refined-voc__body raw-text">{detail.body}</p></div>
       </section>}
+      {detail.canEdit && <FeedbackStrip key={detail.version.id} target="KNOWLEDGE_DRAFT"
+        subject={{ knowledge_version_id: detail.version.id }} question="AI 초안 품질 피드백" />}
       {!detail.canEdit && detail.canSubmit && <div><Button variant="primary" onClick={() => setCommand('SUBMIT')}>올리기</Button></div>}
       {detail.canWithdraw && <div><Button onClick={() => setCommand('WITHDRAW')}>올림 회수</Button></div>}
     </section>
