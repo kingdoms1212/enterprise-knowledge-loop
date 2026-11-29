@@ -73,6 +73,7 @@ class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
         }
         boolean edit = "DRAFT".equals(stored.version().state()) && authorization.check(session, version, TYPE, "WRITE").allowed();
         boolean submit = "DRAFT".equals(stored.version().state()) && session.accountId().equals(stored.author())
+                && sources.stream().allMatch(KnowledgeWorkspace.Source::current)
                 && authorization.hasRole(session, "SUBMIT", stored.department())
                 && authorization.check(session, version, TYPE, "SUBMIT").allowed();
         return new KnowledgeWorkspace.Detail(stored.version(), stored.body(), stored.rowVersion(), edit, submit, approval, sources);

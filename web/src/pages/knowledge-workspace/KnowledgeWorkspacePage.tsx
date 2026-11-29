@@ -92,6 +92,7 @@ function DraftDetail({ session, version }: { session: Session; version: string }
           : '/cases?case=' + encodeURIComponent(source.caseId ?? '')}>{source.title}</Link>
         {source.versionNumber != null && ' · v' + source.versionNumber}
         {source.locator && ' · ' + source.locator}
+        {source.current === false && ' · 출처 개정됨(재검토 필요)'}
       </p>)}
     </section>
     {detail.canEdit ? <DraftEditor detail={detail} onSaved={(body, rowVersion) => {

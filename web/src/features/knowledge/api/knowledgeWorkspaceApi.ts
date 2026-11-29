@@ -7,6 +7,7 @@ export type KnowledgeDraftRow = {
 
 type Source = {
   documentId: string | null; caseId: string | null; title: string; versionNumber: number | null; locator: string | null
+  current?: boolean
 }
 
 export type KnowledgeDraftDetail = {

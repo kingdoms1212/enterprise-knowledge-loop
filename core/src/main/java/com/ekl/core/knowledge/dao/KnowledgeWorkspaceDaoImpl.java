@@ -66,14 +66,15 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
     @Override
     public List<KnowledgeWorkspace.Source> liveSources(UUID version) {
         return jdbc.sql("""
-                select d.id, c.id, coalesce(d.title, c.title), dv.version_no, s.source_locator ->> 'location'
+                select d.id, c.id, coalesce(d.title, c.title), dv.version_no, s.source_locator ->> 'location',
+                       d.id is null or (dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id) as current
                 from knowledge.knowledge_sources s
                 left join intake.document_versions dv on dv.id = s.document_version_id
                 left join intake.documents d on d.id = dv.document_id
                 left join casework.outcomes o on o.id = s.outcome_id and o.case_id = s.case_id
                 left join casework.cases c on c.id = o.case_id
                 where s.version_id = :version and (
-                    (d.disposed_at is null and dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id)
+                    (d.id is not null and d.disposed_at is null)
                     or (c.state = 'CLOSED' and (o.state = 'VERIFIED' or (o.state = 'DRAFT'
                          and o.decision_id = c.current_decision_id and exists (select 1 from knowledge.case_draft_origins a
                           where a.case_id = c.id and a.version_id = s.version_id)
@@ -82,7 +83,7 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
                 order by s.id
                 """).param("version", version).query((r, index) -> new KnowledgeWorkspace.Source(
                 r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3),
-                r.getObject(4, Integer.class), r.getString(5))).list();
+                r.getObject(4, Integer.class), r.getString(5), r.getBoolean(6))).list();
     }
 
     @Override

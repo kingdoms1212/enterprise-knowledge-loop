@@ -150,7 +150,8 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
 
     private byte[] sourceHash(SessionContext session, UUID version) {
         var sources = workspace.liveSources(version);
-        if (sources.isEmpty() || sources.size() != workspace.sourceCount(version)) {
+        if (sources.isEmpty() || sources.size() != workspace.sourceCount(version)
+                || sources.stream().anyMatch(source -> !source.current())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         sources.forEach(source -> {

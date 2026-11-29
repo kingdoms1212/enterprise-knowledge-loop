@@ -1714,6 +1714,22 @@ class CoreBootstrapTest {
         assertThat(list.get(0).get("versionId").asString()).isEqualTo(version.toString());
         var receiptPath = "/api/v1/distributions/" + list.get(0).get("id").asString() + "/acknowledgements";
         assertThat(authRequest(client, "POST", receiptPath, null, reviewCookie, reviewToken).statusCode()).isEqualTo(200);
+
+        // A withdrawn or replaced source marks the knowledge for review instead of hiding it from its readers.
+        var document = jdbc.queryForObject("select document_id from intake.document_versions where id = ?", UUID.class, source);
+        var activeIndex = jdbc.queryForObject("select active_index_revision_id from intake.documents where id = ?",
+                UUID.class, document);
+        jdbc.update("update intake.documents set published_version_id = null, active_index_revision_id = null where id = ?",
+                document);
+        try {
+            var stale = authRequest(client, "GET", "/api/v1/knowledge/versions/" + version, null, reviewCookie, null);
+            assertThat(stale.statusCode()).as(stale.body()).isEqualTo(200);
+            assertThat(JSON.readTree(stale.body()).get("sources").get(0).get("current").asBoolean()).isFalse();
+            assertThat(authRequest(client, "GET", inboxPath, null, reviewCookie, null).body()).contains(version.toString());
+        } finally {
+            jdbc.update("update intake.documents set published_version_id = ?, active_index_revision_id = ? where id = ?",
+                    source, activeIndex, document);
+        }
     }
 
     private Csrf csrf(HttpClient client, String sessionCookie) throws Exception {
