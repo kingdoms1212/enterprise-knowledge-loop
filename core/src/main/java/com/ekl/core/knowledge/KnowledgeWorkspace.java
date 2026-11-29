@@ -20,6 +20,6 @@ public final class KnowledgeWorkspace {
     }
 
     public record Detail(Row version, String body, long rowVersion, boolean canEdit, boolean canSubmit,
-                         KnowledgeReview.Step approval, List<Source> sources) {
+                         KnowledgeReview.Step approval, List<Source> sources, boolean canWithdraw) {
     }
 }

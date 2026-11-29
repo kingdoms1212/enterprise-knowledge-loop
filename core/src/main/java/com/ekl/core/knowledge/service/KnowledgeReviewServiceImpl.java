@@ -32,6 +32,12 @@ class KnowledgeReviewServiceImpl implements KnowledgeReviewService {
 
     @Override
     @Transactional
+    public long withdraw(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
+        return review.withdraw(lock(actor), knowledge, version, input);
+    }
+
+    @Override
+    @Transactional
     public CommandResult decide(RequestActor actor, UUID step, String key, KnowledgeReview.Decision input) {
         return review.decide(lock(actor), step, key, input);
     }

@@ -8,6 +8,7 @@ import com.ekl.core.knowledge.KnowledgeReview;
 
 public interface KnowledgeReviewBlo {
     UUID submit(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input);
+    long withdraw(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input);
     CommandResult decide(SessionContext session, UUID step, String key, KnowledgeReview.Decision input);
     KnowledgeReview.Step step(SessionContext session, UUID version);
 }

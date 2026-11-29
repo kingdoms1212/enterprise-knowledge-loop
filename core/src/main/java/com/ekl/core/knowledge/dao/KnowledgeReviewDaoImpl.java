@@ -309,4 +309,39 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 .list();
         return CommandRules.digest(rows.toArray());
     }
+
+    @Override
+    public Optional<UUID> openLine(UUID version) {
+        return jdbc.sql("""
+                select l.id from knowledge.approval_lines l
+                 where l.version_id = :version and l.state = 'IN_PROGRESS'
+                   and not exists (select 1 from knowledge.approval_line_steps s
+                                    where s.line_id = l.id and s.step_kind = 'FINAL' and s.state <> 'OPEN'
+                                      and s.state <> 'PENDING')
+                 order by l.line_no desc limit 1 for update
+                """).param("version", version).query(UUID.class).optional();
+    }
+
+    @Override
+    public void withdraw(Version version, UUID line, UUID actor, String reason) {
+        jdbc.sql("""
+                update knowledge.approval_line_steps set state = 'CANCELLED', row_version = row_version + 1
+                 where line_id = :line and state in ('OPEN', 'PENDING')
+                """).param("line", line).update();
+        jdbc.sql("""
+                update knowledge.approval_lines set state = 'WITHDRAWN', closed_at = now(), row_version = row_version + 1
+                 where id = :line
+                """).param("line", line).update();
+        jdbc.sql("""
+                update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
+                    submitted_by = null, submitted_at = null, row_version = row_version + 1 where id = :id
+                """).param("id", version.id()).update();
+        jdbc.sql("""
+                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
+                    decision, reason_code, after_meta)
+                select k.organization_id, :actor, 'KNOWLEDGE_WITHDRAW', 'KNOWLEDGE_VERSION', v.id, 'ALLOW', 'WITHDRAWN',
+                       jsonb_build_object('reason', cast(:reason as text))
+                  from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id where v.id = :id
+                """).param("actor", actor).param("id", version.id()).param("reason", reason).update();
+    }
 }

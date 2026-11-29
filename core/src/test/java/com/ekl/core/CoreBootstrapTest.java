@@ -984,14 +984,30 @@ class CoreBootstrapTest {
                  where p.resource_id = ? or p.resource_id = ? or p.resource_id in
                    (select voice_id from casework.case_voices where case_id = ?)
                 """, actor, loginFixtureId(3), caseId, version, caseId);
-        var submit = authRequest(client, "POST", submitPath, submitBody, drafter, draftToken);
+        var withdrawn = authRequest(client, "POST", submitPath, submitBody, drafter, draftToken);
+        assertThat(withdrawn.statusCode()).as(withdrawn.body()).isEqualTo(200);
+        var withdrawPath = submitPath.replace("/submit", "/withdraw");
+        assertThat(authRequest(client, "POST", withdrawPath, "{\"reason\":\"Recall\",\"expected_version\":1}",
+                cookie, token).statusCode()).as("only the drafter withdraws").isIn(403, 404);
+        var recalled = authRequest(client, "POST", withdrawPath, "{\"reason\":\"Recall\",\"expected_version\":1}",
+                drafter, draftToken);
+        assertThat(recalled.statusCode()).as(recalled.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select state from knowledge.knowledge_versions where id = ?", String.class, version))
+                .isEqualTo("DRAFT");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from knowledge.approval_lines where version_id = ? and state = 'WITHDRAWN'
+                """, Integer.class, version)).isOne();
+        assertThat(jdbc.queryForObject("""
+                select count(*) from distribution.distributions where version_id = ? and state = 'PLANNED'
+                """, Integer.class, version)).isZero();
+        var submit = authRequest(client, "POST", submitPath, submitBody.replace(":0", ":2"), drafter, draftToken);
         assertThat(submit.statusCode()).as(submit.body()).isEqualTo(200);
         var finalStep = "/api/v1/approval-steps/" + JSON.readTree(submit.body()).get("step_id").asString() + "/decision";
         var approve = "{\"decision\":\"APPROVE\",\"expected_version\":0}";
         assertThat(keyedRequest(client, finalStep, approve, cookie, token, "case-final").statusCode()).isEqualTo(409);
         var agreement = jdbc.queryForObject("""
                 select s.id from knowledge.approval_line_steps s join knowledge.approval_lines l on l.id = s.line_id
-                 where l.version_id = ? and s.step_kind = 'AGREE'
+                 where l.version_id = ? and s.step_kind = 'AGREE' and s.state = 'OPEN'
                 """, UUID.class, version);
         var agreementPath = "/api/v1/approval-steps/" + agreement + "/decision";
         var related = signInTestUser(client, "00043", "test-only-credential-canary");

@@ -11,7 +11,7 @@ type Source = {
 }
 
 export type KnowledgeDraftDetail = {
-  version: KnowledgeDraftRow; body: string; rowVersion: number; canEdit: boolean; canSubmit: boolean
+  version: KnowledgeDraftRow; body: string; rowVersion: number; canEdit: boolean; canSubmit: boolean; canWithdraw?: boolean
   approval: { id: string; state: string; rowVersion: number; canDecide: boolean; reason: string | null; kind?: string } | null
   sources: Source[]
 }
@@ -26,6 +26,11 @@ export const knowledgeWorkspaceApi = {
   submit: (detail: KnowledgeDraftDetail, reason: string) =>
     apiRequest<{ step_id: string }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
       + '/versions/' + encodeURIComponent(detail.version.id) + '/submit', {
+      method: 'POST', body: { reason, expected_version: detail.rowVersion },
+    }),
+  withdraw: (detail: KnowledgeDraftDetail, reason: string) =>
+    apiRequest<{ version_id: string; row_version: number }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
+      + '/versions/' + encodeURIComponent(detail.version.id) + '/withdraw', {
       method: 'POST', body: { reason, expected_version: detail.rowVersion },
     }),
   decide: (step: NonNullable<KnowledgeDraftDetail['approval']>, decision: ReviewDecision, reason: string, key: string) =>

@@ -69,7 +69,7 @@ function DraftDetail({ session, version }: { session: Session; version: string }
   const queryKey = [...workspaceKey(session), 'knowledge-detail', version]
   const client = useQueryClient()
   const query = useQuery({ queryKey, queryFn: ({ signal }) => knowledgeWorkspaceApi.detail(version, signal) })
-  const [command, setCommand] = useState<ReviewDecision | 'SUBMIT' | null>(null)
+  const [command, setCommand] = useState<ReviewDecision | 'SUBMIT' | 'WITHDRAW' | null>(null)
   const [message, setMessage] = useState('')
   if (query.isPending) return <LoadingState label="지식 버전 조회 중" />
   if (query.isError) return <div className={styles.body}><Notice tone="danger" announce>{apiErrorMessage(query.error)}</Notice>
@@ -102,6 +102,7 @@ function DraftDetail({ session, version }: { session: Session; version: string }
       <h3 id="knowledge-body">본문</h3><p className={styles.text}>{detail.body}</p>
     </section>}
     {detail.canSubmit && <div><Button variant="primary" onClick={() => setCommand('SUBMIT')}>상신</Button></div>}
+    {detail.canWithdraw && <div><Button onClick={() => setCommand('WITHDRAW')}>상신 회수</Button></div>}
     {detail.approval?.canDecide && <div className={styles.actions}>
       {(Object.keys(decisionLabels) as ReviewDecision[]).map((action) =>
         <Button key={action} variant={action === 'APPROVE' ? 'primary' : 'secondary'} onClick={() => setCommand(action)}>
@@ -119,13 +120,13 @@ function DraftDetail({ session, version }: { session: Session; version: string }
 }
 
 function ReviewDialog({ detail, command, onClose, onDone }: {
-  detail: KnowledgeDraftDetail; command: ReviewDecision | 'SUBMIT'; onClose: () => void; onDone: (message: string) => void
+  detail: KnowledgeDraftDetail; command: ReviewDecision | 'SUBMIT' | 'WITHDRAW'; onClose: () => void; onDone: (message: string) => void
 }) {
   const [reason, setReason] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const attempt = useRef<{ reason: string; key: string } | null>(null)
-  const label = command === 'SUBMIT' ? '지식 상신' : command === 'APPROVE' && detail.approval?.kind === 'AGREE' ? '합의 승인' : decisionLabels[command]
+  const label = command === 'WITHDRAW' ? '상신 회수' : command === 'SUBMIT' ? '지식 상신' : command === 'APPROVE' && detail.approval?.kind === 'AGREE' ? '합의 승인' : decisionLabels[command]
 
   async function submit() {
     const text = reason.trim()
@@ -136,6 +137,9 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
       if (command === 'SUBMIT') {
         await knowledgeWorkspaceApi.submit(detail, text)
         onDone('상신했습니다. 결재 상태를 확인해 주세요.')
+      } else if (command === 'WITHDRAW') {
+        await knowledgeWorkspaceApi.withdraw(detail, text)
+        onDone('상신을 회수했습니다. 초안을 고쳐 다시 상신할 수 있습니다.')
       } else if (detail.approval) {
         if (attempt.current?.reason !== text) attempt.current = { reason: text, key: crypto.randomUUID() }
         const result = await knowledgeWorkspaceApi.decide(detail.approval, command, text, attempt.current.key)

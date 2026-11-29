@@ -81,6 +81,29 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         }
     }
 
+    /**
+     * The drafter withdraws a submission that has no final decision yet (design S04 [회수]). The line closes as
+     * WITHDRAWN, open steps are cancelled, the planned distribution is cancelled and the version returns to DRAFT.
+     */
+    @Override
+    public long withdraw(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
+        var row = dao.lockVersion(session.organizationId(), knowledge, version)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        requireRead(session, version, TYPE);
+        if (!session.accountId().equals(row.author())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        CommandRules.requireVersion(row.revision(), input.expectedVersion());
+        var reason = CommandRules.required(input.reason(), 2000);
+        var line = dao.openLine(version).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        if (!"REVIEW".equals(row.state())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        dao.withdraw(row, line, session.accountId(), reason);
+        distribution.withdrawVersion(session, version);
+        return row.revision() + 1;
+    }
+
     @Override
     public CommandResult decide(SessionContext session, UUID id, String key, KnowledgeReview.Decision input) {
         if (input.decision() == null || !DECISIONS.contains(input.decision())) {

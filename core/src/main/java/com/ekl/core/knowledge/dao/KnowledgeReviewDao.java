@@ -28,5 +28,9 @@ public interface KnowledgeReviewDao {
 
     byte[] plannedTargetsHash(UUID version);
 
+    java.util.Optional<UUID> openLine(UUID version);
+
+    void withdraw(Version version, UUID line, UUID actor, String reason);
+
     List<SessionContext> approvers(UUID organization, UUID department, UUID drafter);
 }

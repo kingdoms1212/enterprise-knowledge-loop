@@ -8,5 +8,6 @@ import com.ekl.core.knowledge.KnowledgeReview;
 
 public interface KnowledgeReviewService {
     UUID submit(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input);
+    long withdraw(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input);
     CommandResult decide(RequestActor actor, UUID step, String key, KnowledgeReview.Decision input);
 }

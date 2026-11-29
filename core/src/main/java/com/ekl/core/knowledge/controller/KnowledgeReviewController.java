@@ -36,6 +36,14 @@ class KnowledgeReviewController {
         return Map.of("step_id", review.submit(RequestActor.from(request, authentication), knowledge, version, input));
     }
 
+    @PostMapping("/knowledge/{knowledge}/versions/{version}/withdraw")
+    Map<String, Object> withdraw(HttpServletRequest request, Authentication authentication,
+                                 @PathVariable UUID knowledge, @PathVariable UUID version,
+                                 @RequestBody KnowledgeReview.Submit input) {
+        return Map.of("version_id", version,
+                "row_version", review.withdraw(RequestActor.from(request, authentication), knowledge, version, input));
+    }
+
     @PostMapping("/approval-steps/{step}/decision")
     ResponseEntity<Map<String, Object>> decide(HttpServletRequest request, Authentication authentication,
                                                @PathVariable UUID step,
