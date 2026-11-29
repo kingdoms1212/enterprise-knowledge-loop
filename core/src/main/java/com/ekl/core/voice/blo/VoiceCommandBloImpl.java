@@ -8,6 +8,7 @@ import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.acl.service.PolicyRegistrationService;
 import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.CommandResult;
 import com.ekl.common.support.CommandRules;
@@ -45,25 +46,40 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
     @Override
     public CommandResult intake(RequestActor actor, String key, VoiceChange.Intake input) {
         var session = login.current(actor);
+        var channel = input.channel() == null ? "MANUAL" : input.channel();
+        if (!("MANUAL".equals(channel) || "INTERNAL_MANUAL".equals(channel))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        var department = authorizeIntake(session, input.departmentId(), "VOICE_INTAKE_CREATE");
+        return intake(session, key, input, channel, department);
+    }
+
+    @Override
+    public VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv) {
+        var session = login.current(actor);
+        var owner = authorizeIntake(session, department, "VOICE_INTAKE_IMPORT");
+        var rows = VoiceCsv.parse(csv, owner);
+        var result = commands.once(session, "POST /voices/import", key, CommandRules.digest(owner, csv), 202, () -> {
+            long accepted = 0;
+            for (var row : rows) {
+                if (intake(session, null, row, "CSV", owner) != null) accepted++;
+            }
+            return new CommandResult(null, null, accepted);
+        });
+        var accepted = Math.toIntExact(result.rowVersion());
+        return new VoiceChange.ImportResult(accepted, rows.size() - accepted);
+    }
+
+    private CommandResult intake(SessionContext session, String key, VoiceChange.Intake input, String channel, UUID department) {
         var title = CommandRules.required(input.title(), 255);
         CommandRules.required(input.body(), 100_000);
-        var channel = input.channel() == null ? "MANUAL" : input.channel();
-        if (!("MANUAL".equals(channel) || "INTERNAL_MANUAL".equals(channel)) || input.receivedAt() == null) {
+        if (input.receivedAt() == null || input.body().indexOf(0) >= 0 || title.indexOf(0) >= 0) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         var product = CommandRules.required(input.productCode(), 120);
         var urgency = input.urgency() == null ? null : CommandRules.required(input.urgency(), 60);
         var originalExternalId = input.externalId() == null ? null : CommandRules.required(input.externalId(), 255);
         var externalId = originalExternalId == null ? null : session.organizationId() + "/" + originalExternalId;
-        if (!auth.hasRole(session, "VOICE_INTAKE_CREATE", null)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
-        commands.lockOrganization(session.organizationId());
-        var department = input.departmentId() == null ? dao.primaryDepartment(session)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT)) : input.departmentId();
-        if (!auth.hasRole(session, "VOICE_INTAKE_CREATE", department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
         if (input.customerId() != null && !dao.validCustomer(session.organizationId(), input.customerId())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
@@ -72,20 +88,36 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
         var fingerprint = CommandRules.digest(department, channel, date, input.body().strip());
         var requestHash = CommandRules.digest(fingerprint, title, input.customerId(), product, input.receivedAt().toInstant(),
                 urgency, externalId, raw);
-        return commands.once(session, "POST /voices/intake", key, requestHash, 202, () -> {
+        java.util.function.Supplier<CommandResult> register = () -> {
             if (dao.duplicate(session.organizationId(), fingerprint, channel, externalId).isPresent()) {
+                if ("CSV".equals(channel)) return null;
                 throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
             var id = UUID.randomUUID();
-            policies.register(new ResourcePolicyRegistration(session.organizationId(), actor.accountId(), id, "VOICE",
+            policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), id, "VOICE",
                     department, 3, null));
             var normalized = new VoiceChange.Intake(title, input.body(), department, input.customerId(), product,
                     input.receivedAt(), channel, urgency, originalExternalId);
             dao.create(session, id, department, channel, externalId, fingerprint, normalized, blobs.store(raw),
                     LocalBlobStore.sha256(raw), raw.length);
-            var job = commands.enqueue("VOICE", id, 0, "VoiceIntakeRequested", actor.accountId(), null);
+            var job = commands.enqueue("VOICE", id, 0, "VoiceIntakeRequested", session.accountId(), null);
             return new CommandResult(id, job, 0L);
-        });
+        };
+        return "CSV".equals(channel) ? register.get()
+                : commands.once(session, "POST /voices/intake", key, requestHash, 202, register);
+    }
+
+    private UUID authorizeIntake(SessionContext session, UUID requested, String role) {
+        if (!auth.hasRole(session, role, null)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        commands.lockOrganization(session.organizationId());
+        var department = requested == null ? dao.primaryDepartment(session)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT)) : requested;
+        if (!auth.hasRole(session, role, department)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return department;
     }
 
     @Override
@@ -94,7 +126,7 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
         if (!auth.hasRole(session, "VOICE_TRIAGE", null)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        if (input.department() == null || input.handler() == null || input.existingCase() != null
+        if (input.department() == null || (input.existingCase() == null && input.handler() == null)
                 || (input.relatedDepartments() != null && !input.relatedDepartments().isEmpty())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
@@ -109,6 +141,7 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         var hash = CommandRules.digest(type, urgency, input.department(), input.handler(), reason, input.expectedVersion());
+        if (input.existingCase() != null) hash = CommandRules.digest(hash, input.existingCase());
         return commands.once(session, "POST /voices/" + id + "/triage", key, hash, 201, () -> {
             CommandRules.requireVersion(voice.version(), input.expectedVersion());
             if (!"ANALYZED".equals(voice.status()) && !"ANALYSIS_FAILED".equals(voice.status())) {
@@ -118,10 +151,14 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
                     || changed(voice.proposedDepartment(), input.department().toString()))) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             }
-            dao.markTriaged(id, voice.version());
-            var caseId = cases.createFromTriage(session, new TriagedVoice(id, input.department(), input.handler(),
-                    voice.title(), voice.product(), voice.classification(), type, urgency, reason));
-            return new CommandResult(caseId, null, 0L);
+            dao.markTriaged(id, voice.version(), session.accountId(), type, urgency, reason);
+            var confirmed = new TriagedVoice(id, input.department(), input.handler(), voice.title(), voice.product(),
+                    voice.classification(), type, urgency, reason);
+            if (input.existingCase() != null) {
+                var version = cases.linkFromTriage(session, input.existingCase(), confirmed);
+                return new CommandResult(input.existingCase(), null, version);
+            }
+            return new CommandResult(cases.createFromTriage(session, confirmed), null, 0L);
         });
     }
 

@@ -48,7 +48,7 @@ class VoiceCommandDaoImpl implements VoiceCommandDao {
     @Override
     public void create(SessionContext s, UUID id, UUID department, String channel, String externalId,
                        byte[] hash, VoiceChange.Intake input, String blob, byte[] blobHash, int size) {
-        var datasetName = "Manual intake " + s.organizationId();
+        var datasetName = ("CSV".equals(channel) ? "CSV intake " : "Manual intake ") + s.organizationId();
         var dataset = jdbc.sql("""
                 select id from intake.source_datasets where source_type = 'INTERNAL' and name = :name limit 1
                 """).param("name", datasetName).query(UUID.class).optional().orElseGet(() -> jdbc.sql("""
@@ -81,7 +81,7 @@ class VoiceCommandDaoImpl implements VoiceCommandDao {
     @Override
     public Optional<LockedVoice> lock(UUID organization, UUID id) {
         return jdbc.sql("""
-                select v.title, v.product_code, v.triage_status, v.row_version, p.classification_level,
+                select coalesce(v.clean_title, 'VOC') as title, v.product_code, v.triage_status, v.row_version, p.classification_level,
                        a.output_json ->> 'type_suggested', a.output_json ->> 'urgency_suggested',
                        a.output_json ->> 'primary_department_id'
                   from intake.voices v join iam.resource_policies p on p.resource_id = v.id
@@ -94,11 +94,14 @@ class VoiceCommandDaoImpl implements VoiceCommandDao {
     }
 
     @Override
-    public void markTriaged(UUID id, long version) {
+    public void markTriaged(UUID id, long version, UUID actor, String type, String urgency, String reason) {
         jdbc.sql("""
-                update intake.voices set triage_status = 'TRIAGED', row_version = row_version + 1
+                update intake.voices set triage_status = 'TRIAGED', row_version = row_version + 1,
+                    triage_type = :type, triage_urgency = :urgency, triage_override_reason = :reason,
+                    triaged_by = :actor, triaged_at = now()
                  where id = :id and row_version = :version
-                """).param("id", id).param("version", version).update();
+                """).param("id", id).param("version", version).param("actor", actor).param("type", type)
+                .param("urgency", urgency).param("reason", reason).update();
     }
 
 }

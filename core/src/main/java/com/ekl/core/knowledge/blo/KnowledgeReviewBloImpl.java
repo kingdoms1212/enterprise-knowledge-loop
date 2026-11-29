@@ -70,7 +70,8 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         if (!canDecide(session, step)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        boolean publish = "APPROVE".equals(input.decision());
+        boolean approval = "APPROVE".equals(input.decision());
+        boolean publish = approval && "FINAL".equals(step.kind());
         if (publish && (!auth.check(session, row.id(), TYPE, "PUBLISH").allowed()
                 || !auth.check(session, row.id(), TYPE, "DISTRIBUTE").allowed())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -79,13 +80,22 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                 CommandRules.digest(input.decision(), reason, input.expectedVersion()), publish ? 202 : 200, () -> {
                     CommandRules.requireVersion(step.revision(), input.expectedVersion());
                     if (!"OPEN".equals(step.state()) || !"REVIEW".equals(row.state())
-                            || !step.department().equals(row.department())
-                            || !dao.stepForVersion(session.organizationId(), row.id()).orElseThrow().id().equals(id)) {
+                            || ("FINAL".equals(step.kind()) && !dao.earlierStepsDone(step.line()))
+                            || dao.decidedByPerson(step.line(), session.accountId())
+                            || !dao.stepForVersion(session.organizationId(), row.id(), session.assignmentId()).orElseThrow().id().equals(id)) {
                         throw new ResponseStatusException(HttpStatus.CONFLICT);
                     }
                     if (publish && !dao.matchesSubmission(row, sourceHash(session, row.id()), targetHash(row))) {
                         throw new ResponseStatusException(HttpStatus.CONFLICT);
                     }
+                    if (approval && !publish) {
+                        if (!dao.matchesSubmission(row, sourceHash(session, row.id()), targetHash(row))) {
+                            throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        }
+                        dao.agree(step, session.accountId(), reason);
+                        return new CommandResult(row.id(), null, row.revision());
+                    }
+                    if (publish) dao.verifyOutcome(row.id(), session.accountId());
                     dao.recordDecision(row, step, session.accountId(), input.decision(), reason);
                     UUID index = null;
                     if (publish) {
@@ -101,25 +111,29 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
 
     @Override
     public KnowledgeReview.Step step(SessionContext session, UUID version) {
-        return dao.stepForVersion(session.organizationId(), version).map(step -> new KnowledgeReview.Step(
+        return dao.stepForVersion(session.organizationId(), version, session.assignmentId()).map(step -> new KnowledgeReview.Step(
                 step.id(), step.state(), step.revision(), "OPEN".equals(step.state()) && canDecide(session, step),
-                step.drafter().equals(session.accountId()) ? step.reason() : null)).orElse(null);
+                step.drafter().equals(session.accountId()) ? step.reason() : null, step.kind())).orElse(null);
     }
 
     private boolean canDecide(SessionContext session, KnowledgeReview.Pending step) {
         return !session.accountId().equals(step.drafter()) && !dao.samePerson(session.accountId(), step.drafter())
                 && auth.hasRole(session, "APPROVE", step.department())
-                && auth.check(session, step.version(), TYPE, "APPROVE").allowed();
+                && ("AGREE".equals(step.kind()) || auth.check(session, step.version(), TYPE, "APPROVE").allowed());
     }
 
     private byte[] sourceHash(SessionContext session, UUID version) {
         var sources = workspace.liveSources(version);
-        if (sources.isEmpty() || sources.size() != workspace.sourceCount(version)
-                || sources.stream().anyMatch(source -> source.documentId() == null)) {
+        if (sources.isEmpty() || sources.size() != workspace.sourceCount(version)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        sources.forEach(source -> requireRead(session, source.documentId(), "DOCUMENT"));
-        return dao.documentSourceHash(version);
+        sources.forEach(source -> {
+            if (source.documentId() != null) requireRead(session, source.documentId(), "DOCUMENT");
+            else requireRead(session, source.caseId(), "CASE");
+        });
+        var documents = dao.documentSourceHash(version);
+        return sources.stream().allMatch(source -> source.caseId() == null) ? documents
+                : CommandRules.digest(documents, dao.caseSourceHash(version));
     }
 
     private byte[] targetHash(KnowledgeReview.Version row) {

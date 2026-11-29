@@ -1,0 +1,37 @@
+package com.ekl.core.retrieval.controller;
+
+import java.util.Map;
+import java.util.UUID;
+
+import com.ekl.common.auth.RequestActor;
+import com.ekl.core.retrieval.PipelineManagement;
+import com.ekl.core.retrieval.service.PipelineManagementService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+@PreAuthorize("isAuthenticated()")
+class PipelineManagementController {
+    private final PipelineManagementService service;
+
+    PipelineManagementController(PipelineManagementService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/pipelines")
+    public PipelineManagement.Overview overview(HttpServletRequest request, Authentication auth) {
+        return service.overview(RequestActor.from(request, auth));
+    }
+
+    @PostMapping("/pipelines/{id}/{command:activate|rollback}")
+    public Map<String, UUID> change(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                    @PathVariable("command") String command,
+                                    @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                    @RequestBody PipelineManagement.Switch body) {
+        var result = service.change(RequestActor.from(request, auth), id, key, "rollback".equals(command), body);
+        return Map.of("activation_id", result.id());
+    }
+}

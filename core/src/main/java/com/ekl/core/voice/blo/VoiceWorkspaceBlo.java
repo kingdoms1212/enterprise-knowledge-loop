@@ -10,5 +10,6 @@ import com.ekl.common.auth.SessionContext;
 public interface VoiceWorkspaceBlo {
     CursorPage<VoiceWorkspace.Row> list(SessionContext session, String cursor, int limit);
     Optional<VoiceWorkspace.Detail> find(SessionContext session, UUID id);
+    Optional<VoiceWorkspace.Raw> raw(SessionContext session, UUID id);
     VoiceWorkspace.Capabilities capabilities(SessionContext session);
 }

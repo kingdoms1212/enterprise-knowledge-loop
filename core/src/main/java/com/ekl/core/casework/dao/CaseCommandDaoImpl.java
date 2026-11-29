@@ -1,5 +1,6 @@
 package com.ekl.core.casework.dao;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,12 +49,17 @@ class CaseCommandDaoImpl implements CaseCommandDao {
                 insert into casework.case_assignments (case_id, handler_id, assigned_by)
                 values (:id, :handler, :actor)
                 """).param("id", id).param("handler", voice.handler()).param("actor", session.accountId()).update();
+        linkVoice(session, id, voice.id());
+    }
+
+    @Override
+    public void linkVoice(SessionContext session, UUID id, UUID voiceId) {
         int linked = jdbc.sql("""
                 insert into casework.case_voices (case_id, voice_id, linked_by)
                 select :id, v.id, :actor from intake.voices v
                  where v.id = :voice and v.organization_id = :org and v.triage_status = 'TRIAGED'
                  for share of v
-                """).param("id", id).param("voice", voice.id()).param("org", session.organizationId())
+                """).param("id", id).param("voice", voiceId).param("org", session.organizationId())
                 .param("actor", session.accountId()).update();
         if (linked != 1) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -61,7 +67,13 @@ class CaseCommandDaoImpl implements CaseCommandDao {
         jdbc.sql("""
                 insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)
                 values (:id, :voice, 'READ')
-                """).param("id", id).param("voice", voice.id()).update();
+                """).param("id", id).param("voice", voiceId).update();
+    }
+
+    @Override
+    public void bumpVersion(UUID caseId) {
+        jdbc.sql("update casework.cases set row_version = row_version + 1 where id = :id")
+                .param("id", caseId).update();
     }
 
     @Override
@@ -73,6 +85,42 @@ class CaseCommandDaoImpl implements CaseCommandDao {
                 """).param("org", organization).param("id", id)
                 .query((row, index) -> new LockedCase(row.getObject(1, UUID.class), row.getString(2),
                         row.getObject(3, UUID.class), row.getBoolean(4), row.getLong(5))).optional();
+    }
+
+    @Override
+    public Optional<HandlerContext> handlerContext(UUID organization, UUID caseId) {
+        return jdbc.sql("""
+                select department_id, handler_id, state from casework.cases
+                 where id = :id and organization_id = :org
+                """).param("id", caseId).param("org", organization)
+                .query((row, index) -> new HandlerContext(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                        row.getString(3))).optional();
+    }
+
+    @Override
+    public List<CaseChange.HandlerOption> handlers(UUID organization, UUID department) {
+        return jdbc.sql("""
+                select distinct u.id, u.display_name from iam.users u
+                  join iam.employments e on e.person_id = u.person_id and e.organization_id = u.organization_id
+                  join iam.assignments a on a.employment_id = e.id and a.organization_id = e.organization_id
+                 where u.organization_id = :org and u.active and u.deactivated_at is null
+                   and a.department_id = :department and a.status = 'ACTIVE'
+                   and a.valid_from <= statement_timestamp() and (a.valid_to is null or a.valid_to > statement_timestamp())
+                   and e.status = 'ACTIVE' and e.valid_from <= statement_timestamp()
+                   and (e.valid_to is null or e.valid_to > statement_timestamp())
+                 order by u.display_name, u.id
+                """).param("org", organization).param("department", department)
+                .query((row, index) -> new CaseChange.HandlerOption(row.getObject(1, UUID.class), row.getString(2))).list();
+    }
+
+    @Override
+    public void changeHandler(UUID caseId, UUID handler, UUID actor, String reason) {
+        jdbc.sql("update casework.cases set handler_id = :handler, row_version = row_version + 1 where id = :id")
+                .param("handler", handler).param("id", caseId).update();
+        jdbc.sql("""
+                insert into casework.case_assignments (case_id, handler_id, assigned_by, reason)
+                values (:id, :handler, :actor, :reason)
+                """).param("id", caseId).param("handler", handler).param("actor", actor).param("reason", reason).update();
     }
 
     @Override
@@ -127,19 +175,29 @@ class CaseCommandDaoImpl implements CaseCommandDao {
 
     @Override
     public Optional<PublishedSource> publishedSource(UUID organization, CaseChange.Reference reference) {
+        return publishedSource(organization, reference, true);
+    }
+
+    @Override
+    public Optional<PublishedSource> readablePublishedSource(UUID organization, CaseChange.Reference reference) {
+        return publishedSource(organization, reference, false);
+    }
+
+    private Optional<PublishedSource> publishedSource(UUID organization, CaseChange.Reference reference, boolean lock) {
         var sql = reference.document() != null ? """
                 select d.id, 'DOCUMENT', p.effective_policy_hash from intake.document_versions v
                   join intake.documents d on d.id = v.document_id and d.published_version_id = v.id
                   join iam.resource_policies p on p.resource_id = d.id
                  where v.id = :version and p.organization_id = :org and v.publish_state = 'PUBLISHED'
-                   and d.disposed_at is null for share of d, v, p
+                   and d.disposed_at is null
                 """ : """
                 select v.id, 'KNOWLEDGE_VERSION', p.effective_policy_hash from knowledge.knowledge_versions v
                   join iam.resource_policies p on p.resource_id = v.id
                  where v.id = :version and p.organization_id = :org and v.state = 'PUBLISHED'
                    and (v.effective_from is null or v.effective_from <= now())
-                   and (v.expires_at is null or v.expires_at > now()) for share of v, p
+                   and (v.expires_at is null or v.expires_at > now())
                 """;
+        if (lock) sql += reference.document() != null ? " for share of d, v, p" : " for share of v, p";
         return jdbc.sql(sql).param("org", organization)
                 .param("version", reference.document() == null ? reference.knowledge() : reference.document())
                 .query((row, index) -> new PublishedSource(row.getObject(1, UUID.class), row.getString(2),

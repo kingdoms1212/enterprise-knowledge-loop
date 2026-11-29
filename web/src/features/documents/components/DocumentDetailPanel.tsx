@@ -9,6 +9,7 @@ import { useDocument } from '../model/documents'
 import { DocumentActionDialog } from './DocumentActionDialog'
 import type { DocumentAction } from './DocumentActionDialog'
 import type { DocumentVersion } from '../api/documentsApi'
+import { PolicyRulesDialog } from './PolicyRulesDialog'
 import { ParseStatus, PublishStatus } from './DocumentStatus'
 import styles from './Documents.module.css'
 
@@ -22,6 +23,7 @@ export function DocumentDetailPanel({ session, id, department, onRetired }: {
   const query = useDocument(session, id)
   const [action, setAction] = useState<DocumentAction | null>(null)
   const [draftSource, setDraftSource] = useState<DocumentVersion | null>(null)
+  const [policyOpen, setPolicyOpen] = useState(false)
   const [message, setMessage] = useState('')
   if (query.isPending) return <LoadingState label="문서 상세 조회 중" />
   if (query.isError) return <div className={styles.content}>
@@ -59,11 +61,14 @@ export function DocumentDetailPanel({ session, id, department, onRetired }: {
         <dt>권한 출처</dt><dd>{policyLabels[policy.origin] ?? '미지정'}</dd>
         {department?.id === document.ownerDepartmentId && <><dt>소유 부서</dt><dd>{department.name}</dd></>}
       </dl>
+      <div><Button onClick={() => setPolicyOpen(true)}>권한과 이동</Button></div>
       <h3>버전 이력</h3>
     </div>
     {versions.length === 0 ? <EmptyState title="등록된 버전이 없습니다." description="새 버전이 등록되면 이곳에 표시됩니다." /> :
       <div className={styles.versionTable}><Table label="문서 버전 이력" rows={versions}
         rowKey={(version) => version.id} columns={versionList} /></div>}
+    {policyOpen && <PolicyRulesDialog session={session} kind="documents" id={id}
+      onClose={() => setPolicyOpen(false)} onDone={(value) => { setPolicyOpen(false); setMessage(value) }} />}
     {draftSource && <DocumentKnowledgeDraftDialog title={document.title} source={draftSource} onClose={() => setDraftSource(null)} />}
     <DocumentActionDialog session={session} document={document} action={action} onClose={() => setAction(null)}
       onRefresh={() => { setAction(null); void query.refetch() }}

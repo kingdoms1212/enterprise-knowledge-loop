@@ -9,6 +9,7 @@ import { uuidPattern } from '../../common/utils/uuid'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession } from '../../features/session/model/session'
 import { VoiceDetailPanel } from '../../features/voice/components/VoiceDetailPanel'
+import { VoiceImportDialog } from '../../features/voice/components/VoiceImportDialog'
 import { VoiceIntakeDialog } from '../../features/voice/components/VoiceIntakeDialog'
 import { VoiceStatus } from '../../features/voice/components/VoiceStatus'
 import { useVoiceCapabilities, useVoiceQueue } from '../../features/voice/model/voice'
@@ -22,6 +23,8 @@ function VoiceWorkspace({ session }: { session: Session }) {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const [intake, setIntake] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [imported, setImported] = useState<{ accepted_count: number; duplicate_count: number } | null>(null)
   const [created, setCreated] = useState('')
   const queue = useVoiceQueue(session)
   const capabilities = useVoiceCapabilities(session)
@@ -43,8 +46,14 @@ function VoiceWorkspace({ session }: { session: Session }) {
     <header className={styles.heading}>
       <div><p className={styles.crumb}>01 / INTAKE · TRIAGE</p><h1>VOC 수신함</h1>
         <p className={styles.intro}>접수된 문의를 확인하고 분류와 담당 부서를 확정합니다.</p></div>
-      {capabilities.data?.intake && department && <Button variant="primary" onClick={() => setIntake(true)}>새 VOC 접수</Button>}
+      {department && <div className={styles.row}>
+        {capabilities.data?.csvImport && <Button onClick={() => { setImported(null); setImporting(true) }}>CSV 반입</Button>}
+        {capabilities.data?.intake && <Button variant="primary" onClick={() => setIntake(true)}>새 VOC 접수</Button>}
+      </div>}
     </header>
+    {imported && <Notice tone="success" announce>
+      VOC {imported.accepted_count}건 접수, 중복 {imported.duplicate_count}건 제외
+    </Notice>}
     {created === id && created && <Notice tone="success" announce>VOC를 접수하고 정제 작업을 요청했습니다.</Notice>}
     <div className={styles.columns}>
       <section className={styles.panel} aria-labelledby="voice-queue-heading">
@@ -66,6 +75,8 @@ function VoiceWorkspace({ session }: { session: Session }) {
           onCase={(caseId) => navigate('/cases?case=' + encodeURIComponent(caseId))} />
       </section>}
     </div>
+    {importing && department && <VoiceImportDialog session={session} department={department}
+      onClose={() => setImporting(false)} onDone={(count) => { setImporting(false); setImported(count) }} />}
     {intake && department && <VoiceIntakeDialog session={session} department={department}
       onClose={() => setIntake(false)} onDone={(voice) => { setIntake(false); setCreated(voice); setParams({ voice }) }} />}
   </div>

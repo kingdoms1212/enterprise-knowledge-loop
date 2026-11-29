@@ -10,5 +10,8 @@ import com.ekl.core.voice.VoiceWorkspace;
 public interface VoiceWorkspaceDao {
     List<UUID> candidates(UUID organization, UUID after, int limit);
     Optional<VoiceWorkspace.Row> findRow(ResourceReadScope scope);
-    Optional<VoiceWorkspace.Detail> findDetail(ResourceReadScope scope, boolean canTriage);
+    Optional<VoiceWorkspace.Detail> findDetail(ResourceReadScope scope, boolean canTriage, boolean canReadRaw);
+    Optional<RawInput> rawInput(ResourceReadScope scope);
+
+    record RawInput(String title, String blob, byte[] checksum) {}
 }

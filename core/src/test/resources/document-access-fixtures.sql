@@ -31,8 +31,8 @@ VALUES ('82000000-0000-0000-0000-000000000054', '82000000-0000-0000-0000-0000000
 INSERT INTO iam.role_permissions (role_id, permission_code)
 SELECT '82000000-0000-0000-0000-000000000051', p.action
 FROM (VALUES ('SEARCH'), ('WRITE'), ('DOCUMENT_MANAGE'), ('DOCUMENT_UPLOAD'), ('VOICE_INTAKE_CREATE'),
-    ('VOICE_TRIAGE'), ('DECIDE'), ('RETIRE'), ('ACKNOWLEDGE'), ('CREATE'), ('DISTRIBUTE'),
-    ('SUBMIT'), ('APPROVE'), ('PUBLISH')) p(action);
+    ('VOICE_INTAKE_IMPORT'), ('VOICE_TRIAGE'), ('DECIDE'), ('RETIRE'), ('ACKNOWLEDGE'), ('CREATE'), ('DISTRIBUTE'),
+    ('SUBMIT'), ('APPROVE'), ('PUBLISH'), ('MANAGE_ACL'), ('RETRY_JOB'), ('MANAGE_POLICY'), ('MANAGE_IDENTITY'), ('MANAGE_PIPELINE')) p(action);
 
 INSERT INTO iam.policy_change_requests (id, organization_id, target_resource_id, change_type, is_expansion,
     expected_revision, change_hash, payload, reason, requested_by, state, applied_at)
@@ -49,18 +49,18 @@ SELECT t.id::uuid, '82000000-0000-0000-0000-000000000001', '82000000-0000-0000-0
 FROM (VALUES ('82000000-0000-0000-0000-000000000061', 'FOLDER', 2),
     ('82000000-0000-0000-0000-000000000062', 'VOICE', 3),
     ('82000000-0000-0000-0000-000000000063', 'CASE', 3),
-    ('82000000-0000-0000-0000-000000000064', 'KNOWLEDGE_VERSION', 2)) t(id, kind, level);
+    ('82000000-0000-0000-0000-000000000064', 'KNOWLEDGE_VERSION', 2), ('82000000-0000-0000-0000-000000000096', 'KNOWLEDGE_VERSION', 3)) t(id, kind, level);
 
 INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect)
 SELECT t.id, 'OWNER_DEPARTMENT', a.action, 'ALLOW'
-FROM iam.policy_templates t CROSS JOIN (VALUES ('READ'), ('SEARCH'), ('WRITE'), ('DECIDE'), ('DOCUMENT_MANAGE')) a(action)
+FROM iam.policy_templates t CROSS JOIN (VALUES ('READ'), ('SEARCH'), ('WRITE'), ('DECIDE'), ('DOCUMENT_MANAGE'), ('MANAGE_ACL')) a(action)
 WHERE t.policy_change_id = '82000000-0000-0000-0000-000000000059'
-  AND (a.action <> 'SEARCH' OR t.resource_type = 'FOLDER')
-  AND (a.action <> 'DOCUMENT_MANAGE' OR t.resource_type = 'FOLDER');
+  AND (a.action <> 'SEARCH' OR t.resource_type in ('FOLDER','KNOWLEDGE_VERSION'))
+  AND (a.action not in ('DOCUMENT_MANAGE', 'MANAGE_ACL') OR t.resource_type = 'FOLDER');
 
 INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect)
-SELECT '82000000-0000-0000-0000-000000000064', 'OWNER_DEPARTMENT', a.action, 'ALLOW'
-FROM (VALUES ('RETIRE'), ('DISTRIBUTE'), ('ACKNOWLEDGE'), ('SUBMIT'), ('APPROVE'), ('PUBLISH')) a(action);
+SELECT t.id, 'OWNER_DEPARTMENT', a.action, 'ALLOW'
+FROM (VALUES ('RETIRE'), ('DISTRIBUTE'), ('ACKNOWLEDGE'), ('SUBMIT'), ('APPROVE'), ('PUBLISH')) a(action) CROSS JOIN iam.policy_templates t WHERE t.id in ('82000000-0000-0000-0000-000000000064', '82000000-0000-0000-0000-000000000096');
 
 INSERT INTO ops.model_versions (id, role, name, local_path, checksum, runtime, embedding_dim)
 VALUES ('82000000-0000-0000-0000-000000000065','EMBEDDING','Command test embeddings','/test/embed','test-a','pytorch',4),
@@ -86,3 +86,16 @@ VALUES ('82000000-0000-0000-0000-000000000070', '82000000-0000-0000-0000-0000000
 INSERT INTO ops.active_pipeline(organization_id, pipeline_version_id, switched_by, activation_id)
 VALUES ('82000000-0000-0000-0000-000000000001', '82000000-0000-0000-0000-000000000067',
         '82000000-0000-0000-0000-000000000021', '82000000-0000-0000-0000-000000000070');
+
+INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect)
+VALUES ('82000000-0000-0000-0000-000000000063', 'TASK_DEPARTMENTS', 'READ', 'ALLOW'),
+       ('82000000-0000-0000-0000-000000000063', 'TASK_DEPARTMENTS', 'COMMENT', 'ALLOW');
+
+INSERT INTO iam.role_permissions (role_id, permission_code)
+VALUES ('82000000-0000-0000-0000-000000000051', 'COMMENT');
+
+INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect)
+VALUES ('82000000-0000-0000-0000-000000000062', 'OWNER_DEPARTMENT', 'READ_RAW', 'ALLOW');
+
+INSERT INTO iam.role_permissions (role_id, permission_code)
+VALUES ('82000000-0000-0000-0000-000000000051', 'READ_RAW');

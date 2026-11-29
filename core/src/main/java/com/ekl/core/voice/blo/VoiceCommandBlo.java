@@ -9,5 +9,7 @@ import com.ekl.core.voice.VoiceChange;
 public interface VoiceCommandBlo {
     CommandResult intake(RequestActor actor, String key, VoiceChange.Intake input);
 
+    VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv);
+
     CommandResult triage(RequestActor actor, UUID id, String key, VoiceChange.Triage input);
 }

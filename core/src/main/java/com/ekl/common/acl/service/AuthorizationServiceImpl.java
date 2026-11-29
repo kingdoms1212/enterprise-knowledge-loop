@@ -47,6 +47,12 @@ class AuthorizationServiceImpl implements AuthorizationService {
 
     @Override
     @Transactional(readOnly = true)
+    public boolean allowsTaskAccess(SessionContext session, UUID caseId, UUID taskId, String action) {
+        return blo.allowsTaskAccess(session, caseId, taskId, action);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public boolean hasRole(SessionContext session, String action, UUID departmentId) {
         return blo.hasRole(session, action, departmentId);
     }

@@ -9,6 +9,7 @@ import java.util.UUID;
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -20,18 +21,32 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Repository
 class DocumentQueryDaoImpl implements DocumentQueryDao {
-    private static final byte[] FTS_CONFIG = LocalBlobStore.sha256("document-fts-v1:simple".getBytes(UTF_8));
-    // The shared view requires both vector and keyword readiness. This path uses keyword readiness only.
+    private static final byte[] FTS_CONFIG = LocalBlobStore.sha256("content-fts-v1:simple".getBytes(UTF_8));
+    private static final byte[] HYBRID_CONFIG = LocalBlobStore.sha256("content-hybrid-v1:rrf60:coverage".getBytes(UTF_8));
     private static final String INDEXED = """
-            from intake.documents d
-            join intake.document_versions v on v.id = d.published_version_id and v.publish_state = 'PUBLISHED'
-            join iam.resource_policies p on p.resource_id = d.id and not p.blocked
-            join knowledge.index_revisions i on i.id = d.active_index_revision_id
-               and i.document_id = d.id and i.document_version_id = v.id and i.source_kind = 'DOCUMENT_VERSION'
-               and i.keyword_state = 'READY' and i.superseded_at is null
-            join ops.active_pipeline a on a.organization_id = p.organization_id and a.pipeline_version_id = i.pipeline_version_id
+            select d.id as resource_id, 'DOCUMENT' as resource_type, v.id as version_id, v.version_no, d.title,
+                   p.acl_id, p.policy_revision, i.id as revision_id, i.vector_state = 'READY' as vector_ready
+              from intake.documents d
+              join intake.document_versions v on v.id = d.published_version_id and v.publish_state = 'PUBLISHED'
+              join iam.resource_policies p on p.resource_id = d.id and not p.blocked
+              join knowledge.index_revisions i on i.id = d.active_index_revision_id
+                 and i.document_id = d.id and i.document_version_id = v.id
+              join ops.active_pipeline a on a.organization_id = p.organization_id and a.pipeline_version_id = i.pipeline_version_id
+             where p.organization_id = :org and d.disposed_at is null and i.keyword_state = 'READY'
+                and i.superseded_at is null and i.policy_revision = p.policy_revision
+            union all
+            select v.id, 'KNOWLEDGE_VERSION', v.id, v.version_no, k.title, p.acl_id, p.policy_revision,
+                   i.id, i.vector_state = 'READY'
+              from knowledge.knowledge k
+              join knowledge.knowledge_versions v on v.id = k.active_version_id and v.state = 'PUBLISHED'
+              join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id and not p.blocked
+              join knowledge.index_revisions i on i.id = k.active_index_revision_id and i.version_id = v.id
+              join ops.active_pipeline a on a.organization_id = k.organization_id and a.pipeline_version_id = i.pipeline_version_id
+             where k.organization_id = :org and i.keyword_state = 'READY'
+                and i.superseded_at is null and i.policy_revision = p.policy_revision
+                and (v.effective_from is null or v.effective_from <= statement_timestamp())
+                and (v.expires_at is null or v.expires_at > statement_timestamp())
             """;
-
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
@@ -43,52 +58,90 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     @Override
     public Optional<Pipeline> pipeline(UUID organization) {
         return jdbc.sql("""
-                select p.pipeline_version_id, coalesce(e.revision, 0) from ops.active_pipeline p
-                left join iam.policy_epoch e on e.organization_id = p.organization_id
-                where p.organization_id = :org
-                """).param("org", organization).query((row, index) ->
-                new Pipeline(row.getObject(1, UUID.class), row.getLong(2))).optional();
+                select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim
+                  from ops.active_pipeline p join ops.pipeline_versions version on version.id = p.pipeline_version_id
+                  left join iam.policy_epoch e on e.organization_id = p.organization_id
+                  left join ops.model_versions m on m.id = version.embedding_model_id
+                     and m.runtime = :runtime and m.role = 'EMBEDDING' and m.embedding_dim between 16 and 1024
+                     and exists (select 1 from pg_extension where extname = 'vector')
+                     and exists (select 1 from information_schema.columns where table_schema = 'knowledge'
+                                 and table_name = 'chunk_embeddings' and column_name = 'embedding')
+                 where p.organization_id = :org
+                """).param("org", organization).param("runtime", DevelopmentEmbedding.RUNTIME).query((row, index) -> {
+                    var model = row.getObject(3, UUID.class);
+                    return new Pipeline(row.getObject(1, UUID.class), row.getLong(2),
+                            model == null ? null : new DevelopmentEmbedding.Model(model, row.getInt(4)));
+                }).optional();
     }
 
     @Override
-    public List<UUID> indexedDocuments(UUID organization) {
-        return jdbc.sql("select d.id " + INDEXED + " where p.organization_id = :org and d.disposed_at is null")
-                .param("org", organization).query(UUID.class).list();
+    public List<UUID> indexed(UUID organization, String type) {
+        return jdbc.sql("select resource_id from (" + INDEXED + ") indexed where resource_type = :type")
+                .param("org", organization).param("type", type).query(UUID.class).list();
     }
 
     @Override
-    public List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question, int limit) {
+    public List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question,
+                            Pipeline pipeline, String vector, int limit) {
         var allowed = json.writeValueAsString(scopes.stream().map(scope -> Map.of("resource_id", scope.resourceId(),
                 "acl_id", scope.aclId(), "revision", scope.policyRevision())).toList());
-        return jdbc.sql("""
+        var vectorRank = vector == null ? "select null::uuid as id, null::bigint as position where false" : """
+                select scored.id, row_number() over (order by scored.distance, scored.id) as position
+                  from (
+                    select c.id, e.embedding <=> cast(:vector as vector) as distance
+                      from eligible i join knowledge.chunks c on c.index_revision_id = i.revision_id and c.acl_id = i.acl_id
+                      join knowledge.chunk_embeddings e on e.chunk_id = c.id and e.embedding_model_version_id = :model
+                         and e.dims = :dimensions
+                     where i.vector_ready
+                       and e.embedding <=> cast(:vector as vector) < 1.0
+                     order by distance, c.id limit 20
+                  ) scored
+                """;
+        var sql = """
                 with allowed as (
                     select * from jsonb_to_recordset(cast(:allowed as jsonb))
                         as a(resource_id uuid, acl_id uuid, revision bigint)
-                )
-                select c.id, i.id, d.id, v.id, c.acl_id, p.policy_revision, v.version_no, d.title,
-                       (c.source_locator ->> 'page')::integer, (c.source_locator ->> 'paragraph')::integer,
-                       c.text, ts_rank(c.search_tsv, term.q) as rank
+                ), eligible as (
+                    select i.* from (
                 """ + INDEXED + """
-                join allowed s on s.resource_id = d.id and s.acl_id = p.acl_id and s.revision = p.policy_revision
-                join knowledge.chunks c on c.index_revision_id = i.id and c.acl_id = s.acl_id
-                cross join plainto_tsquery('simple', :question) as term(q)
-                where p.organization_id = :org and d.disposed_at is null and c.search_tsv @@ term.q
-                order by rank desc, c.id limit :limit
-                """).param("allowed", allowed).param("question", question).param("org", organization).param("limit", limit)
-                .query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
-                        row.getObject(3, UUID.class), row.getObject(4, UUID.class), row.getObject(5, UUID.class),
-                        row.getLong(6), row.getInt(7), row.getString(8), row.getObject(9, Integer.class),
-                        row.getObject(10, Integer.class), row.getString(11), row.getFloat(12))).list();
+                    ) i join allowed a on a.resource_id = i.resource_id and a.acl_id = i.acl_id
+                        and a.revision = i.policy_revision
+                ), keyword_rank as (
+                    select c.id, row_number() over (order by ts_rank(c.search_tsv, term.q) desc, c.id) as position
+                      from eligible i join knowledge.chunks c on c.index_revision_id = i.revision_id and c.acl_id = i.acl_id
+                      cross join plainto_tsquery('simple', :question) as term(q)
+                     where c.search_tsv @@ term.q order by position limit 20
+                ), vector_rank as (
+                """ + vectorRank + """
+                ), fused as (
+                    select coalesce(k.id, v.id) as id,
+                           coalesce(1.0 / (60 + k.position), 0) + coalesce(1.0 / (60 + v.position), 0) as score
+                      from keyword_rank k full join vector_rank v on v.id = k.id
+                )
+                select c.id, i.revision_id, i.resource_id, i.resource_type, i.version_id, i.acl_id,
+                       i.policy_revision, i.version_no, i.title, (c.source_locator ->> 'page')::integer,
+                       (c.source_locator ->> 'paragraph')::integer, c.text, f.score, i.vector_ready
+                  from fused f join knowledge.chunks c on c.id = f.id
+                  join eligible i on i.revision_id = c.index_revision_id and i.acl_id = c.acl_id
+                 order by f.score desc, c.id limit :limit
+                """;
+        var statement = jdbc.sql(sql).param("allowed", allowed).param("question", question).param("org", organization)
+                .param("limit", limit);
+        if (vector != null) statement = statement.param("vector", vector).param("dimensions", pipeline.model().dimensions())
+                .param("model", pipeline.model().id());
+        return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
+                row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
+                row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14))).list();
     }
 
     @Override
     public boolean isCurrent(UUID organization, Hit hit) {
-        return jdbc.sql("select exists (select 1 " + INDEXED + """
-                join knowledge.chunks c on c.index_revision_id = i.id and c.acl_id = p.acl_id
-                where p.organization_id = :org and d.disposed_at is null and d.id = :doc
-                  and v.id = :version and i.id = :revision and c.id = :chunk
-                  and p.acl_id = :acl and p.policy_revision = :policy)
-                """).param("org", organization).param("doc", hit.document()).param("version", hit.version())
+        return jdbc.sql("select exists (select 1 from (" + INDEXED + ") indexed " + """
+                join knowledge.chunks c on c.index_revision_id = indexed.revision_id and c.acl_id = indexed.acl_id
+                where indexed.resource_id = :resource and indexed.version_id = :version and indexed.revision_id = :revision
+                  and c.id = :chunk and indexed.acl_id = :acl and indexed.policy_revision = :policy)
+                """).param("org", organization).param("resource", hit.resource()).param("version", hit.version())
                 .param("revision", hit.revision()).param("chunk", hit.chunk()).param("acl", hit.acl())
                 .param("policy", hit.policyRevision()).query(Boolean.class).single();
     }
@@ -103,7 +156,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 """).param("id", response.requestId()).param("org", session.organizationId())
                 .param("actor", session.accountId()).param("caseId", caseId).param("epoch", pipeline.epoch())
                 .param("pipeline", pipeline.id()).param("status", response.status()).param("hash", questionHash)
-                .param("latency", latency).param("config", FTS_CONFIG).param("reason", auditReason).update();
+                .param("latency", latency).param("config", pipeline.model() == null || response.degraded() ? FTS_CONFIG : HYBRID_CONFIG).param("reason", auditReason).update();
         int rank = 0;
         for (var hit : retrieved) {
             source(response.requestId(), "RETRIEVED", ++rank, hit, null);

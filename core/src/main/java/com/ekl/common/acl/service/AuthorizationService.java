@@ -14,5 +14,6 @@ public interface AuthorizationService {
     List<ResourceSearchScope> searchableScopes(SessionContext session, List<UUID> resourceIds, String resourceType);
     AccessDecision checkRead(SessionContext session, UUID resourceId, String resourceType);
     AccessDecision check(SessionContext session, UUID resourceId, String resourceType, String action);
+    boolean allowsTaskAccess(SessionContext session, UUID caseId, UUID taskId, String action);
     boolean hasRole(SessionContext session, String action, UUID departmentId);
 }

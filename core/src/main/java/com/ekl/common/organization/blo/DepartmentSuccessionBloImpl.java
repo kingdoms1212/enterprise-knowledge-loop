@@ -1,0 +1,176 @@
+package com.ekl.common.organization.blo;
+
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import com.ekl.common.acl.dao.PolicyChangeDao;
+import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.organization.DepartmentSuccession;
+import com.ekl.common.organization.dao.DepartmentSuccessionDao;
+import com.ekl.common.support.CommandResult;
+import com.ekl.common.support.CommandRules;
+import com.ekl.common.support.service.CommandService;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+@Component
+class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
+    private final LoginService login;
+    private final AuthorizationService auth;
+    private final CommandService commands;
+    private final DepartmentSuccessionDao dao;
+    private final PolicyChangeDao policy;
+
+    DepartmentSuccessionBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+                                DepartmentSuccessionDao dao, PolicyChangeDao policy) {
+        this.login = login;
+        this.auth = auth;
+        this.commands = commands;
+        this.dao = dao;
+        this.policy = policy;
+    }
+
+    @Override
+    public DepartmentSuccession.Dashboard list(RequestActor actor) {
+        var session = login.current(actor);
+        boolean identity = manages(session);
+        boolean controlsPolicy = policyManager(session);
+        if (!identity && !controlsPolicy && !auth.hasRole(session, "DOCUMENT_MANAGE", null)) throw forbidden();
+        var events = dao.events(session.organizationId()).stream()
+                .filter(item -> identity || controlsPolicy || auth.hasRole(session, "DOCUMENT_MANAGE", item.source())
+                        || auth.hasRole(session, "DOCUMENT_MANAGE", item.successor())).toList();
+        var departments = dao.departments(session.organizationId());
+        if (!identity && !controlsPolicy) {
+            var visible = events.stream().flatMap(event -> java.util.stream.Stream.of(event.source(), event.successor())).toList();
+            departments = departments.stream().filter(department -> visible.contains(department.id())).toList();
+        }
+        return new DepartmentSuccession.Dashboard(events, departments, identity, controlsPolicy);
+    }
+
+    @Override
+    public CommandResult create(RequestActor actor, String key, DepartmentSuccession.Create input) {
+        var session = login.current(actor);
+        if (!manages(session)) throw forbidden();
+        if (input.source() == null || input.successor() == null || input.effectiveAt() == null
+                || input.source().equals(input.successor())) throw invalid();
+        commands.lockOrganization(session.organizationId());
+        return commands.once(session, "POST /org-change-events", key,
+                CommandRules.digest(input.source(), input.successor(), input.effectiveAt().toInstant()), 201, () -> {
+                    if (!dao.eligible(session.organizationId(), input.source(), input.successor())) throw conflict();
+                    try {
+                        var id = dao.create(session, input);
+                        dao.audit(session, id, "ORG_SUCCESSION_REQUESTED");
+                        return new CommandResult(id, null, 0L);
+                    } catch (DuplicateKeyException duplicate) {
+                        throw conflict();
+                    }
+                });
+    }
+
+    @Override
+    public DepartmentSuccession.Event preview(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
+        var session = login.current(actor);
+        if (!manages(session)) throw forbidden();
+        var event = locked(session, id, input.version());
+        if (!"DRAFT".equals(event.state())) throw conflict();
+        if (!dao.eligible(session.organizationId(), event.source(), event.successor())) throw conflict();
+        var resources = dao.resources(session.organizationId(), event.source());
+        int restricted = (int) resources.stream().filter(r -> r.classification() == null || r.classification() >= 2).count();
+        dao.transition(session, id, "PREVIEWED", resources.size(), restricted, hash(event, resources));
+        return find(session, id);
+    }
+
+    @Override
+    public DepartmentSuccession.Event approve(RequestActor actor, UUID id, DepartmentSuccession.Approval input) {
+        var session = login.current(actor);
+        var event = locked(session, id, input.version());
+        if (!"PREVIEWED".equals(event.state())) throw conflict();
+        var person = policy.person(session.organizationId(), session.accountId()).orElseThrow(this::forbidden);
+        if (policy.authorIsPerson(event.author(), person)) throw forbidden();
+        if ("SOURCE_OWNER".equals(input.kind())) {
+            if (!auth.hasRole(session, "DOCUMENT_MANAGE", event.source())) throw forbidden();
+        } else if ("POLICY".equals(input.kind())) {
+            if (!policyManager(session)) throw forbidden();
+        } else {
+            throw invalid();
+        }
+        var approvals = dao.approvals(id);
+        if (approvals.stream().anyMatch(approval -> person.equals(approval.person()) || input.kind().equals(approval.kind()))) {
+            throw conflict();
+        }
+        if (!event.impactHash().equals(hash(event, dao.resources(session.organizationId(), event.source())))) throw conflict();
+        var comment = CommandRules.required(input.comment(), 2000);
+        dao.approve(session, id, input.kind(), comment);
+        dao.transition(session, id, approvals.isEmpty() ? "PREVIEWED" : "APPROVED", null, null, null);
+        dao.audit(session, id, "ORG_SUCCESSION_APPROVED");
+        return find(session, id);
+    }
+
+    @Override
+    public DepartmentSuccession.Event apply(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
+        var session = login.current(actor);
+        if (!manages(session)) throw forbidden();
+        var event = locked(session, id, input.version());
+        if (!"APPROVED".equals(event.state()) || !dao.inEffect(id) || dao.approvals(id).size() != 2
+                || !dao.eligible(session.organizationId(), event.source(), event.successor())
+                || !event.impactHash().equals(hash(event, dao.resources(session.organizationId(), event.source())))) {
+            throw conflict();
+        }
+        dao.apply(session, event);
+        dao.transition(session, id, "APPLIED", null, null, null);
+        commands.bumpPolicyEpoch(session.organizationId());
+        var transferred = dao.transferred(id);
+        if (!transferred.isEmpty()) policy.syncIndexes(session.organizationId(), transferred);
+        dao.audit(session, id, "ORG_SUCCESSION_APPLIED");
+        return find(session, id);
+    }
+
+    @Override
+    public DepartmentSuccession.Event cancel(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
+        var session = login.current(actor);
+        if (!manages(session)) throw forbidden();
+        var event = locked(session, id, input.version());
+        if ("APPLIED".equals(event.state()) || "CANCELLED".equals(event.state())) throw conflict();
+        var reason = CommandRules.required(input.reason(), 2000);
+        dao.transition(session, id, "CANCELLED", null, null, null);
+        policy.audit(session, id, "ORG_CHANGE", "ORG_SUCCESSION_CANCELLED", reason);
+        return find(session, id);
+    }
+
+    @Override
+    public List<DepartmentSuccession.Item> items(RequestActor actor, UUID id) {
+        var session = login.current(actor);
+        var event = find(session, id);
+        if (!policyManager(session) && !auth.hasRole(session, "DOCUMENT_MANAGE", event.successor())) throw missing();
+        return dao.items(session.organizationId(), id);
+    }
+
+    private DepartmentSuccession.Event locked(SessionContext session, UUID id, Long version) {
+        commands.lockOrganization(session.organizationId());
+        var event = find(session, id);
+        CommandRules.requireVersion(event.version(), version);
+        return event;
+    }
+
+    private DepartmentSuccession.Event find(SessionContext session, UUID id) {
+        return dao.find(session.organizationId(), id).orElseThrow(this::missing);
+    }
+
+    private String hash(DepartmentSuccession.Event event, List<DepartmentSuccessionDao.Resource> resources) {
+        return HexFormat.of().formatHex(CommandRules.digest(event.source(), event.successor(), event.effectiveAt().toInstant(), resources));
+    }
+
+    private boolean manages(SessionContext session) { return auth.hasRole(session, "MANAGE_IDENTITY", null); }
+    private boolean policyManager(SessionContext session) { return auth.hasRole(session, "MANAGE_POLICY", null); }
+
+    private ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT); }
+    private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT); }
+    private ResponseStatusException forbidden() { return new ResponseStatusException(HttpStatus.FORBIDDEN); }
+    private ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
+}

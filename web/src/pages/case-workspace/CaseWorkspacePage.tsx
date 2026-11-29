@@ -5,6 +5,7 @@ import styles from '../../common/components/Workspace.module.css'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
 import { CaseDetailPanel } from '../../features/casework/components/CaseDetailPanel'
+import { ReceivedTasks } from '../../features/casework/components/CaseTaskPanels'
 import { CaseStatus } from '../../features/casework/components/CaseStatus'
 import { useCaseQueue } from '../../features/casework/model/casework'
 import type { Session } from '../../features/session/api/sessionApi'
@@ -37,5 +38,6 @@ function CaseWorkspace({ session }: { session: Session }) {
           : <EmptyState title="선택한 Case가 없습니다." description="목록에서 Case를 선택해 주세요." />}
       </section>
     </div>
+    <ReceivedTasks session={session} />
   </div>
 }

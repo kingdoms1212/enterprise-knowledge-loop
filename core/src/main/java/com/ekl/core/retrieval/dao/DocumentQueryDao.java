@@ -13,8 +13,8 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 
 public interface DocumentQueryDao {
     Optional<Pipeline> pipeline(UUID organization);
-    List<UUID> indexedDocuments(UUID organization);
-    List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question, int limit);
+    List<UUID> indexed(UUID organization, String type);
+    List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question, Pipeline pipeline, String vector, int limit);
     boolean isCurrent(UUID organization, Hit hit);
     void record(SessionContext session, Pipeline pipeline, UUID caseId, byte[] questionHash, int latency,
                 Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context);

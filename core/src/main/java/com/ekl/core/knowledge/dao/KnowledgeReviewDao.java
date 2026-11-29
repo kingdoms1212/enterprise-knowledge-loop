@@ -9,7 +9,12 @@ import com.ekl.core.knowledge.KnowledgeReview.Version;
 public interface KnowledgeReviewDao {
     Optional<Version> lockVersion(UUID organization, UUID knowledge, UUID version);
     Optional<Pending> step(UUID organization, UUID step);
-    Optional<Pending> stepForVersion(UUID organization, UUID version);
+    Optional<Pending> stepForVersion(UUID organization, UUID version, UUID assignment);
+    boolean decidedByPerson(UUID line, UUID actor);
+    byte[] caseSourceHash(UUID version);
+    void agree(Pending step, UUID actor, String reason);
+    boolean earlierStepsDone(UUID line);
+    void verifyOutcome(UUID version, UUID actor);
     boolean samePerson(UUID first, UUID second);
     byte[] documentSourceHash(UUID version);
     UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets);

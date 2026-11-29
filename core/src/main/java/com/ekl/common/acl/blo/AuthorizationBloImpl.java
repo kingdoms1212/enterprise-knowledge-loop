@@ -85,6 +85,24 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         return List.copyOf(scopes);
     }
 
+    @Override
+    public boolean allowsTaskAccess(SessionContext session, UUID caseId, UUID taskId, String action) {
+        if (!Set.of("READ", "COMMENT").contains(action)) return false;
+        var actor = loadActor(session);
+        if (actor == null || !actor.actions().contains(action)) return false;
+        var policy = dao.loadPolicy(session.organizationId(), caseId).orElse(null);
+        if (policy == null || !"CASE".equals(policy.resourceType()) || policy.blocked()
+                || actor.clearance() == null || policy.classification() == null
+                || actor.clearance() < policy.classification()) return false;
+
+        // A task grant authorizes the task projection only. It cannot satisfy generic source checks.
+        var required = dao.loadPolicyScopes(caseId);
+        return dimensionMatches(actor.scopes(), required, "CUSTOMER", policy.customerMode())
+                && dimensionMatches(actor.scopes(), required, "PROJECT", policy.projectMode())
+                && pathDenial(actor, policy, action, matchingRules(actor, policy, action)) == null
+                && dao.hasTaskGrant(session.organizationId(), caseId, taskId, actor.departmentId(), action);
+    }
+
     private Actor loadActor(SessionContext session) {
         if (session.assignmentId() == null) {
             return null;
@@ -93,7 +111,7 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         if (subject == null) {
             return null;
         }
-        return new Actor(session.organizationId(), session.accountId(), subject.personId(), subject.clearance(),
+        return new Actor(session.organizationId(), session.accountId(), subject.personId(), subject.departmentId(), subject.clearance(),
                 Set.copyOf(dao.loadPrincipals(session, subject)), Set.copyOf(dao.loadActions(session.assignmentId())),
                 Set.copyOf(dao.loadSubjectScopes(session)));
     }
@@ -207,7 +225,7 @@ class AuthorizationBloImpl implements AuthorizationBlo {
                 .anyMatch(value -> value.dimension().equals(dimension) && actorScopes.contains(value));
     }
 
-    private record Actor(UUID organizationId, UUID accountId, UUID personId, Integer clearance,
+    private record Actor(UUID organizationId, UUID accountId, UUID personId, UUID departmentId, Integer clearance,
                          Set<UUID> principals, Set<String> actions, Set<DimensionValue> scopes) {
     }
 

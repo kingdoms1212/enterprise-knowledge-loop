@@ -1,0 +1,48 @@
+package com.ekl.core.job.controller;
+
+import java.util.Map;
+import java.util.UUID;
+
+import com.ekl.common.auth.RequestActor;
+import com.ekl.core.job.JobOperations;
+import com.ekl.core.job.service.JobOperationsService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.*;
+
+@RestController
+@RequestMapping("/api/v1")
+@PreAuthorize("isAuthenticated()")
+class JobOperationsController {
+    private final JobOperationsService service;
+
+    JobOperationsController(JobOperationsService service) {
+        this.service = service;
+    }
+
+    @GetMapping("/operations/capabilities")
+    public Map<String, Boolean> capabilities(HttpServletRequest request, Authentication auth) {
+        return Map.of("operations", service.available(RequestActor.from(request, auth)));
+    }
+
+    @GetMapping("/operations")
+    public JobOperations.Dashboard dashboard(HttpServletRequest request, Authentication auth) {
+        return service.dashboard(RequestActor.from(request, auth));
+    }
+
+    @GetMapping("/jobs/{id}")
+    public JobOperations.Job job(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
+        return service.find(RequestActor.from(request, auth), id);
+    }
+
+    @PostMapping("/jobs/{id}/retry")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, UUID> retry(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                   @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                   @RequestBody JobOperations.Retry body) {
+        var result = service.retry(RequestActor.from(request, auth), id, key, body);
+        return Map.of("job_id", result.jobId());
+    }
+}

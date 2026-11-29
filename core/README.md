@@ -73,7 +73,7 @@ com.ekl
 
 ## 로컬 실행
 
-Java 21, Docker Compose, 그리고 이전 프로젝트에서 복원한 `db/migration/`이 필요합니다. `core/`의 Gradle Wrapper가 Gradle 8.14.3을 사용하며, 빌드에서 원본 V1~V21 SQL과 Core에 포함된 V22 파싱 결과 및 V23 문서 지식 결재 마이그레이션을 적용합니다.
+Java 21, Docker Compose, 그리고 이전 프로젝트에서 복원한 `db/migration/`이 필요합니다. `core/`의 Gradle Wrapper가 Gradle 8.14.3을 사용하며, 빌드에서 원본 V1~V21 SQL과 Core에 포함된 V22 파싱 결과 부터 V27까지의 Core 마이그레이션을 적용합니다.
 
 아래 명령은 저장소 루트에서 실행합니다. `EKL_DB_ADMIN_PASSWORD`, `EKL_DB_OWNER_PASSWORD`, `EKL_DB_APP_PASSWORD`를 셸 환경에 각각 설정한 뒤 시작합니다. PostgreSQL 초기화는 새 데이터 볼륨에서 실행됩니다. 기본 DB 포트가 사용 중이면 `EKL_DB_PORT`와 `EKL_DB_URL`을 같은 포트로 설정합니다.
 
@@ -104,8 +104,14 @@ docker run --rm --network host \
   gradle:8.14.3-jdk21 sh ./gradlew bootRun
 ```
 
+## 운영과 검색 파이프라인
+
+- Web의 `/operations` 메뉴는 현재 업무 소속에서 운영 권한을 갖고 있을 때 표시됩니다. `RETRY_JOB`과 원본 변경 권한이 있는 사용자는 실패 작업을 재요청할 수 있습니다. `MANAGE_IDENTITY`는 폐지 부서 승계 신청·적용, `MANAGE_POLICY`는 정책 승인, `MANAGE_PIPELINE`은 평가 결과 조회·활성화·롤백에 사용합니다.
+- 개발용 벡터 경로는 `ops.model_versions`의 EMBEDDING 등록에 런타임 `ekl-dummy-hash-v1`, 차원 16~1024를 사용한 파이프라인과 PostgreSQL의 pgvector를 사용합니다. 실제 임베딩 모델의 등록 정보만으로 더미 벡터가 생성되지는 않습니다.
+- `EKL_AI_ENABLED=true`인 환경에서 파싱·색인 작업자가 시작됩니다. 실제 질의의 더미 생성도 Core–AI HTTP 계약을 사용합니다. 파이프라인 전환에는 같은 조직·버전의 HOLDOUT 평가 통과 결과가 필요합니다. 전환이나 롤백에 따른 재색인 대기 동안 조회할 수 있는 자료가 줄어들 수 있습니다.
+
 ## 테스트
 
-Docker 데몬에 접근할 수 있는 환경에서 `core/`로 이동해 `sh ./gradlew test`를 실행합니다. 테스트는 별도의 PostgreSQL 16·pgvector 컨테이너를 시작해 V1~V23 적용, 복원한 SQL 스모크 테스트, 서비스 트랜잭션, 발령 회수, 문서 근거 승인·배포 및 현재 권한 기반 조회를 확인합니다. 스모크 테스트는 복원한 `db/`에 있어야 합니다.
+Docker 데몬에 접근할 수 있는 환경에서 `core/`로 이동해 `sh ./gradlew test`를 실행합니다. 테스트는 별도의 PostgreSQL 16·pgvector 컨테이너를 시작해 V1~V27 적용, 복원한 SQL 스모크 테스트, 서비스 트랜잭션, 발령 회수, 문서 근거 승인·배포 및 현재 권한 기반 조회를 확인합니다. 스모크 테스트는 복원한 `db/`에 있어야 합니다.
 
 실행 가능한 JAR은 `core/`에서 `sh ./gradlew bootJar`로 빌드하며 `core/build/libs/`에 생성됩니다.

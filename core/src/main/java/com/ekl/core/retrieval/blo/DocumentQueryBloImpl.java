@@ -1,5 +1,8 @@
 package com.ekl.core.retrieval.blo;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +19,7 @@ import com.ekl.common.support.service.CommandService;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.GenerationPort;
+import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -29,7 +33,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Component
 class DocumentQueryBloImpl implements DocumentQueryBlo {
-    private static final String DOCUMENT = "DOCUMENT";
+    private static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
     private static final Pattern LINKS = Pattern.compile("(?i)(?:[a-z][a-z0-9+.-]*://|www\\.|\\]\\s*(?:\\(|\\[)|!\\[|<[^>]*>)");
     private final LoginService login;
     private final AuthorizationService authorization;
@@ -69,8 +73,12 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (pipeline == null) {
             return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
         }
-        var scopes = authorization.searchableScopes(session, dao.indexedDocuments(session.organizationId()), DOCUMENT);
-        var hits = scopes.isEmpty() ? List.<Hit>of() : dao.search(session.organizationId(), scopes, question, topK);
+        var scopes = SOURCE_TYPES.stream().flatMap(type -> authorization
+                .searchableScopes(session, dao.indexed(session.organizationId(), type), type).stream()).toList();
+        var vector = pipeline.model() == null ? null : DevelopmentEmbedding.vector(question, pipeline.model().dimensions());
+        var retrieved = scopes.isEmpty() ? List.<Hit>of() : dao.search(session.organizationId(), scopes, question, pipeline, vector, 20);
+        var hits = vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+        boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady());
         var sent = new LinkedHashMap<String, Hit>();
         Response result;
         if (hits.isEmpty()) {
@@ -78,16 +86,17 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         } else if (!stillAllowed(actor, session, hits)) {
             result = response(id, "DENIED", "ACL_CHANGED");
         } else {
-            result = generate(id, actor, session, hits, sent);
+            result = generate(id, actor, session, hits, sent, degraded);
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         var auditReason = scopes.isEmpty() ? "ALL_FILTERED" : result.outcomeReason();
         dao.record(session, pipeline, request.caseId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
-                latency, result, auditReason, hits, sent);
+                latency, result, auditReason, retrieved, sent);
         return result;
     }
 
-    private Response generate(UUID id, RequestActor actor, SessionContext session, List<Hit> hits, Map<String, Hit> sent) {
+    private Response generate(UUID id, RequestActor actor, SessionContext session, List<Hit> hits,
+                              Map<String, Hit> sent, boolean degraded) {
         var adapter = generation.getIfAvailable();
         if (adapter == null) {
             return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
@@ -99,7 +108,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
             sourceMap.put(key, hit.version().toString());
         }
         try {
-            var result = adapter.generate(hits.stream().map(Hit::text).toList(), sourceMap, 256, "document-fts-v1");
+            var result = adapter.generate(hits.stream().map(Hit::text).toList(), sourceMap, 256, "content-search-v1");
             if (!stillAllowed(actor, session, hits)) {
                 return response(id, "DENIED", "ACL_CHANGED");
             }
@@ -112,7 +121,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
             }
             var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
-            return new Response(id, "ANSWERED", null, true, result.mode(), result.answer(), sources);
+            return new Response(id, "ANSWERED", null, degraded, result.mode(), result.answer(), sources);
         } catch (AiCallFailure failure) {
             return "AI_INVALID_RESPONSE".equals(failure.getMessage())
                     ? response(id, "CITATION_FAILED", "OUTPUT_BLOCKED")
@@ -125,10 +134,24 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (!current.equals(session)) {
             return false;
         }
-        var ids = hits.stream().map(Hit::document).distinct().toList();
-        var scopes = authorization.searchableScopes(current, ids, DOCUMENT);
+        var scopes = SOURCE_TYPES.stream().flatMap(type -> authorization.searchableScopes(current,
+                hits.stream().filter(hit -> type.equals(hit.type())).map(Hit::resource).distinct().toList(), type).stream())
+                .toList();
         return hits.stream().allMatch(hit -> scopes.contains(new ResourceSearchScope(current.organizationId(),
-                hit.document(), hit.acl(), hit.policyRevision())) && dao.isCurrent(current.organizationId(), hit));
+                hit.resource(), hit.acl(), hit.policyRevision())) && dao.isCurrent(current.organizationId(), hit));
+    }
+
+    private List<Hit> rerank(String question, List<Hit> candidates, int limit) {
+        var ranked = candidates.stream().sorted(Comparator.comparingDouble(
+                (Hit hit) -> DevelopmentEmbedding.tokenCoverage(question, hit.text())).reversed()
+                .thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk)).toList();
+        var counts = new HashMap<UUID, Integer>();
+        var selected = new ArrayList<Hit>();
+        for (var hit : ranked) {
+            if (counts.merge(hit.resource(), 1, Integer::sum) <= 2) selected.add(hit);
+            if (selected.size() == limit) break;
+        }
+        return selected;
     }
 
     private Response response(UUID id, String status, String reason) {

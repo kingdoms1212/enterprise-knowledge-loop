@@ -8,6 +8,7 @@ import { FormField, Select, TextInput } from '../../../common/components/Fields'
 import type { Session } from '../../session/api/sessionApi'
 import type { FolderCommand, FolderRow } from '../api/documentsApi'
 import { useFolderCommand } from '../model/documents'
+import { PolicyRulesDialog } from './PolicyRulesDialog'
 import styles from './Documents.module.css'
 
 const names = z.string().trim().min(1, '폴더 이름을 입력해 주세요.').max(255, '폴더 이름은 255자까지 입력할 수 있습니다.')
@@ -21,6 +22,8 @@ export function FolderDialog({ session, department, target, onClose, onDone }: {
   const [mode, setMode] = useState<FolderMode>(target ? 'rename' : 'create')
   const [name, setName] = useState(target?.folder.name ?? '')
   const [classification, setClassification] = useState(1)
+  const [policyOpen, setPolicyOpen] = useState(false)
+  const [policyMessage, setPolicyMessage] = useState('')
   const [fieldError, setFieldError] = useState('')
   const [requestError, setRequestError] = useState('')
   const lastCreation = useRef<{ signature: string; key: string } | null>(null)
@@ -59,6 +62,9 @@ export function FolderDialog({ session, department, target, onClose, onDone }: {
     }
   }
 
+  if (policyOpen && target) return <PolicyRulesDialog session={session} kind="document-folders" id={target.folder.id}
+    onClose={() => setPolicyOpen(false)} onDone={(message) => { setPolicyOpen(false); setPolicyMessage(message) }} />
+
   return <Dialog open title={target ? target.folder.name + ' 관리' : '새 폴더'}
     onClose={() => { if (!mutation.isPending) onClose() }}>
     <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void submit() }}>
@@ -66,6 +72,7 @@ export function FolderDialog({ session, department, target, onClose, onDone }: {
         <Button disabled={mutation.isPending} aria-pressed={mode === 'rename'} onClick={() => choose('rename')}>이름 변경</Button>
         <Button disabled={mutation.isPending} aria-pressed={mode === 'create'} onClick={() => choose('create')}>하위 폴더 만들기</Button>
         <Button disabled={mutation.isPending} aria-pressed={mode === 'archive'} onClick={() => choose('archive')}>보관</Button>
+        <Button onClick={() => setPolicyOpen(true)}>권한과 이동</Button>
       </div>}
       {mode === 'archive'
         ? <Notice tone="warning">문서와 하위 폴더가 없는 폴더를 보관합니다.</Notice>
@@ -81,6 +88,7 @@ export function FolderDialog({ session, department, target, onClose, onDone }: {
           <option value="2">2 · 대외비</option><option value="3">3 · 제한</option>
         </Select>}
       </FormField>}
+      {policyMessage && <Notice tone="success" announce>{policyMessage}</Notice>}
       {requestError && <Notice tone="danger" announce>{requestError}</Notice>}
       <div className={styles.actions}>
         <Button onClick={onClose} disabled={mutation.isPending}>취소</Button>

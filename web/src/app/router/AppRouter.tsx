@@ -25,6 +25,9 @@ const KnowledgeWorkspacePage = lazy(() => import('../../pages/knowledge-workspac
 const DepartmentInboxPage = lazy(() => import('../../pages/department-inbox/DepartmentInboxPage')
   .then((module) => ({ default: module.DepartmentInboxPage })))
 
+const OperationsPage = lazy(() => import('../../pages/operations/OperationsPage')
+  .then((module) => ({ default: module.OperationsPage })))
+
 export function AppRouter() {
   return <BrowserRouter>
     <Suspense fallback={<LoadingState label="화면 불러오는 중" />}><Routes>
@@ -42,6 +45,7 @@ export function AppRouter() {
             <Route path="/department-inbox" element={<DepartmentInboxPage />} />
             <Route path="/voices" element={<VoiceIntakePage />} />
             <Route path="/cases" element={<CaseWorkspacePage />} />
+            <Route path="/operations" element={<OperationsPage />} />
           </Route>
         </Route>
       </Route>

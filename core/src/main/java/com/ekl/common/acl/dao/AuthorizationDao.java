@@ -21,6 +21,8 @@ public interface AuthorizationDao {
 
     List<DimensionValue> loadPolicyScopes(UUID resourceId);
 
+    boolean hasTaskGrant(UUID organization, UUID caseId, UUID taskId, UUID department, String action);
+
     List<Dependency> loadDependencies(UUID resourceId);
 
     record Subject(UUID personId, UUID departmentId, Integer clearance) {

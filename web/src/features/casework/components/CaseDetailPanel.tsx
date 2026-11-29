@@ -8,6 +8,9 @@ import type { Session } from '../../session/api/sessionApi'
 import { useCaseDetail } from '../model/casework'
 import { CaseCloseDialog } from './CaseCloseDialog'
 import { CaseDecisionDialog } from './CaseDecisionDialog'
+import { CaseKnowledgeDialog } from './CaseKnowledgeDialog'
+import { CaseHandlerDialog } from './CaseHandlerDialog'
+import { RequestedTasks } from './CaseTaskPanels'
 import { CaseStatus, closeLabels } from './CaseStatus'
 
 const classifications: Record<string, string> = { INQUIRY: '문의', COMPLAINT: '불만', REQUEST: '요청', PROPOSAL: '제안', OTHER: '기타' }
@@ -16,7 +19,8 @@ const outcomes: Record<string, string> = { SUCCESS: '성공', PARTIAL: '부분 �
 
 export function CaseDetailPanel({ session, id }: { session: Session; id: string }) {
   const query = useCaseDetail(session, id)
-  const [dialog, setDialog] = useState<'decide' | 'close' | null>(null)
+  const [dialog, setDialog] = useState<'decide' | 'close' | 'handler' | null>(null)
+  const [draft, setDraft] = useState(false)
   const [message, setMessage] = useState('')
   if (query.isPending) return <LoadingState label="Case 상세 조회 중" />
   if (query.isError) return <div className={styles.body}>
@@ -27,6 +31,7 @@ export function CaseDetailPanel({ session, id }: { session: Session; id: string 
     <div className={styles.row}>
       <div><h3 className={styles.title}>{detail.work.title}</h3><CaseStatus value={detail.work.state} /></div>
       {detail.canDecide && <div className={styles.actions}>
+        <Button onClick={() => setDialog('handler')}>담당자 변경</Button>
         <Button onClick={() => setDialog('decide')}>{detail.decision ? '결정 변경' : '결정 기록'}</Button>
         <Button variant="primary" onClick={() => setDialog('close')} disabled={detail.pendingTasks}
           aria-describedby={detail.pendingTasks ? 'case-close-block' : undefined}>종결</Button>
@@ -56,6 +61,11 @@ export function CaseDetailPanel({ session, id }: { session: Session; id: string 
       {detail.outcome ? <><strong>{outcomes[detail.outcome.result] ?? detail.outcome.result}</strong>
         <p className={styles.text}>{detail.outcome.summary}</p></> : <p className={styles.intro}>기록된 처리 결과가 없습니다.</p>}
     </section>
+    {detail.canDraftKnowledge && <div><Button onClick={() => setDraft(true)}>Case 지식 초안</Button></div>}
+    {draft && <CaseKnowledgeDialog session={session} detail={detail} close={() => setDraft(false)} />}
+    <RequestedTasks session={session} caseId={id} closed={detail.work.state === 'CLOSED'} />
+    {dialog === 'handler' && <CaseHandlerDialog session={session} detail={detail} onClose={() => setDialog(null)}
+      onDone={() => { setDialog(null); setMessage('담당자를 변경했습니다.') }} />}
     {dialog === 'decide' && <CaseDecisionDialog session={session} detail={detail} onClose={() => setDialog(null)}
       onDone={() => { setDialog(null); setMessage('결정을 저장했습니다.') }} />}
     {dialog === 'close' && <CaseCloseDialog session={session} detail={detail} onClose={() => setDialog(null)}

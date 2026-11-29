@@ -7,6 +7,7 @@ import com.ekl.common.support.CursorPage;
 import com.ekl.core.voice.VoiceWorkspace;
 import com.ekl.core.voice.service.VoiceWorkspaceService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -38,6 +39,15 @@ class VoiceWorkspaceController {
     public ResponseEntity<VoiceWorkspace.Detail> detail(HttpServletRequest request, Authentication auth,
                                                            @PathVariable("id") UUID id) {
         return ResponseEntity.of(workspace.find(RequestActor.from(request, auth), id));
+    }
+
+    @GetMapping("/{id}/raw")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<VoiceWorkspace.Raw> raw(HttpServletRequest request, Authentication auth,
+                                                     @PathVariable("id") UUID id) {
+        return workspace.raw(RequestActor.from(request, auth), id)
+                .map(payload -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(payload))
+                .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
     }
 
     @GetMapping("/capabilities")

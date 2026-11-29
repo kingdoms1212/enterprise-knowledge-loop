@@ -9,6 +9,8 @@ export function useVoiceQueue(session: Session) {
     queryKey: [...workspaceKey(session), 'voice', 'queue'],
     queryFn: ({ pageParam, signal }) => voiceApi.list(pageParam, signal),
     initialPageParam: null as string | null,
+    refetchInterval: ({ state }) => state.data?.pages.some((page) =>
+      page.items.some((item) => item.triageStatus === 'RECEIVED' || item.triageStatus === 'CLEANING')) ? 5_000 : false,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   })
 }
@@ -32,6 +34,16 @@ export function useVoiceIntake(session: Session) {
   return useMutation({
     gcTime: 0,
     mutationFn: ({ body, key }: { body: VoiceIntake; key: string }) => voiceApi.intake(body, key),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...workspaceKey(session), 'voice', 'queue'] }),
+  })
+}
+
+export function useVoiceCsvImport(session: Session) {
+  const client = useQueryClient()
+  return useMutation({
+    gcTime: 0,
+    mutationFn: ({ file, department, key }: { file: File; department: string; key: string }) =>
+      voiceApi.importCsv(file, department, key),
     onSuccess: () => client.invalidateQueries({ queryKey: [...workspaceKey(session), 'voice', 'queue'] }),
   })
 }

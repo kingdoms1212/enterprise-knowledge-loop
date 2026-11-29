@@ -42,9 +42,9 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
     public List<UUID> reviewCandidates(UUID organization, UUID assignment, UUID after, int limit) {
         return jdbc.sql("""
                 select l.version_id from knowledge.approval_lines l
-                  join knowledge.approval_line_steps s on s.line_id = l.id and s.state = 'OPEN' and s.step_kind = 'FINAL'
+                  join knowledge.approval_line_steps s on s.line_id = l.id and s.state = 'OPEN'
                   join iam.assignments a on a.department_id = s.department_id and a.organization_id = l.organization_id
-                where l.organization_id = :org and l.state = 'IN_PROGRESS' and l.case_id is null and a.id = :assignment
+                where l.organization_id = :org and l.state = 'IN_PROGRESS' and a.id = :assignment
                   and (cast(:after as uuid) is null or l.version_id > :after)
                 order by l.version_id limit :limit
                 """).param("org", organization).param("assignment", assignment).param("after", after)
@@ -74,7 +74,11 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
                 left join casework.cases c on c.id = o.case_id
                 where s.version_id = :version and (
                     (d.disposed_at is null and dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id)
-                    or (c.state = 'CLOSED' and o.state = 'VERIFIED'))
+                    or (c.state = 'CLOSED' and (o.state = 'VERIFIED' or (o.state = 'DRAFT'
+                         and o.decision_id = c.current_decision_id and exists (select 1 from knowledge.case_draft_origins a
+                          where a.case_id = c.id and a.version_id = s.version_id)
+                         and exists (select 1 from knowledge.knowledge_versions w
+                          where w.id = s.version_id and w.state in ('DRAFT','REVIEW'))))))
                 order by s.id
                 """).param("version", version).query((r, index) -> new KnowledgeWorkspace.Source(
                 r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3),

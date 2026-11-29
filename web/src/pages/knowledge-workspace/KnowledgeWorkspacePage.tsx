@@ -82,7 +82,7 @@ function DraftDetail({ session, version }: { session: Session; version: string }
       <h3 className={styles.title}>{detail.version.title}</h3>
       <Badge>{states[detail.version.state] ?? detail.version.state} · v{detail.version.versionNumber}</Badge>
     </div>
-    {detail.approval && <p>결재 상태 · {approvalLabels[detail.approval.state] ?? detail.approval.state}</p>}
+    {detail.approval && <p>결재 상태 · {detail.approval.kind === 'AGREE' && detail.approval.state === 'OPEN' ? '관련 부서 합의 대기' : approvalLabels[detail.approval.state] ?? detail.approval.state}</p>}
     {detail.approval?.reason && <Notice tone="warning" title="결재 사유">{detail.approval.reason}</Notice>}
     {message && <Notice tone="success" announce>{message}</Notice>}
     <section className={styles.section} aria-labelledby="draft-sources">
@@ -104,7 +104,7 @@ function DraftDetail({ session, version }: { session: Session; version: string }
     {detail.approval?.canDecide && <div className={styles.actions}>
       {(Object.keys(decisionLabels) as ReviewDecision[]).map((action) =>
         <Button key={action} variant={action === 'APPROVE' ? 'primary' : 'secondary'} onClick={() => setCommand(action)}>
-          {decisionLabels[action]}
+          {action === 'APPROVE' && detail.approval?.kind === 'AGREE' ? '합의 승인' : decisionLabels[action]}
         </Button>)}
     </div>}
     {command && <ReviewDialog detail={detail} command={command} onClose={() => setCommand(null)}
@@ -124,7 +124,7 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const attempt = useRef<{ reason: string; key: string } | null>(null)
-  const label = command === 'SUBMIT' ? '지식 상신' : decisionLabels[command]
+  const label = command === 'SUBMIT' ? '지식 상신' : command === 'APPROVE' && detail.approval?.kind === 'AGREE' ? '합의 승인' : decisionLabels[command]
 
   async function submit() {
     const text = reason.trim()
@@ -134,11 +134,11 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
     try {
       if (command === 'SUBMIT') {
         await knowledgeWorkspaceApi.submit(detail, text)
-        onDone('상신했습니다. 소유 부서의 최종 승인을 기다립니다.')
+        onDone('상신했습니다. 결재 상태를 확인해 주세요.')
       } else if (detail.approval) {
         if (attempt.current?.reason !== text) attempt.current = { reason: text, key: crypto.randomUUID() }
-        await knowledgeWorkspaceApi.decide(detail.approval, command, text, attempt.current.key)
-        onDone(command === 'APPROVE' ? '게시했습니다. 검색 준비와 부서 전달을 요청했습니다.'
+        const result = await knowledgeWorkspaceApi.decide(detail.approval, command, text, attempt.current.key)
+        onDone(command === 'APPROVE' ? (result.job_id ? '게시했습니다. 검색 준비와 부서 전달을 요청했습니다.' : '합의 승인을 기록했습니다.')
           : command === 'RETURN' ? '보완 요청을 기록했습니다.' : '반려를 기록했습니다.')
       }
     } catch (failure) {
@@ -150,7 +150,7 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
 
   return <Dialog open title={label} onClose={() => { if (!pending) onClose() }}>
     <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void submit() }}>
-      {command === 'SUBMIT' && <p>소유 부서에 최종 승인을 요청합니다. 게시 후 현재 열람 권한이 있는 소유 부서 구성원이 배포 대상입니다.</p>}
+      {command === 'SUBMIT' && <p>관련 부서 합의가 필요한 경우 합의를 거쳐 소유 부서가 최종 승인합니다. 게시 후 현재 열람 권한이 있는 소유 부서 구성원이 배포 대상입니다.</p>}
       <FormField id="review-reason" label="사유" required={command !== 'APPROVE'}>
         {(props) => <Textarea {...props} value={reason} maxLength={2000} required={command !== 'APPROVE'}
           readOnly={pending} onChange={(event) => setReason(event.target.value)} />}

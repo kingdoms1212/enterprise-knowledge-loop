@@ -17,11 +17,20 @@ class DocumentParseJobDaoImpl implements DocumentParseJobDao {
 
     @Override
     public Optional<DocumentOutboxJob> claim(String eventType) {
+        return claim("DOCUMENT", eventType);
+    }
+
+    @Override
+    public Optional<DocumentOutboxJob> claimKnowledge(String eventType) {
+        return claim("KNOWLEDGE_VERSION", eventType);
+    }
+
+    private Optional<DocumentOutboxJob> claim(String aggregateType, String eventType) {
         var lease = UUID.randomUUID();
         return jdbc.sql("""
                 with candidate as (
                     select event_id, attempts >= max_attempts as exhausted from ops.outbox
-                    where aggregate_type = 'DOCUMENT' and event_type = :eventType
+                    where aggregate_type = :aggregateType and event_type = :eventType
                       and ((state in ('PENDING', 'RETRY_WAIT') and available_at <= now())
                         or (state = 'RUNNING' and lease_until <= now()))
                     order by available_at, created_at, event_id
@@ -33,7 +42,7 @@ class DocumentParseJobDaoImpl implements DocumentParseJobDao {
                 from candidate c where o.event_id = c.event_id
                 returning o.event_id, o.aggregate_id, (o.payload ->> 'version_id')::uuid, o.attempts,
                           o.max_attempts, c.exhausted
-                """).param("lease", lease.toString()).param("eventType", eventType)
+                """).param("lease", lease.toString()).param("eventType", eventType).param("aggregateType", aggregateType)
                 .query((row, index) -> new DocumentOutboxJob(row.getObject(1, UUID.class),
                         row.getObject(2, UUID.class), row.getObject(3, UUID.class), lease,
                         row.getInt(4), row.getInt(5), row.getBoolean(6))).optional();

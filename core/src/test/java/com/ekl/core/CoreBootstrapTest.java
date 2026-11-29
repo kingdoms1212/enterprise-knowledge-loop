@@ -66,7 +66,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "ekl.distribution.enabled=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false" })
 @Import({CoreBootstrapTest.TransactionProbeService.class, CoreBootstrapTest.DummyGenerationConfiguration.class})
 class CoreBootstrapTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -159,6 +159,9 @@ class CoreBootstrapTest {
     private VoiceService voices;
 
     @Autowired
+    private com.ekl.core.voice.service.VoiceIntakeJobService voiceJobs;
+
+    @Autowired
     private PasswordEncoder passwords;
 
     @LocalServerPort
@@ -170,7 +173,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 23).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 27).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -430,6 +433,7 @@ class CoreBootstrapTest {
                     """, Integer.class, accountId, documentId)).isEqualTo(1);
 
             exerciseWriteFlows(client, authenticatedCookie, authenticatedCsrf);
+            exerciseSuccession(client, authenticatedCookie, authenticatedCsrf);
 
             jdbc.update("update iam.assignments set status = 'ENDED', valid_to = now() where id = ?", loginFixtureId(41));
             var ended = authRequest(client, "GET", "/api/v1/documents", null, authenticatedCookie, null);
@@ -543,10 +547,18 @@ class CoreBootstrapTest {
         var originalJob = parseJobs.claim().orElseThrow();
         assertThat(originalJob.version()).isEqualTo(version);
         assertThat(parseJobs.input(originalJob).orElseThrow().mime()).isEqualTo("text/plain");
-        parseJobs.fail(originalJob, "AI_UNAVAILABLE", true);
-        assertThat(jdbc.queryForObject("select state from ops.outbox where event_id = ?",
-                String.class, originalJob.id())).isEqualTo("RETRY_WAIT");
-        jdbc.update("update ops.outbox set available_at = now() where event_id = ?", originalJob.id());
+        parseJobs.fail(originalJob, "AI_UNAVAILABLE", false);
+        var jobPath = "/api/v1/jobs/" + originalJob.id();
+        var failed = authRequest(client, "GET", jobPath, null, cookie, null);
+        assertThat(failed.statusCode()).as(failed.body()).isEqualTo(200);
+        assertThat(JSON.readTree(failed.body()).get("state").asString()).isEqualTo("FAILED");
+        var retryBody = "{\"reason\":\"Restore parser availability\"}";
+        var requeued = keyedRequest(client, jobPath + "/retry", retryBody, cookie, token, "parser-retry");
+        assertThat(requeued.statusCode()).as(requeued.body()).isEqualTo(202);
+        assertThat(keyedRequest(client, jobPath + "/retry", retryBody, cookie, token, "parser-retry").body())
+                .isEqualTo(requeued.body());
+        assertThat(authRequest(client, "GET", "/api/v1/operations", null, cookie, null).body())
+                .contains(originalJob.id().toString()).doesNotContain("Document contents canary");
         var retry = parseJobs.claim().orElseThrow();
         assertThat(retry.id()).isEqualTo(originalJob.id());
         assertThat(retry.lease()).isNotEqualTo(originalJob.lease());
@@ -567,6 +579,8 @@ class CoreBootstrapTest {
                 .isEqualTo(published.body());
         exerciseDocumentQuery(client, cookie, token, document, folder, version, actor);
         exerciseKnowledgeAndDistribution(client, cookie, token, version, department, actor);
+        exercisePipelineAndPolicy(client, cookie, token, document, folder, version);
+        exerciseVoiceAndCase(client, cookie, token, document, version);
         var versionsPath = documentPath + "/versions";
         var documentBlob = jdbc.queryForObject("select blob_key from intake.document_versions where id = ?",
                 String.class, version);
@@ -593,16 +607,223 @@ class CoreBootstrapTest {
         indexJobs.handle(retireIndex, "IndexRetire");
         assertThat(jdbc.queryForObject("""
                 select count(*) from knowledge.index_revisions where document_id = ? and superseded_at is not null
-                """, Integer.class, document)).isEqualTo(1);
+                """, Integer.class, document)).isGreaterThanOrEqualTo(1);
         assertThat(authRequest(client, "GET", documentPath, null, cookie, null).statusCode()).isEqualTo(200);
+
+        var nested = keyedRequest(client, "/api/v1/document-folders", """
+                {"owner_department_id":"%s","parent_id":"%s","name":"Nested move target"}
+                """.formatted(department, folder), cookie, token, "nested-folder");
+        assertThat(nested.statusCode()).as(nested.body()).isEqualTo(201);
+        var nestedId = JSON.readTree(nested.body()).get("folder_id").asString();
+        var folderVersion = jdbc.queryForObject("select row_version from iam.resource_policies where resource_id = ?",
+                Long.class, folder);
+        var cycle = """
+                {"target_folder_id":"%s","reason":"Prevent loop","expected_version":%d}
+                """.formatted(nestedId, folderVersion);
+        assertThat(authRequest(client, "POST", folderPath + "/move", cycle, cookie, token).statusCode()).isEqualTo(409);
+        var move = """
+                {"target_folder_id":"%s","reason":"Organize published document","expected_version":5}
+                """.formatted(nestedId);
+        var moved = authRequest(client, "POST", documentPath + "/move", move, cookie, token);
+        assertThat(moved.statusCode()).as(moved.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select folder_id from intake.documents where id = ?", UUID.class, document))
+                .isEqualTo(UUID.fromString(nestedId));
         assertThat(authRequest(client, "POST", documentPath + "/retire", """
-                {"reason":"Test disposal","expected_version":5}
+                {"reason":"Test disposal","expected_version":6}
                 """, cookie, token).statusCode()).isEqualTo(200);
         assertThat(authRequest(client, "GET", documentPath, null, cookie, null).statusCode()).isEqualTo(404);
+        assertThat(authRequest(client, "DELETE", "/api/v1/document-folders/" + nestedId, null, cookie, token).statusCode()).isEqualTo(204);
         assertThat(authRequest(client, "DELETE", folderPath, null, cookie, token).statusCode()).isEqualTo(204);
 
+    }
+
+    private void exercisePipelineAndPolicy(HttpClient client, String cookie, Csrf token, UUID document,
+                                           UUID folder, UUID publishedVersion) throws Exception {
+        var aclPath = "/api/v1/document-folders/" + folder + "/policy-rules";
+        var current = JSON.readTree(authRequest(client, "GET", aclPath, null, cookie, null).body());
+        var principal = jdbc.queryForObject("select id from iam.principals where department_id = ?", UUID.class, loginFixtureId(2));
+        var edit = """
+                {"add":[{"principalId":"%s","action":"SEARCH","effect":"ALLOW"}]}
+                """.formatted(principal);
+        var preview = authRequest(client, "POST", aclPath + "/preview", edit, cookie, token);
+        assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
+        var plan = JSON.readTree(preview.body());
+        assertThat(plan.get("direction").asString()).isEqualTo("EXPAND");
+        var apply = """
+                {"edit":%s,"reason":"Restore document search","preview_hash":"%s","expected_version":%d}
+                """.formatted(edit, plan.get("hash").asString(), current.get("version").asLong());
+        var proposed = authRequest(client, "POST", aclPath + "/changes", apply, cookie, token);
+        assertThat(proposed.statusCode()).as(proposed.body()).isEqualTo(202);
+        var decisionPath = "/api/v1/policy-change-requests/" + JSON.readTree(proposed.body()).get("requestId").asString() + "/decision";
+        var decision = "{\"decision\":\"APPROVE\",\"reason\":\"Reviewed scope\",\"expected_version\":0}";
+        assertThat(authRequest(client, "POST", decisionPath, decision, cookie, token).statusCode()).isEqualTo(403);
+        var reviewer = signInTestUser(client, "00081", "synthetic-reviewer-password");
+        var approved = authRequest(client, "POST", decisionPath, decision, reviewer, csrf(client, reviewer));
+        assertThat(approved.statusCode()).as(approved.body()).isEqualTo(200);
+        assertThat(JSON.readTree(approved.body()).get("state").asString()).isEqualTo("APPLIED");
+
+        var org = loginFixtureId(1);
+        var actor = loginFixtureId(21);
+        var oldPipeline = loginFixtureId(67);
+        var model = UUID.randomUUID();
+        var pipeline = UUID.randomUUID();
+        var evaluation = UUID.randomUUID();
+        jdbc.update("""
+                insert into ops.model_versions (id, role, name, local_path, checksum, runtime, embedding_dim)
+                values (?, 'EMBEDDING','Dummy integration fixture','fixture:/dummy','dummy-fixture','ekl-dummy-hash-v1',32)
+                """, model);
+        jdbc.update("""
+                insert into ops.pipeline_versions (id, code, parser_config, chunk_config, embedding_model_id,
+                    generation_model_id, prompt_id, index_namespace, config_hash)
+                values (?, 'dummy-hybrid-test', '{}', '{}', ?, ?, 'command-test', 'dummy-hybrid-test',
+                        sha256('dummy-hybrid-test'))
+                """, pipeline, model, loginFixtureId(66));
+        jdbc.update("""
+                insert into eval.eval_runs (id, eval_set_id, pipeline_version_id, environment_json, acl_leak_count,
+                    security_passed, verdict, gate_criteria, started_by, finished_at)
+                values (?, ?, ?, '{}', 0, true, 'PASS', '{"acl_leak_max":0}', ?, now())
+                """, evaluation, loginFixtureId(68), pipeline, actor);
+        var activation = "/api/v1/pipelines/" + pipeline + "/activate";
+        var activationBody = """
+                {"gate_eval_run_id":"%s","reason":"Switch to dummy integration pipeline","expected_active_version":"%s"}
+                """;
+        assertThat(keyedRequest(client, activation, activationBody.formatted(UUID.randomUUID(), oldPipeline), cookie, token,
+                "switch-pipeline").statusCode()).isEqualTo(409);
+        var switched = keyedRequest(client, activation, activationBody.formatted(evaluation, oldPipeline),
+                cookie, token, "switch-pipeline");
+        assertThat(switched.statusCode()).as(switched.body()).isEqualTo(200);
+        assertThat(keyedRequest(client, activation, activationBody.formatted(evaluation, oldPipeline),
+                cookie, token, "switch-pipeline").body()).isEqualTo(switched.body());
+
+        var documentJob = indexJobs.claim("PipelineDocumentReindex").orElseThrow();
+        indexJobs.handle(documentJob, "PipelineDocumentReindex");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from knowledge.chunk_embeddings e
+                 join knowledge.chunks c on c.id = e.chunk_id
+                 join intake.documents d on d.active_index_revision_id = c.index_revision_id
+                 where d.id = ? and e.embedding_model_version_id = ?
+                """, Integer.class, document, model)).isPositive();
+        var hybrid = authRequest(client, "POST", "/api/v1/rag/queries",
+                "{\"question\":\"contents canary nowhere\",\"top_k\":1}", cookie, token);
+        assertThat(hybrid.statusCode()).as(hybrid.body()).isEqualTo(200);
+        assertThat(JSON.readTree(hybrid.body()).get("degraded").asBoolean()).isFalse();
+        assertThat(hybrid.body()).contains(publishedVersion.toString());
+        jdbc.update("update iam.resource_policies set blocked = true, blocked_reason = 'Vector access test' where resource_id = ?",
+                document);
+        try {
+            var denied = authRequest(client, "POST", "/api/v1/rag/queries",
+                    "{\"question\":\"contents canary nowhere\",\"top_k\":1}", cookie, token);
+            assertThat(denied.statusCode()).as(denied.body()).isEqualTo(200);
+            assertThat(denied.body()).doesNotContain(publishedVersion.toString(), "Document contents canary");
+        } finally {
+            jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?", document);
+        }
+
+        var job = indexJobs.claimKnowledge("KnowledgeIndexRequested").orElseThrow();
+        indexJobs.handleKnowledge(job, "KnowledgeIndexRequested");
+        var knowledge = authRequest(client, "POST", "/api/v1/rag/queries",
+                "{\"question\":\"Reviewed summary\",\"top_k\":1}", cookie, token);
+        assertThat(knowledge.statusCode()).as(knowledge.body()).isEqualTo(200);
+        assertThat(JSON.readTree(knowledge.body()).get("sources").get(0)
+                .get("knowledge_version_id").asString()).isEqualTo(job.version().toString());
+        assertThat(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body())
+                .contains(pipeline.toString(), evaluation.toString(), "ACTIVATE");
+
+        var rollback = keyedRequest(client, "/api/v1/pipelines/" + oldPipeline + "/rollback", """
+                {"reason":"Regression check","expected_active_version":"%s"}
+                """.formatted(pipeline), cookie, token, "rollback-pipeline");
+        assertThat(rollback.statusCode()).as(rollback.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select pipeline_version_id from ops.active_pipeline where organization_id = ?", UUID.class, org))
+                .isEqualTo(oldPipeline);
+        var restored = indexJobs.claim("PipelineDocumentReindex").orElseThrow();
+        indexJobs.handle(restored, "PipelineDocumentReindex");
+        assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, reviewer, csrf(client, reviewer))
+                .statusCode()).isEqualTo(204);
+    }
+
+    private void exerciseSuccession(HttpClient client, String cookie, Csrf token) throws Exception {
+        var org = loginFixtureId(1);
+        var successor = loginFixtureId(2);
+        var source = UUID.randomUUID();
+        var person = UUID.randomUUID();
+        var account = UUID.randomUUID();
+        var employment = UUID.randomUUID();
+        var assignment = UUID.randomUUID();
+        var folder = UUID.randomUUID();
+        var voice = UUID.randomUUID();
+        jdbc.update("insert into iam.departments (id, organization_id, name) values (?, ?, 'Discontinued team')", source, org);
+        jdbc.update("insert into iam.persons (id, display_name) values (?, 'Former owner reviewer')", person);
+        jdbc.update("insert into iam.users (id, organization_id, login, display_name, person_id) values (?, ?, '00092', 'Former owner', ?)",
+                account, org, person);
+        jdbc.update("insert into iam.employments (id, person_id, organization_id, employee_no, clearance_level) values (?, ?, ?, '00092', 3)",
+                employment, person, org);
+        jdbc.update("insert into iam.assignments (id, employment_id, organization_id, department_id, assignment_type) values (?, ?, ?, ?, 'PRIMARY')",
+                assignment, employment, org, source);
+        jdbc.update("insert into iam.role_bindings (assignment_id, role_id) values (?, ?)", assignment, loginFixtureId(51));
+        jdbc.update("insert into iam.account_credentials (account_id, credential_type, password_hash) values (?, 'LOCAL_PASSWORD', ?)",
+                account, passwords.encode("synthetic-former-owner"));
+        jdbc.update("insert into iam.secured_resources (id, organization_id, resource_type, owner_id) values (?, ?, 'FOLDER', ?), (?, ?, 'VOICE', ?)",
+                folder, org, account, voice, org, account);
+        jdbc.update("insert into intake.document_folders (id, organization_id, owner_department_id, name, created_by) values (?, ?, ?, 'Unshared folder', ?)",
+                folder, org, source, account);
+        jdbc.update("""
+                insert into iam.resource_policies (resource_id, organization_id, owner_department_id, acl_id,
+                    classification_level, sharing_scope, department_scope_mode, customer_scope_mode, project_scope_mode,
+                    effective_policy_hash)
+                values (?, ?, ?, ?, 1, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', sha256('folder')),
+                       (?, ?, ?, ?, 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', sha256('voice'))
+                """, folder, org, source, loginFixtureId(53), voice, org, source, loginFixtureId(53));
+        var created = keyedRequest(client, "/api/v1/org-change-events", """
+                {"from_department_id":"%s","to_department_id":"%s","effective_at":"2026-01-01T00:00:00Z"}
+                """.formatted(source, successor), cookie, token, "succession-test");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        var id = JSON.readTree(created.body()).get("event_id").asString();
+        var path = "/api/v1/org-change-events/" + id;
+        var preview = authRequest(client, "POST", path + "/preview", "{\"expected_version\":0}", cookie, token);
+        assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
+        assertThat(JSON.readTree(preview.body()).get("resources").asInt()).isEqualTo(2);
+        var sourceApproval = "{\"approval_kind\":\"SOURCE_OWNER\",\"expected_version\":1,\"comment\":\"Validated inventory\"}";
+        assertThat(authRequest(client, "POST", path + "/approvals", sourceApproval, cookie, token).statusCode())
+                .isEqualTo(403);
+        var owner = signInTestUser(client, "00092", "synthetic-former-owner");
+        var ownerToken = csrf(client, owner);
+        var accepted = authRequest(client, "POST", path + "/approvals", sourceApproval, owner, ownerToken);
+        assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(201);
+        var policyApproval = sourceApproval.replace("SOURCE_OWNER", "POLICY").replace("version\":1", "version\":2");
+        assertThat(authRequest(client, "POST", path + "/approvals", policyApproval, owner, ownerToken).statusCode())
+                .isEqualTo(409);
+        var independent = signInTestUser(client, "00081", "synthetic-reviewer-password");
+        var both = authRequest(client, "POST", path + "/approvals", policyApproval, independent, csrf(client, independent));
+        assertThat(both.statusCode()).as(both.body()).isEqualTo(201);
+        assertThat(JSON.readTree(both.body()).get("state").asString()).isEqualTo("APPROVED");
+        var applied = authRequest(client, "POST", path + "/apply", "{\"expected_version\":3}", cookie, token);
+        assertThat(applied.statusCode()).as(applied.body()).isEqualTo(200);
+        assertThat(JSON.readTree(applied.body()).get("state").asString()).isEqualTo("APPLIED");
+        assertThat(jdbc.queryForObject("select owner_department_id from intake.document_folders where id = ?", UUID.class, folder))
+                .isEqualTo(successor);
+        assertThat(jdbc.queryForObject("select acl_id from iam.resource_policies where resource_id = ?", UUID.class, folder))
+                .isEqualTo(loginFixtureId(53));
+        var items = authRequest(client, "GET", path + "/manual-items", null, cookie, null);
+        assertThat(items.statusCode()).as(items.body()).isEqualTo(200);
+        assertThat(items.body()).contains(folder.toString(), voice.toString(), "PENDING_REVIEW", "RESOLVED")
+                .doesNotContain("Unshared folder");
+    }
+
+    private String signInTestUser(HttpClient client, String employee, String password) throws Exception {
+        var preLogin = csrf(client, null);
+        var login = authRequest(client, "POST", "/api/v1/sessions", """
+                {"organization_id":"%s","employee_number":"%s","password":"%s"}
+                """.formatted(loginFixtureId(1), employee, password), preLogin.cookie(), preLogin);
+        assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+        return cookie(login);
+    }
+
+    private void exerciseVoiceAndCase(HttpClient client, String cookie, Csrf token, UUID document,
+                                     UUID publishedVersion) throws Exception {
+        var department = loginFixtureId(2);
+        var actor = loginFixtureId(21);
         var intake = keyedRequest(client, "/api/v1/voices/intake", """
-                {"title":"Manual VOC","body":"VOC body canary","product_code":"TEST",
+                {"title":"Manual VOC sample@example.org","body":"VOC body canary 010-9876-5432","product_code":"TEST",
                  "received_at":"2026-01-01T00:00:00Z"}
                 """, cookie, token, "voice-1");
         assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
@@ -614,31 +835,42 @@ class CoreBootstrapTest {
                 """.formatted(department, actor);
         jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(31));
         var voicePath = "/api/v1/voices/" + voice;
+        var raw = authRequest(client, "GET", voicePath + "/raw", null, cookie, null);
+        assertThat(raw.statusCode()).as(raw.body()).isEqualTo(200);
+        assertThat(raw.headers().firstValue("Cache-Control")).hasValue("no-store");
+        assertThat(raw.body()).contains("sample@example.org", "010-9876-5432");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit.audit_events
+                 where target_resource_id = ? and action = 'READ_RAW' and decision = 'ALLOW'
+                """, Integer.class, voice)).isOne();
         var unclean = authRequest(client, "GET", voicePath, null, cookie, null);
         assertThat(unclean.statusCode()).as(unclean.body()).isEqualTo(200);
         assertThat(JSON.readTree(unclean.body()).get("cleanText").isNull()).isTrue();
-        assertThat(unclean.body()).doesNotContain("VOC body canary");
+        assertThat(unclean.body()).doesNotContain("VOC body canary", "sample@example.org");
         assertThat(authRequest(client, "GET", "/api/v1/voices", null, cookie, null).body())
                 .contains(voice.toString()).doesNotContain("VOC body canary");
         assertThat(keyedRequest(client, triage, triageBody, cookie, token, "triage-1").statusCode()).isEqualTo(409);
-        jdbc.update("""
-                update intake.voices set pii_status = 'CLEANED', clean_text = 'Cleaned test input',
-                    triage_status = 'ANALYSIS_FAILED' where id = ?
-                """, voice);
+        assertThat(voiceJobs.processNext()).isTrue();
         var cleaned = authRequest(client, "GET", voicePath, null, cookie, null);
         assertThat(cleaned.statusCode()).as(cleaned.body()).isEqualTo(200);
-        assertThat(cleaned.body()).contains("Cleaned test input").doesNotContain("VOC body canary");
+        assertThat(cleaned.body()).contains("VOC body canary", "[전화번호]", "[이메일]", "DUMMY")
+                .doesNotContain("sample@example.org", "010-9876-5432");
         assertThat(JSON.readTree(cleaned.body()).get("canTriage").asBoolean()).isTrue();
-        var triaged = keyedRequest(client, triage, triageBody, cookie, token, "triage-1");
+        var currentTriage = triageBody.replace("\"expected_version\":0", "\"expected_version\":1");
+        assertThat(keyedRequest(client, triage, currentTriage.replace("INQUIRY", "COMPLAINT"), cookie, token,
+                "triage-override").statusCode()).isEqualTo(422);
+        var triaged = keyedRequest(client, triage, currentTriage, cookie, token, "triage-1");
         assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(201);
         var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("case_id").asString());
         var openedCase = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, cookie, null);
         assertThat(openedCase.statusCode()).as(openedCase.body()).isEqualTo(200);
         assertThat(JSON.readTree(openedCase.body()).get("canDecide").asBoolean()).isTrue();
         assertThat(authRequest(client, "GET", "/api/v1/cases", null, cookie, null).body()).contains(caseId.toString());
+        exerciseCaseAssignmentAndLink(client, cookie, token, caseId, department, actor);
+        exerciseCollaboration(client, cookie, token, caseId, voicePath, document, publishedVersion);
         var close = "/api/v1/cases/" + caseId + "/close";
         var closed = keyedRequest(client, close, """
-                {"close_type":"NO_REPLY_NEEDED","close_note":"No reply required","expected_version":0}
+                {"close_type":"NO_REPLY_NEEDED","close_note":"No reply required","expected_version":3}
                 """, cookie, token, "close-1");
         assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
         var closedCase = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, cookie, null);
@@ -649,6 +881,241 @@ class CoreBootstrapTest {
                 .isEqualTo("NO_REPLY_NEEDED");
         assertThat(jdbc.queryForObject("select count(*) from casework.outcomes where case_id = ?", Integer.class,
                 caseId)).isZero();
+
+        var draftPath = "/api/v1/cases/" + caseId + "/knowledge-drafts";
+        var draftInput = "{\"title\":\"Case knowledge\",\"applicability\":\"Duplicate issues\",\"expected_version\":4}";
+        assertThat(keyedRequest(client, draftPath, draftInput, cookie, token, "case-draft").statusCode()).isEqualTo(403);
+        jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(83));
+        var drafter = signInTestUser(client, "00081", "synthetic-reviewer-password");
+        var draftToken = csrf(client, drafter);
+        var created = keyedRequest(client, draftPath, draftInput, drafter, draftToken, "case-draft");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(keyedRequest(client, draftPath, draftInput, drafter, draftToken, "case-draft").body()).isEqualTo(created.body());
+        var draft = JSON.readTree(created.body());
+        var version = UUID.fromString(draft.get("versionId").asString());
+        var detail = authRequest(client, "GET", "/api/v1/knowledge/versions/" + version, null, drafter, null);
+        assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
+        assertThat(JSON.readTree(detail.body()).get("canSubmit").asBoolean()).isTrue();
+        var submit = authRequest(client, "POST",
+                "/api/v1/knowledge/" + draft.get("knowledgeId").asString() + "/versions/" + version + "/submit",
+                "{\"reason\":\"Review the Case outcome\",\"expected_version\":0}", drafter, draftToken);
+        assertThat(submit.statusCode()).as(submit.body()).isEqualTo(200);
+        var finalStep = "/api/v1/approval-steps/" + JSON.readTree(submit.body()).get("step_id").asString() + "/decision";
+        var approve = "{\"decision\":\"APPROVE\",\"expected_version\":0}";
+        assertThat(keyedRequest(client, finalStep, approve, cookie, token, "case-final").statusCode()).isEqualTo(409);
+        var agreement = jdbc.queryForObject("""
+                select s.id from knowledge.approval_line_steps s join knowledge.approval_lines l on l.id = s.line_id
+                 where l.version_id = ? and s.step_kind = 'AGREE'
+                """, UUID.class, version);
+        var agreementPath = "/api/v1/approval-steps/" + agreement + "/decision";
+        var related = signInTestUser(client, "00043", "test-only-credential-canary");
+        var relatedToken = csrf(client, related);
+        assertThat(keyedRequest(client, agreementPath, approve, related, relatedToken, "case-agree").statusCode()).isEqualTo(404);
+        jdbc.update("""
+                insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
+                select distinct p.acl_id, a.id, 'READ', 'ALLOW', now(), ?
+                  from iam.resource_policies p join iam.principals a on a.department_id = ?
+                 where p.resource_id = ? or p.resource_id = ? or p.resource_id in
+                   (select voice_id from casework.case_voices where case_id = ?)
+                """, actor, loginFixtureId(3), caseId, version, caseId);
+        var agreed = keyedRequest(client, agreementPath, approve, related, relatedToken, "case-agree");
+        assertThat(agreed.statusCode()).as(agreed.body()).isEqualTo(200);
+        var finalApproval = keyedRequest(client, finalStep, approve.replace("0", "1"), cookie, token, "case-final");
+        assertThat(finalApproval.statusCode()).as(finalApproval.body()).isEqualTo(202);
+        assertThat(jdbc.queryForObject("select state from casework.outcomes where case_id = ?", String.class, caseId))
+                .isEqualTo("VERIFIED");
+        assertThat(jdbc.queryForObject("select state from knowledge.knowledge_versions where id = ?", String.class, version))
+                .isEqualTo("PUBLISHED");
+        assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, related, relatedToken).statusCode()).isEqualTo(204);
+        assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, drafter, draftToken).statusCode()).isEqualTo(204);
+
+        exerciseVoiceImport(client, cookie, token);
+    }
+
+    private void exerciseCaseAssignmentAndLink(HttpClient client, String cookie, Csrf token, UUID caseId,
+                                               UUID department, UUID actor) throws Exception {
+        var intake = keyedRequest(client, "/api/v1/voices/intake", """
+                {"title":"Second VOC","body":"Additional input","product_code":"TEST",
+                 "received_at":"2026-01-01T01:00:00Z"}
+                """, cookie, token, "voice-2");
+        assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
+        var voice = UUID.fromString(JSON.readTree(intake.body()).get("voice_id").asString());
+        assertThat(voiceJobs.processNext()).isTrue();
+        var input = """
+                {"type_final":"INQUIRY","urgency_final":"NORMAL","primary_department_id":"%s","handler_id":"%s",
+                 "expected_version":1,"existing_case_id":"%s"}
+                """;
+        var triage = "/api/v1/voices/" + voice + "/triage";
+        assertThat(keyedRequest(client, triage, input.formatted(department, actor, UUID.randomUUID()),
+                cookie, token, "voice-link").statusCode()).isEqualTo(404);
+        var linked = keyedRequest(client, triage, input.formatted(department, actor, caseId), cookie, token, "voice-link");
+        assertThat(linked.statusCode()).as(linked.body()).isEqualTo(201);
+        assertThat(JSON.readTree(linked.body()).get("row_version").asLong()).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("select count(*) from casework.case_voices where case_id = ?",
+                Integer.class, caseId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select triage_type from intake.voices where id = ?", String.class, voice))
+                .isEqualTo("INQUIRY");
+        var casePath = "/api/v1/cases/" + caseId;
+        var options = authRequest(client, "GET", casePath + "/handler", null, cookie, null);
+        assertThat(options.statusCode()).as(options.body()).isEqualTo(200);
+        assertThat(options.body()).contains(actor.toString(), loginFixtureId(81).toString())
+                .doesNotContain(loginFixtureId(22).toString());
+        var assigned = authRequest(client, "POST", casePath + "/handler", """
+                {"handler_id":"%s","reason":"Transfer to another officer","expected_version":1}
+                """.formatted(loginFixtureId(81)), cookie, token);
+        assertThat(assigned.statusCode()).as(assigned.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select count(*) from casework.case_assignments where case_id = ?",
+                Integer.class, caseId)).isEqualTo(2);
+        var decision = authRequest(client, "POST", casePath + "/decisions", """
+                {"decision":"Review the work","reason":"Record an action plan","expected_version":2}
+                """, cookie, token);
+        assertThat(decision.statusCode()).as(decision.body()).isEqualTo(201);
+    }
+
+    private void exerciseCollaboration(HttpClient client, String primaryCookie, Csrf primaryCsrf, UUID caseId,
+                                       String voicePath, UUID document, UUID publishedVersion) throws Exception {
+        var primaryTasks = "/api/v1/cases/" + caseId + "/department-tasks";
+        var body = """
+                {"department_id":"%s","task_type":"REVIEW","required":true,"request_note":"Please review resolution"}
+                """.formatted(loginFixtureId(3));
+        var possible = authRequest(client, "GET", primaryTasks, null, primaryCookie, null);
+        assertThat(possible.statusCode()).as(possible.body()).isEqualTo(200);
+        assertThat(JSON.readTree(possible.body()).get("canRequest").asBoolean()).isTrue();
+        var created = keyedRequest(client, primaryTasks, body, primaryCookie, primaryCsrf, "task-1");
+        assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+        assertThat(keyedRequest(client, primaryTasks, body, primaryCookie, primaryCsrf, "task-1").body())
+                .isEqualTo(created.body());
+        var taskId = JSON.readTree(created.body()).get("task_id").asString();
+        var taskPath = "/api/v1/department-tasks/" + taskId;
+        assertThat(keyedRequest(client, "/api/v1/cases/" + caseId + "/close",
+                "{\"close_type\":\"NO_REPLY_NEEDED\",\"close_note\":\"Test\",\"expected_version\":3}",
+                primaryCookie, primaryCsrf, "blocked-close").statusCode()).isEqualTo(409);
+        assertThat(authRequest(client, "POST", taskPath + "/accept", "{\"expected_version\":0}",
+                primaryCookie, primaryCsrf).statusCode()).isEqualTo(404);
+
+        jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(32));
+        jdbc.update("insert into iam.role_bindings (assignment_id, role_id) values (?, ?) on conflict do nothing",
+                loginFixtureId(43), loginFixtureId(51));
+        var loginCsrf = csrf(client, null);
+        var login = authRequest(client, "POST", "/api/v1/sessions", """
+                {"organization_id":"%s","employee_number":"00043","password":"test-only-credential-canary"}
+                """.formatted(loginFixtureId(1)), loginCsrf.cookie(), loginCsrf);
+        assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
+        var collaboratorCookie = cookie(login);
+        var collaboratorCsrf = csrf(client, collaboratorCookie);
+        assertThat(authRequest(client, "GET", "/api/v1/department-tasks", null, collaboratorCookie, null).body())
+                .contains(taskId, "Please review resolution");
+        assertThat(authRequest(client, "GET", voicePath, null, collaboratorCookie, null).statusCode()).isEqualTo(404);
+        assertThat(authRequest(client, "GET", voicePath + "/raw", null, collaboratorCookie, null).statusCode()).isEqualTo(404);
+        assertThat(authRequest(client, "GET", "/api/v1/cases/" + caseId, null, collaboratorCookie, null).statusCode())
+                .isEqualTo(404);
+        assertThat(authRequest(client, "POST", taskPath + "/return",
+                "{\"expected_version\":0,\"reason\":\"Need more context\"}", collaboratorCookie, collaboratorCsrf)
+                .statusCode()).isEqualTo(200);
+        assertThat(authRequest(client, "POST", taskPath + "/request", "{\"expected_version\":1}",
+                primaryCookie, primaryCsrf).statusCode()).isEqualTo(200);
+        assertThat(authRequest(client, "POST", taskPath + "/accept", "{\"expected_version\":0}",
+                collaboratorCookie, collaboratorCsrf).statusCode()).isEqualTo(409);
+        assertThat(authRequest(client, "POST", taskPath + "/accept", "{\"expected_version\":2}",
+                collaboratorCookie, collaboratorCsrf).statusCode()).isEqualTo(200);
+        assertThat(authRequest(client, "POST", taskPath + "/start", "{\"expected_version\":3}",
+                collaboratorCookie, collaboratorCsrf).statusCode()).isEqualTo(200);
+        var opinion = authRequest(client, "POST", taskPath + "/opinions",
+                "{\"stance\":\"SUPPORT\",\"body\":\"Review canary opinion\"}", collaboratorCookie, collaboratorCsrf);
+        assertThat(opinion.statusCode()).as(opinion.body()).isEqualTo(201);
+        var action = authRequest(client, "POST", taskPath + "/actions",
+                "{\"description\":\"Review canary action\"}", collaboratorCookie, collaboratorCsrf);
+        assertThat(action.statusCode()).as(action.body()).isEqualTo(201);
+        var reference = "{\"document_version_id\":\"%s\",\"usage_type\":\"REFERENCED\"}".formatted(publishedVersion);
+        var unreadable = authRequest(client, "POST", taskPath + "/references",
+                reference, collaboratorCookie, collaboratorCsrf);
+        assertThat(unreadable.statusCode()).isEqualTo(404);
+
+        jdbc.update("""
+                insert into iam.principals (organization_id, kind, department_id) values (?, 'DEPARTMENT', ?)
+                on conflict do nothing
+                """, loginFixtureId(1), loginFixtureId(3));
+        jdbc.update("""
+                insert into iam.aces(acl_id, principal_id, action, effect, valid_from, created_by)
+                select policy.acl_id, principal.id, 'READ', 'ALLOW', now(), ?
+                  from iam.resource_policies policy join iam.principals principal
+                    on principal.organization_id = policy.organization_id and principal.department_id = ?
+                 where policy.resource_id = ?
+                """, loginFixtureId(21), loginFixtureId(3), document);
+        var savedReference = authRequest(client, "POST", taskPath + "/references",
+                reference, collaboratorCookie, collaboratorCsrf);
+        assertThat(savedReference.statusCode()).as(savedReference.body()).isEqualTo(201);
+        var records = authRequest(client, "GET", taskPath + "/records", null, collaboratorCookie, null);
+        assertThat(records.statusCode()).as(records.body()).isEqualTo(200);
+        assertThat(records.body()).contains(publishedVersion.toString());
+        jdbc.update("update iam.resource_policies set blocked = true, blocked_reason = 'Test source revocation' where resource_id = ?",
+                document);
+        try {
+            var hidden = authRequest(client, "GET", taskPath + "/records", null, collaboratorCookie, null);
+            assertThat(hidden.statusCode()).as(hidden.body()).isEqualTo(200);
+            assertThat(hidden.body()).doesNotContain(publishedVersion.toString());
+        } finally {
+            jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?", document);
+        }
+        assertThat(authRequest(client, "GET", taskPath + "/records", null, primaryCookie, null).body())
+                .contains("Review canary opinion", "Review canary action");
+        assertThat(authRequest(client, "POST", taskPath + "/complete", "{\"expected_version\":4,\"completion_note\":\"Reviewed\"}",
+                collaboratorCookie, collaboratorCsrf).statusCode()).isEqualTo(200);
+        assertThat(authRequest(client, "POST", taskPath + "/opinions",
+                "{\"stance\":\"HOLD\",\"body\":\"Too late\"}", collaboratorCookie, collaboratorCsrf)
+                .statusCode()).isEqualTo(409);
+
+        var optional = keyedRequest(client, primaryTasks, body.replace("REVIEW", "WORK").replace("true", "false"),
+                primaryCookie, primaryCsrf, "task-2");
+        assertThat(optional.statusCode()).as(optional.body()).isEqualTo(201);
+        var optionalId = JSON.readTree(optional.body()).get("task_id").asString();
+        assertThat(authRequest(client, "POST", "/api/v1/department-tasks/" + optionalId + "/cancel",
+                "{\"expected_version\":0,\"reason\":\"No longer needed\"}", primaryCookie, primaryCsrf)
+                .statusCode()).isEqualTo(200);
+        assertThat(authRequest(client, "GET", "/api/v1/department-tasks", null, collaboratorCookie, null).body())
+                .doesNotContain(optionalId);
+        assertThat(authRequest(client, "GET", "/api/v1/department-tasks/" + optionalId + "/records", null, collaboratorCookie, null)
+                .statusCode()).isEqualTo(404);
+        assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, collaboratorCookie, collaboratorCsrf)
+                .statusCode()).isEqualTo(204);
+    }
+
+    private void exerciseVoiceImport(HttpClient client, String cookie, Csrf token) throws Exception {
+        var csv = """
+                title,body,product_code,received_at,external_id
+                First,"요청, 첫 줄
+                ""인용문""\",TEST,2026-01-02T10:00:00+09:00,ext-1
+                Pending,"주소: 비공개 데이터",TEST,2026-01-02T11:00:00+09:00,ext-2
+                """;
+        var boundary = "ekl-csv-test";
+        var file = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voc.csv\""
+                + "\r\nContent-Type: text/csv\r\n\r\n" + csv + "\r\n--" + boundary + "--\r\n";
+        var path = "/api/v1/voices/import";
+        var accepted = uploadMultipart(client, cookie, token, path, "csv-1", boundary, file);
+        assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(202);
+        assertThat(JSON.readTree(accepted.body()).get("accepted_count").asInt()).isEqualTo(2);
+        assertThat(uploadMultipart(client, cookie, token, path, "csv-1", boundary, file).statusCode()).isEqualTo(202);
+        var mixed = file.replace("ext-1", "ext-3").replace("첫 줄", "새 행");
+        var partial = uploadMultipart(client, cookie, token, path, "csv-2", boundary, mixed);
+        assertThat(partial.statusCode()).as(partial.body()).isEqualTo(202);
+        assertThat(JSON.readTree(partial.body()).get("duplicate_count").asInt()).isOne();
+        var invalid = mixed.replace("ext-3", "ext-4").replace("새 행", "다른 새 행")
+                .replace("TEST,2026-01-02T11:00", ",2026-01-02T11:00");
+        assertThat(uploadMultipart(client, cookie, token, path, "csv-3", boundary, invalid).statusCode()).isEqualTo(422);
+        assertThat(jdbc.queryForObject("select count(*) from intake.voices where channel='CSV'", Integer.class))
+                .isEqualTo(3);
+        assertThat(voiceJobs.processNext()).isTrue();
+        assertThat(voiceJobs.processNext()).isTrue();
+        assertThat(voiceJobs.processNext()).isTrue();
+        assertThat(jdbc.queryForObject("select clean_text from intake.voices where external_id like '%/ext-1'",
+                String.class)).contains("첫 줄", "\"인용문\"");
+        var quarantined = jdbc.queryForObject("select id from intake.voices where external_id like '%/ext-2'", UUID.class);
+        var detailPath = "/api/v1/voices/" + quarantined;
+        var detail = authRequest(client, "GET", detailPath, null, cookie, null);
+        assertThat(detail.statusCode()).isEqualTo(200);
+        assertThat(detail.body()).contains("QUARANTINED").doesNotContain("비공개 데이터", "Pending");
+        assertThat(jdbc.queryForObject("select count(*) from casework.ai_analyses where voice_id = ?", Integer.class,
+                quarantined)).isZero();
     }
 
     private void exerciseDocumentQuery(HttpClient client, String cookie, Csrf token, UUID document, UUID folder,
@@ -684,34 +1151,32 @@ class CoreBootstrapTest {
                 select stage from ops.rag_request_sources where request_id = ?
                 """, String.class, requestId)).containsExactlyInAnyOrder("RETRIEVED", "CONTEXT", "CITED");
 
-        // Change the folder's SEARCH policy for the requester while preserving its normal READ grants.
-        var acl = UUID.randomUUID();
-        var principal = UUID.randomUUID();
-        var organization = loginFixtureId(1);
-        jdbc.update("""
-                insert into iam.principals (id, organization_id, kind, user_id, person_id)
-                values (?, ?, 'USER', ?, ?)
-                """, principal, organization, actor, loginFixtureId(11));
-        jdbc.update("""
-                insert into iam.acls (id, organization_id, canonical_hash, canonical_json, policy_version, created_by)
-                values (?, ?, sha256('folder-search-revocation-test'), '{}', 1, ?)
-                """, acl, organization, actor);
-        jdbc.update("""
-                insert into iam.aces(acl_id, principal_id, action, effect, valid_from, created_by)
-                select ?, a.principal_id, a.action, a.effect, a.valid_from, a.created_by
-                from iam.aces a join iam.resource_policies p on p.acl_id = a.acl_id where p.resource_id = ?
-                """, acl, folder);
-        jdbc.update("""
-                insert into iam.aces(acl_id, principal_id, action, effect, valid_from, created_by)
-                values (?, ?, 'SEARCH', 'DENY', now(), ?)
-                """, acl, principal, actor);
-        jdbc.update("""
-                update iam.resource_policies set acl_id = ?, policy_revision = policy_revision + 1,
-                    effective_policy_hash = sha256('folder-search-revocation-test'), acl_origin = 'OVERRIDE',
-                    inherit_acl = false, override_reason = 'Integration test'
-                where resource_id = ?
-                """, acl, folder);
-        jdbc.update("update iam.policy_epoch set revision = revision + 1 where organization_id = ?", organization);
+        var policyPath = "/api/v1/document-folders/" + folder + "/policy-rules";
+        var policyResponse = authRequest(client, "GET", policyPath, null, cookie, null);
+        assertThat(policyResponse.statusCode()).as(policyResponse.body()).isEqualTo(200);
+        var rules = JSON.readTree(policyResponse.body());
+        String searchRule = null;
+        for (var rule : rules.get("rules")) {
+            if ("SEARCH".equals(rule.get("action").asString())) searchRule = rule.toString();
+        }
+        assertThat(searchRule).isNotNull();
+        var edit = "{\"remove\":[" + searchRule + "]}";
+        var preview = authRequest(client, "POST", policyPath + "/preview", edit, cookie, token);
+        assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
+        var prediction = JSON.readTree(preview.body());
+        assertThat(prediction.get("direction").asString()).isEqualTo("NARROW");
+        assertThat(prediction.get("documents").asInt()).isOne();
+        var apply = """
+                {"edit":%s,"preview_hash":"%s","expected_version":%d,"reason":"Narrow search while keeping read access"}
+                """.formatted(edit, prediction.get("hash").asString(), rules.get("version").asLong());
+        var applied = authRequest(client, "POST", policyPath + "/changes", apply, cookie, token);
+        assertThat(applied.statusCode()).as(applied.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from intake.documents d
+                 join knowledge.chunks c on c.index_revision_id = d.active_index_revision_id
+                 join iam.resource_policies policy on policy.resource_id = d.id
+                 where d.id = ? and c.acl_id = policy.acl_id
+                """, Integer.class, document)).isPositive();
         var denied = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
         assertThat(denied.statusCode()).as(denied.body()).isEqualTo(200);
         var deniedBody = JSON.readTree(denied.body());
@@ -780,31 +1245,31 @@ class CoreBootstrapTest {
         jdbc.update("""
                 insert into knowledge.index_revisions(id, version_id, pipeline_version_id, policy_revision,
                     effective_policy_hash, security_metadata, vector_state, keyword_state)
-                values (?, ?, ?, 1, sha256('test index'), '{}', 'READY', 'READY')
-                """, index, version, loginFixtureId(67));
+                select ?, resource_id, ?, policy_revision, effective_policy_hash, '{}', 'READY', 'READY'
+                  from iam.resource_policies where resource_id = ?
+                """, index, loginFixtureId(67), version);
         jdbc.update("update knowledge.knowledge set active_version_id = ?, active_index_revision_id = ? where id = ?",
                 version, index, knowledgeId);
-        jdbc.update("update distribution.distributions set state = 'PARTIAL_FAILED', delivered_at = now() where id = ?",
-                distribution);
+        assertThat(distributionDelivery.deliverNext()).isTrue();
+        assertThat(jdbc.queryForObject("select state from distribution.distributions where id = ?", String.class, distribution))
+                .isEqualTo("DELIVERED");
         var redeliver = distributionPath + "/" + distribution + "/redeliver";
         assertThat(keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-1").statusCode()).isEqualTo(409);
+        jdbc.update("update distribution.distributions set state = 'PARTIAL_FAILED' where id = ?", distribution);
         jdbc.update("""
-                insert into distribution.distribution_deliveries(distribution_id, user_id, department_id,
-                    state, attempts, last_error) values (?, ?, ?, 'FAILED', 1, 'TEST')
-                """, distribution, loginFixtureId(22), loginFixtureId(3));
+                update distribution.distribution_deliveries set state = 'FAILED', last_error = 'TEST'
+                 where distribution_id = ? and user_id = ?
+                """, distribution, actor);
         var redelivery = keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-1");
         assertThat(redelivery.statusCode()).as(redelivery.body()).isEqualTo(202);
         assertThat(keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-1").body())
                 .isEqualTo(redelivery.body());
         assertThat(keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-2").statusCode()).isEqualTo(409);
-        jdbc.update("""
-                insert into distribution.receipts(distribution_id, user_id, department_id, version_id)
-                values (?, ?, ?, ?)
-                """, distribution, actor, department, version);
-        jdbc.update("""
-                insert into distribution.receipt_bases(distribution_id, user_id, assignment_id, department_id,
-                    assignment_type) values (?, ?, ?, ?, 'PRIMARY')
-                """, distribution, actor, loginFixtureId(41), department);
+        assertThat(distributionDelivery.deliverNext()).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select attempts from distribution.distribution_deliveries
+                 where distribution_id = ? and user_id = ? and state = 'DELIVERED'
+                """, Integer.class, distribution, actor)).isEqualTo(2);
         var acknowledged = authRequest(client, "POST", acknowledge, null, cookie, token);
         assertThat(acknowledged.statusCode()).as(acknowledged.body()).isEqualTo(200);
         assertThat(authRequest(client, "POST", acknowledge, null, cookie, token).body())

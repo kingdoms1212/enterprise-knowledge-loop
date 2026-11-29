@@ -1,5 +1,6 @@
 package com.ekl.core.job.dao;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -7,6 +8,7 @@ import java.util.UUID;
 import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.Source;
 import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.core.retrieval.DevelopmentEmbedding;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,14 +25,22 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
 
     @Override
     public Optional<UUID> organization(UUID document) {
-        return jdbc.sql("""
-                select organization_id from iam.secured_resources where id = :id and resource_type = 'DOCUMENT'
-                """).param("id", document).query(UUID.class).optional();
+        return organization(document, "DOCUMENT");
+    }
+
+    @Override
+    public Optional<UUID> knowledgeOrganization(UUID version) {
+        return organization(version, "KNOWLEDGE_VERSION");
+    }
+
+    private Optional<UUID> organization(UUID id, String type) {
+        return jdbc.sql("select organization_id from iam.secured_resources where id = :id and resource_type = :type")
+                .param("id", id).param("type", type).query(UUID.class).optional();
     }
 
     @Override
     public Optional<Source> publishedSource(DocumentOutboxJob job) {
-        return jdbc.sql("""
+        return querySource(job, """
                 select p.organization_id, v.id, p.acl_id, p.policy_revision, coalesce(e.revision, 0),
                        p.effective_policy_hash, a.pipeline_version_id, v.parse_result::text
                 from intake.documents d
@@ -38,43 +48,76 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 join iam.resource_policies p on p.resource_id = d.id
                 left join iam.policy_epoch e on e.organization_id = p.organization_id
                 left join ops.active_pipeline a on a.organization_id = p.organization_id
-                where d.id = :document and v.id = :version and d.disposed_at is null
+                where d.id = :resource and v.id = :version and d.disposed_at is null
                   and v.publish_state = 'PUBLISHED' and v.parse_status = 'PARSED' and not p.blocked
                 for update of d, p
-                """).param("document", job.document()).param("version", job.version())
+                """);
+    }
+
+    @Override
+    public Optional<Source> publishedKnowledgeSource(DocumentOutboxJob job) {
+        return querySource(job, """
+                select p.organization_id, v.id, p.acl_id, p.policy_revision, coalesce(e.revision, 0),
+                       p.effective_policy_hash, a.pipeline_version_id,
+                       (select jsonb_agg(jsonb_build_object('text', fragment, 'paragraph', pos) order by pos)::text
+                         from unnest(string_to_array(v.body, chr(10))) with ordinality as line(fragment, pos)
+                         where btrim(fragment) <> '')
+                from knowledge.knowledge_versions v
+                join knowledge.knowledge k on k.id = v.knowledge_id
+                join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id
+                left join iam.policy_epoch e on e.organization_id = p.organization_id
+                left join ops.active_pipeline a on a.organization_id = p.organization_id
+                where v.id = :resource and v.id = :version and v.state = 'PUBLISHED' and not p.blocked
+                for update of k, v, p
+                """);
+    }
+
+    private Optional<Source> querySource(DocumentOutboxJob job, String sql) {
+        return jdbc.sql(sql).param("resource", job.document()).param("version", job.version())
                 .query((row, index) -> new Source(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
                         row.getObject(3, UUID.class), row.getLong(4), row.getLong(5), row.getBytes(6),
                         row.getObject(7, UUID.class), row.getString(8))).optional();
     }
 
     @Override
-    public UUID createRevision(UUID document, Source source) {
-        return jdbc.sql("""
+    public UUID createRevision(UUID resource, Source source, boolean knowledge) {
+        var sql = knowledge ? """
+                insert into knowledge.index_revisions
+                    (source_kind, version_id, pipeline_version_id, policy_revision, effective_policy_hash, security_metadata)
+                values ('KNOWLEDGE_VERSION', :version, :pipeline, :policy, :hash,
+                        jsonb_build_object('acl_id', cast(:acl as uuid)))
+                on conflict (version_id, pipeline_version_id, policy_revision)
+                do update set superseded_at = null
+                returning id
+                """ : """
                 insert into knowledge.index_revisions
                     (source_kind, document_id, document_version_id, pipeline_version_id,
                      policy_revision, effective_policy_hash, security_metadata)
-                values ('DOCUMENT_VERSION', :document, :version, :pipeline, :policy,
-                        :hash, jsonb_build_object('acl_id', cast(:acl as uuid), 'retrieval', 'FTS_ONLY'))
+                values ('DOCUMENT_VERSION', :resource, :version, :pipeline, :policy, :hash,
+                        jsonb_build_object('acl_id', cast(:acl as uuid)))
                 on conflict (document_version_id, pipeline_version_id, policy_revision)
                 do update set superseded_at = null
                 returning id
-                """).param("document", document).param("version", source.version()).param("pipeline", source.pipeline())
-                .param("policy", source.revision()).param("hash", source.policyHash()).param("acl", source.acl())
-                .query(UUID.class).single();
+                """;
+        return jdbc.sql(sql).param("resource", resource).param("version", source.version())
+                .param("pipeline", source.pipeline()).param("policy", source.revision()).param("hash", source.policyHash())
+                .param("acl", source.acl()).query(UUID.class).single();
     }
 
     @Override
-    public void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks) {
+    public void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge) {
         var run = jdbc.sql("""
                 insert into ops.pipeline_runs
                      (pipeline_version_id, source_kind, source_id, policy_revision, idempotency_key,
                       outbox_event_id, job_id, state, started_at, finished_at)
-                values (:pipeline, 'DOCUMENT_VERSION', :version, :policy, :key,
+                values (:pipeline, :kind, :version, :policy, :key,
                         :event, :event, 'SUCCEEDED', now(), now())
                 on conflict (idempotency_key) do update set state = 'SUCCEEDED', finished_at = now()
                 returning id
                 """).param("pipeline", source.pipeline()).param("version", source.version()).param("policy", source.revision())
-                .param("key", "document-fts:" + job.id()).param("event", job.id()).query(UUID.class).single();
+                .param("kind", knowledge ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
+                .param("key", "content-index:" + source.pipeline() + ":" + job.id())
+                .param("event", job.id()).query(UUID.class).single();
         jdbc.sql("""
                 insert into knowledge.chunks
                     (id, index_revision_id, ordinal, text, text_hash, source_locator,
@@ -85,15 +128,79 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 on conflict (index_revision_id, ordinal) do nothing
                 """).param("chunks", json.writeValueAsString(chunks)).param("revision", revision)
                 .param("run", run).param("acl", source.acl()).param("epoch", source.epoch()).update();
+        boolean vectorReady = writeVectors(source.pipeline(), chunks);
         jdbc.sql("""
-                update knowledge.index_revisions set keyword_state = 'READY', chunk_count = :count
-                where id = :revision
-                """).param("revision", revision).param("count", chunks.size()).update();
+                update knowledge.index_revisions set keyword_state = 'READY', vector_state = :vector, chunk_count = :count
+                 where id = :revision
+                """).param("revision", revision).param("count", chunks.size())
+                .param("vector", vectorReady ? "READY" : "PENDING").update();
+        if (knowledge) publishKnowledge(source.version(), revision);
+        else publishDocument(job.document(), source.version(), revision);
+    }
+
+    private boolean writeVectors(UUID pipeline, List<Chunk> chunks) {
+        var model = jdbc.sql("""
+                select m.id, m.embedding_dim from ops.pipeline_versions p
+                 join ops.model_versions m on m.id = p.embedding_model_id and m.role = 'EMBEDDING'
+                 where p.id = :pipeline and m.runtime = :runtime and m.embedding_dim between 16 and 1024
+                   and exists (select 1 from pg_extension where extname = 'vector')
+                   and exists (select 1 from information_schema.columns where table_schema = 'knowledge'
+                               and table_name = 'chunk_embeddings' and column_name = 'embedding')
+                """).param("pipeline", pipeline).param("runtime", DevelopmentEmbedding.RUNTIME)
+                .query((row, i) -> new DevelopmentEmbedding.Model(row.getObject(1, UUID.class), row.getInt(2))).optional();
+        if (model.isEmpty()) return false;
+        var selected = model.get();
+        var vectors = new LinkedHashMap<UUID, String>();
+        for (var chunk : chunks) {
+            var vector = DevelopmentEmbedding.vector(chunk.text(), selected.dimensions());
+            if (vector == null) return false;
+            vectors.put(chunk.id(), vector);
+        }
+        jdbc.sql("""
+                insert into knowledge.chunk_embeddings (chunk_id, embedding_model_version_id, dims, embedding)
+                select cast(entry.key as uuid), :model, :dimensions, cast(entry.value as vector)
+                 from jsonb_each_text(cast(:rows as jsonb)) as entry
+                on conflict (chunk_id, embedding_model_version_id) do nothing
+                """).param("model", selected.id()).param("dimensions", selected.dimensions())
+                .param("rows", json.writeValueAsString(vectors)).update();
+        return true;
+    }
+
+    private void publishDocument(UUID document, UUID version, UUID revision) {
         jdbc.sql("""
                 update intake.documents set active_index_revision_id = :revision
                 where id = :document and published_version_id = :version
-                """).param("revision", revision).param("document", job.document()).param("version", source.version()).update();
-        supersedeInactive(job.document());
+                """).param("revision", revision).param("document", document).param("version", version).update();
+        supersedeInactive(document);
+    }
+
+    private void publishKnowledge(UUID version, UUID revision) {
+        jdbc.sql("""
+                update knowledge.knowledge k set active_version_id = v.id, active_index_revision_id = :revision
+                from knowledge.knowledge_versions v where v.id = :version and k.id = v.knowledge_id
+                  and (v.effective_from is null or v.effective_from <= statement_timestamp())
+                  and (v.expires_at is null or v.expires_at > statement_timestamp())
+                  and not exists (select 1 from knowledge.knowledge_versions current_version
+                                   where current_version.id = k.active_version_id and current_version.version_no > v.version_no)
+                """).param("version", version).param("revision", revision).update();
+        jdbc.sql("""
+                update knowledge.index_revisions i set superseded_at = now()
+                  from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
+                  where v.id = :version and i.version_id = v.id and i.superseded_at is null
+                    and i.id is distinct from k.active_index_revision_id
+                """).param("version", version).update();
+    }
+
+    @Override
+    public void retireKnowledge(UUID version) {
+        jdbc.sql("""
+                update knowledge.knowledge set active_version_id = null, active_index_revision_id = null
+                 where active_version_id = :version
+                """).param("version", version).update();
+        jdbc.sql("""
+                update knowledge.index_revisions set superseded_at = now()
+                 where version_id = :version and superseded_at is null
+                """).param("version", version).update();
     }
 
     @Override

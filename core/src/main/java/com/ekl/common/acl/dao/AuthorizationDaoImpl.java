@@ -137,6 +137,25 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
+    public boolean hasTaskGrant(UUID organization, UUID caseId, UUID taskId, UUID department, String action) {
+        return jdbc.sql("""
+                select exists (
+                    select 1 from casework.case_department_tasks task
+                    join iam.resource_policies policy on policy.resource_id = task.case_id
+                        and policy.organization_id = task.organization_id
+                    join iam.policy_template_entries entry on entry.template_id = policy.template_id
+                    where task.id = :task and task.case_id = :caseId and task.organization_id = :org
+                      and task.department_id = :department and task.status <> 'CANCELLED'
+                      and policy.acl_origin = 'TEMPLATE' and entry.subject_kind = 'TASK_DEPARTMENTS'
+                      and entry.action = :action and entry.effect = 'ALLOW'
+                      and not exists (select 1 from iam.policy_template_entries denied
+                          where denied.template_id = entry.template_id and denied.subject_kind = 'TASK_DEPARTMENTS'
+                            and denied.action = entry.action and denied.effect = 'DENY'))
+                """).param("org", organization).param("caseId", caseId).param("task", taskId)
+                .param("department", department).param("action", action).query(Boolean.class).single();
+    }
+
+    @Override
     public List<Dependency> loadDependencies(UUID resourceId) {
         return jdbc.sql("""
                 select depends_on_resource_id, required_action

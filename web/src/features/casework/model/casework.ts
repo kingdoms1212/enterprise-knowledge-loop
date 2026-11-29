@@ -15,7 +15,8 @@ export function useCaseQueue(session: Session) {
 
 export function useCaseDetail(session: Session, id: string) {
   return useQuery({ queryKey: [...workspaceKey(session), 'casework', 'detail', id],
-    queryFn: ({ signal }) => caseApi.detail(id, signal) })
+    queryFn: ({ signal }) => caseApi.detail(id, signal),
+    refetchInterval: ({ state }) => state.data?.pendingTasks ? 15_000 : false })
 }
 
 type CaseCommand = { kind: 'decide'; body: CaseDecisionInput } | { kind: 'close'; body: CaseCloseInput; key: string }

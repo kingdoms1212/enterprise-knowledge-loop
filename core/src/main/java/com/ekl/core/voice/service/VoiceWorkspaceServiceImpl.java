@@ -36,6 +36,12 @@ class VoiceWorkspaceServiceImpl implements VoiceWorkspaceService {
     }
 
     @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public Optional<VoiceWorkspace.Raw> raw(RequestActor actor, UUID id) {
+        return blo.raw(session(actor), id);
+    }
+
+    @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public VoiceWorkspace.Capabilities capabilities(RequestActor actor) {
         return blo.capabilities(session(actor));

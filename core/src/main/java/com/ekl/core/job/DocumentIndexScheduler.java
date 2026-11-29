@@ -18,6 +18,20 @@ class DocumentIndexScheduler {
     public void poll() {
         process("IndexRetire");
         process("IndexRequested");
+        processKnowledge("IndexRetire");
+        processKnowledge("KnowledgeIndexRequested");
+        process("PipelineDocumentReindex");
+        processKnowledge("PipelineKnowledgeReindex");
+    }
+
+    private void processKnowledge(String eventType) {
+        jobs.claimKnowledge(eventType).ifPresent(job -> {
+            try {
+                jobs.handleKnowledge(job, eventType);
+            } catch (RuntimeException failure) {
+                jobs.retry(job);
+            }
+        });
     }
 
     private void process(String eventType) {

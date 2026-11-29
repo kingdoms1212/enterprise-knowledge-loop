@@ -11,7 +11,7 @@ type Source = {
 
 export type KnowledgeDraftDetail = {
   version: KnowledgeDraftRow; body: string; rowVersion: number; canEdit: boolean; canSubmit: boolean
-  approval: { id: string; state: string; rowVersion: number; canDecide: boolean; reason: string | null } | null
+  approval: { id: string; state: string; rowVersion: number; canDecide: boolean; reason: string | null; kind?: string } | null
   sources: Source[]
 }
 

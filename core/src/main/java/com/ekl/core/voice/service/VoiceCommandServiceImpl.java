@@ -25,6 +25,12 @@ class VoiceCommandServiceImpl implements VoiceCommandService {
 
     @Override
     @Transactional
+    public VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv) {
+        return blo.importCsv(actor, key, department, csv);
+    }
+
+    @Override
+    @Transactional
     public CommandResult triage(RequestActor actor, UUID id, String key, VoiceChange.Triage input) {
         return blo.triage(actor, id, key, input);
     }

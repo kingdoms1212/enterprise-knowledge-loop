@@ -50,6 +50,51 @@ class CaseCommandBloImpl implements CaseCommandBlo {
     }
 
     @Override
+    public long linkFromTriage(SessionContext session, UUID caseId, TriagedVoice voice) {
+        var row = dao.lock(session.organizationId(), caseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var read = auth.checkRead(session, caseId, "CASE");
+        if (!read.allowed() || read.emergency() || !auth.hasRole(session, "DECIDE", row.department())
+                || !auth.check(session, caseId, "CASE", "DECIDE").allowed()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!row.department().equals(voice.department())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        dao.linkVoice(session, caseId, voice.id());
+        dao.bumpVersion(caseId);
+        commands.bumpPolicyEpoch(session.organizationId());
+        return row.version() + 1;
+    }
+
+    @Override
+    public CaseChange.HandlerOptions handlerOptions(RequestActor actor, UUID id) {
+        var session = login.current(actor);
+        var row = dao.handlerContext(session.organizationId(), id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        requireDecisionAccess(session, id, row.department());
+        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return new CaseChange.HandlerOptions(row.handler(), dao.handlers(session.organizationId(), row.department()));
+    }
+
+    @Override
+    public CommandResult changeHandler(RequestActor actor, UUID id, CaseChange.Handler input) {
+        var session = login.current(actor);
+        var row = locked(session, id);
+        CommandRules.requireVersion(row.version(), input.expectedVersion());
+        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var reason = CommandRules.required(input.reason(), 2000);
+        if (input.id() == null || !dao.handlerInDepartment(session.organizationId(), row.department(), input.id())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        var current = dao.handlerContext(session.organizationId(), id).orElseThrow();
+        if (current.handler().equals(input.id())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        dao.changeHandler(id, input.id(), session.accountId(), reason);
+        return new CommandResult(id, null, row.version() + 1);
+    }
+
+    @Override
     public CommandResult decide(RequestActor actor, UUID id, CaseChange.Decide input) {
         var session = login.current(actor);
         var row = locked(session, id);
@@ -147,12 +192,16 @@ class CaseCommandBloImpl implements CaseCommandBlo {
         commands.lockOrganization(session.organizationId());
         var row = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        requireDecisionAccess(session, id, row.department());
+        return row;
+    }
+
+    private void requireDecisionAccess(SessionContext session, UUID id, UUID department) {
         if (!auth.check(session, id, "CASE", "DECIDE").allowed()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        if (!auth.hasRole(session, "DECIDE", row.department())) {
+        if (!auth.hasRole(session, "DECIDE", department)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        return row;
     }
 }

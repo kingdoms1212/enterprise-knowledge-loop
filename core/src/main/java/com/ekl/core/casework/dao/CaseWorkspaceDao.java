@@ -14,6 +14,6 @@ public interface CaseWorkspaceDao {
 
     record DetailRow(CaseWorkspace.Row work, UUID departmentId, String department, String type, String urgency,
                      String closeNote, long rowVersion, CaseWorkspace.Decision decision, CaseWorkspace.Outcome outcome,
-                     boolean pendingTasks) {
+                     boolean pendingTasks, UUID handler) {
     }
 }

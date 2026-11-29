@@ -11,6 +11,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,6 +27,20 @@ class CaseCommandController {
 
     CaseCommandController(CaseCommandService cases) {
         this.cases = cases;
+    }
+
+    @GetMapping("/{id}/handler")
+    @PreAuthorize("isAuthenticated()")
+    public CaseChange.HandlerOptions handlers(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
+        return cases.handlerOptions(RequestActor.from(request, auth), id);
+    }
+
+    @PostMapping("/{id}/handler")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> changeHandler(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                             @RequestBody CaseChange.Handler input) {
+        var result = cases.changeHandler(RequestActor.from(request, auth), id, input);
+        return Map.of("case_id", result.id(), "row_version", result.rowVersion());
     }
 
     @PostMapping("/{id}/decisions")

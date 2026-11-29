@@ -7,6 +7,7 @@ const documentId = '82000000-0000-0000-0000-000000000054'
 const versionId = '82000000-0000-0000-0000-000000000055'
 const folderId = '82000000-0000-0000-0000-000000000060'
 const voiceId = '82000000-0000-0000-0000-000000000061'
+const taskId = '82000000-0000-0000-0000-000000000097'
 const caseId = '82000000-0000-0000-0000-000000000062'
 const draftId = '82000000-0000-0000-0000-000000000063'
 const draftVersion = '82000000-0000-0000-0000-000000000064'
@@ -28,6 +29,7 @@ async function mockCore(page: Page) {
   let savedDraft: { body: string; revision: number; state: string } | null = null
   let received = false
   let triaged = false
+  let relatedTask: { id: string; status: string; note: string; rowVersion: number } | null = null
   let decision: { description: string; reason: string; decidedAt: string } | null = null
   let outcome: { result: string; summary: string; state: string } | null = null
   const voiceRow = () => ({ id: voiceId, title: '문의 응답 지연', channel: 'MANUAL', piiStatus: 'CLEANED',
@@ -79,7 +81,14 @@ async function mockCore(page: Page) {
       return
     }
     if (path === '/voices/capabilities') {
-      await route.fulfill({ json: { intake: context.assignmentId === 'a1' } })
+      await route.fulfill({ json: { intake: context.assignmentId === 'a1', csvImport: context.assignmentId === 'a1' } })
+      return
+    }
+    if (path === '/voices/import' && method === 'POST') {
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(request.headers()['content-type']).toMatch(/^multipart\/form-data;/)
+      expect(request.postData()).toContain('title,body,product_code,received_at')
+      await route.fulfill({ status: 202, json: { accepted_count: 1, duplicate_count: 1 } })
       return
     }
     if (path === '/voices' && method === 'GET') {
@@ -112,8 +121,37 @@ async function mockCore(page: Page) {
     }
     if (path === '/cases/' + caseId && method === 'GET' && triaged) {
       await route.fulfill({ json: { work: caseRow(), department: '운영팀', type: 'INQUIRY', urgency: 'NORMAL',
-        closeNote: null, rowVersion: outcome ? 2 : decision ? 1 : 0, canDecide: !outcome, pendingTasks: false,
+        closeNote: null, rowVersion: outcome ? 2 : decision ? 1 : 0, canDecide: !outcome,
+        pendingTasks: relatedTask?.status === 'REQUESTED',
         decision, outcome } })
+      return
+    }
+    if (path === '/cases/' + caseId + '/department-tasks' && method === 'GET') {
+      await route.fulfill({ json: {
+        items: relatedTask ? [{ ...relatedTask, caseId, departmentId: 'd2', department: '품질팀', type: 'REVIEW', required: true }] : [],
+        canRequest: !outcome, canManage: true, departments: [{ id: 'd2', name: '품질팀' }],
+      } })
+      return
+    }
+    if (path === '/cases/' + caseId + '/department-tasks' && method === 'POST') {
+      expect(request.headers()['idempotency-key']).toBeTruthy()
+      expect(request.postDataJSON()).toMatchObject({ department_id: 'd2', task_type: 'REVIEW', required: true })
+      relatedTask = { id: taskId, status: 'REQUESTED', note: request.postDataJSON().request_note, rowVersion: 0 }
+      await route.fulfill({ status: 201, json: { task_id: taskId, row_version: 0 } })
+      return
+    }
+    if (path === '/department-tasks' && method === 'GET') {
+      await route.fulfill({ json: [] })
+      return
+    }
+    if (path === '/department-tasks/' + taskId + '/records' && method === 'GET') {
+      await route.fulfill({ json: { canRespond: false, canWrite: false, canAddAction: false, entries: [] } })
+      return
+    }
+    if (path === '/department-tasks/' + taskId + '/cancel' && method === 'POST' && relatedTask) {
+      expect(request.postDataJSON()).toMatchObject({ expected_version: 0, reason: '중복 요청' })
+      relatedTask = { ...relatedTask, status: 'CANCELLED', rowVersion: 1 }
+      await route.fulfill({ json: { task_id: taskId, row_version: 1 } })
       return
     }
     if (path === '/cases/' + caseId + '/decisions' && method === 'POST') {
@@ -326,7 +364,7 @@ test('문서 등록·게시, 지식 초안, 권한 기반 문서 질의', async 
   await expect(page.getByRole('heading', { name: '사번 로그인' })).toBeVisible()
 })
 
-test('VOC 수동 접수, 분류, Case 결정과 종결', async ({ page }) => {
+test('VOC 반입·수동 접수·분류와 Case 협업·종결', async ({ page }) => {
   await mockCore(page)
   await page.goto('/login')
   await page.getByLabel('조직 ID').fill(organization)
@@ -336,6 +374,14 @@ test('VOC 수동 접수, 분류, Case 결정과 종결', async ({ page }) => {
   await page.getByRole('radio', { name: /운영팀/ }).check()
   await page.getByRole('button', { name: '선택한 소속으로 시작' }).click()
   await page.getByRole('navigation', { name: '업무 메뉴' }).getByRole('link', { name: 'VOC 수신함' }).click()
+  await page.getByRole('button', { name: 'CSV 반입' }).click()
+  const csv = page.getByRole('dialog', { name: 'VOC CSV 반입' })
+  await csv.getByLabel('CSV 파일').setInputFiles({
+    name: 'voc.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('title,body,product_code,received_at\n문의,본문,PORTAL,2026-01-15T08:00:00Z'),
+  })
+  await csv.getByRole('button', { name: '반입', exact: true }).click()
+  await expect(page.getByText('VOC 1건 접수, 중복 1건 제외')).toBeVisible()
   await page.getByRole('button', { name: '새 VOC 접수' }).click()
   const intake = page.getByRole('dialog', { name: '새 VOC 접수' })
   await intake.getByLabel('제목').fill('문의 응답 지연')
@@ -345,13 +391,26 @@ test('VOC 수동 접수, 분류, Case 결정과 종결', async ({ page }) => {
   await expect(page.getByText('정제된 문의 내용')).toBeVisible()
   await expect(page.getByText('원본 접수 문구')).toHaveCount(0)
   await page.getByRole('button', { name: '분류 확정' }).click()
-  await page.getByRole('button', { name: 'Case 만들기' }).click()
+  await page.getByRole('button', { name: '분류 저장' }).click()
   await expect(page.getByRole('heading', { name: 'VOC 처리', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '결정 기록' }).click()
   await page.getByLabel('결정 내용').fill('응답 큐 설정을 조정합니다.')
   await page.getByLabel('결정 사유').fill('응답 지연을 줄이기 위해서입니다.')
   await page.getByRole('button', { name: '결정 저장' }).click()
   await expect(page.getByText('응답 큐 설정을 조정합니다.')).toBeVisible()
+  await page.getByRole('button', { name: '협업 요청', exact: true }).click()
+  const task = page.getByRole('dialog', { name: '협업 요청' })
+  await task.getByLabel('대상 부서').selectOption('d2')
+  await task.getByLabel('업무 유형').selectOption('REVIEW')
+  await task.getByLabel('요청 내용').fill('재현 결과를 확인해 주세요.')
+  await task.getByRole('button', { name: '요청 보내기' }).click()
+  await expect(page.getByRole('button', { name: '종결', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: '업무 기록 열기' }).click()
+  await page.getByRole('button', { name: '요청 취소', exact: true }).click()
+  const cancel = page.getByRole('dialog', { name: '요청 취소' })
+  await cancel.getByLabel('사유').fill('중복 요청')
+  await cancel.getByRole('button', { name: '요청 취소 확인' }).click()
+  await expect(page.getByText('취소됨 · 필수')).toBeVisible()
   await page.getByRole('button', { name: '종결', exact: true }).click()
   await page.getByLabel('결과 요약').fill('응답 지연이 해소되었습니다.')
   await page.getByRole('button', { name: '종결 확정' }).click()
@@ -387,4 +446,61 @@ test('업무 소속 회수와 세션 만료 때 원래 화면에서 이동', asy
   expired = true
   await page.reload()
   await expect(page.getByRole('heading', { name: '사번 로그인' })).toBeVisible()
+})
+
+test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전을 적용', async ({ page }) => {
+  await mockCore(page)
+  const job = '82000000-0000-0000-0000-000000000097'
+  let state = 'FAILED'
+  let active = 'pipeline-1'
+  await page.route('**/api/v1/operations/capabilities', (route) => route.fulfill({ json: { operations: true } }))
+  await page.route('**/api/v1/operations', (route) => route.fulfill({ json: {
+    canRetry: true, distributions: [],
+    jobs: [{ id: job, resourceId: documentId, resourceType: 'DOCUMENT', event: 'ParseRequested', state, attempts: 1, error: null }],
+  } }))
+  await page.route('**/api/v1/jobs/' + job + '/retry', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ reason: '파서 설정 복구' })
+    expect(route.request().headers()['idempotency-key']).toBeTruthy()
+    state = 'PENDING'
+    await route.fulfill({ status: 202, json: { job_id: job } })
+  })
+  for (const path of ['policy-change-requests', 'org-change-events']) {
+    await page.route('**/api/v1/' + path, (route) => route.fulfill({ status: 403 }))
+  }
+  await page.route('**/api/v1/pipelines', (route) => route.fulfill({ json: {
+    active, history: [],
+    pipelines: [{ id: 'pipeline-1', code: '기존 검색', backend: 'PGVECTOR_FTS' },
+      { id: 'pipeline-2', code: '후보 검색', backend: 'PGVECTOR_FTS' }],
+    runs: [{ id: 'compliant-run', pipeline: 'pipeline-2', task: 'ACL_LEAK', split: 'HOLDOUT', verdict: 'PASS',
+      leaks: 0, securityPassed: true, metrics: null, criteria: null }],
+  } }))
+  await page.route('**/api/v1/pipelines/pipeline-2/activate', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      reason: '격리 평가 통과 확인', expected_active_version: 'pipeline-1', gate_eval_run_id: 'compliant-run',
+    })
+    active = 'pipeline-2'
+    await route.fulfill({ json: { activation_id: 'activated' } })
+  })
+
+  await page.goto('/login')
+  await page.getByLabel('조직 ID').fill(organization)
+  await page.getByRole('textbox', { name: /^사번/ }).fill('00042')
+  await page.getByLabel('비밀번호').fill('test-pass')
+  await page.getByRole('button', { name: '로그인', exact: true }).click()
+  await page.getByRole('radio', { name: /운영팀/ }).check()
+  await page.getByRole('button', { name: '선택한 소속으로 시작' }).click()
+  await page.getByRole('navigation', { name: '업무 메뉴' }).getByRole('link', { name: '운영 관리' }).click()
+  await page.getByRole('button', { name: '재처리', exact: true }).click()
+  const retry = page.getByRole('dialog', { name: '실패 작업 재처리' })
+  await retry.getByLabel('사유').fill('파서 설정 복구')
+  await retry.getByRole('button', { name: '확인', exact: true }).click()
+  await expect(page.getByText('ParseRequested · PENDING')).toBeVisible()
+  await page.getByLabel('파이프라인', { exact: true }).selectOption('pipeline-2')
+  await expect(page.getByRole('button', { name: '활성화', exact: true })).toBeDisabled()
+  await page.getByLabel('통과한 검증 실행').selectOption('compliant-run')
+  await page.getByRole('button', { name: '활성화', exact: true }).click()
+  const pipeline = page.getByRole('dialog', { name: '검색 파이프라인 활성화' })
+  await pipeline.getByLabel('사유').fill('격리 평가 통과 확인')
+  await pipeline.getByRole('button', { name: '확인', exact: true }).click()
+  await expect(page.getByText('활성 버전 후보 검색')).toBeVisible()
 })

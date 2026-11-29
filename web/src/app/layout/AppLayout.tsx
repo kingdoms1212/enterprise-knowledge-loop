@@ -7,6 +7,7 @@ import { Button } from '../../common/components/Button'
 import { Badge, Notice } from '../../common/components/Feedback'
 import { useAssignments, useSession, useSessionActions } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
+import { useOperationsCapabilities } from '../../features/operations/model/operations'
 import { useWorkTabs } from '../../features/work-tabs/model/workTabs'
 import styles from './Layout.module.css'
 
@@ -27,6 +28,7 @@ const navigation = [
 const workTabs = [
   ...navigation.flatMap(({ items }) => items).filter(({ path }) => path !== null),
   { path: '/cases', label: 'VOC 처리' },
+  { path: '/operations', label: '운영 관리' },
 ]
 
 export function AppLayout() {
@@ -42,6 +44,7 @@ function Workspace({ session }: { session: Session }) {
   const tabs = useWorkTabs((state) => state.tabs)
   const actions = useSessionActions()
   const assignments = useAssignments(session)
+  const canOperate = useOperationsCapabilities(session).data?.operations
   const department = assignments.data?.find(({ id }) => id === session.assignmentId)
   const [menuOpen, setMenuOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
@@ -89,6 +92,11 @@ function Workspace({ session }: { session: Session }) {
               <Icon size={16} aria-hidden="true" /><span>{label}<small>준비 중</small></span>
             </span>)}
         </section>)}
+        {canOperate && <section className={styles.navGroup} aria-label="관리">
+          <NavLink className={styles.navLink} to="/operations" onClick={() => setMenuOpen(false)}>
+            <Gauge size={16} aria-hidden="true" />운영 관리
+          </NavLink>
+        </section>}
       </nav>
       <div className={styles.sidebarFoot}><Link to="/style-guide">UI 스타일 가이드</Link></div>
     </aside>

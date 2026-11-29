@@ -21,16 +21,19 @@ public final class DocumentQuery {
                          @JsonProperty("document_id") UUID documentId,
                          @JsonProperty("document_version_id") UUID versionId,
                          @JsonProperty("version_number") int versionNumber,
-                         String title, Integer page, Integer paragraph) {
+                         String title, Integer page, Integer paragraph,
+                         @JsonProperty("knowledge_version_id") UUID knowledgeVersionId) {
     }
 
-    public record Hit(UUID chunk, UUID revision, UUID document, UUID version, UUID acl, long policyRevision,
-                      int versionNumber, String title, Integer page, Integer paragraph, String text, float rank) {
+    public record Hit(UUID chunk, UUID revision, UUID resource, String type, UUID version, UUID acl, long policyRevision,
+                      int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady) {
         public Source source(String key) {
-            return new Source(key, document, version, versionNumber, title, page, paragraph);
+            boolean document = "DOCUMENT".equals(type);
+            return new Source(key, document ? resource : null, document ? version : null,
+                    versionNumber, title, page, paragraph, document ? null : version);
         }
     }
 
-    public record Pipeline(UUID id, long epoch) {
+    public record Pipeline(UUID id, long epoch, DevelopmentEmbedding.Model model) {
     }
 }

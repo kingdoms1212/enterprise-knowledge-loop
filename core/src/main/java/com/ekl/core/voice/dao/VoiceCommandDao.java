@@ -13,7 +13,7 @@ public interface VoiceCommandDao {
     void create(SessionContext session, UUID id, UUID department, String channel, String externalId,
                 byte[] hash, VoiceChange.Intake input, String blob, byte[] blobHash, int size);
     Optional<LockedVoice> lock(UUID organization, UUID id);
-    void markTriaged(UUID id, long version);
+    void markTriaged(UUID id, long version, UUID actor, String type, String urgency, String reason);
 
     record LockedVoice(String title, String product, String status, long version, int classification,
                        String proposedType, String proposedUrgency, String proposedDepartment) {

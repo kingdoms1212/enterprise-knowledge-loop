@@ -11,6 +11,11 @@ import com.ekl.core.casework.TriagedVoice;
 public interface CaseCommandBlo {
     UUID createFromTriage(SessionContext session, TriagedVoice voice);
 
+    long linkFromTriage(SessionContext session, UUID caseId, TriagedVoice voice);
+
+    CaseChange.HandlerOptions handlerOptions(RequestActor actor, UUID id);
+    CommandResult changeHandler(RequestActor actor, UUID id, CaseChange.Handler input);
+
     CommandResult decide(RequestActor actor, UUID id, CaseChange.Decide input);
 
     CommandResult close(RequestActor actor, UUID id, String key, CaseChange.Close input);

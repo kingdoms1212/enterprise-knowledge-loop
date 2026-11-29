@@ -13,11 +13,11 @@ import org.springframework.stereotype.Repository;
 class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
     private static final String STEP = """
             select s.id, l.id, v.knowledge_id, l.version_id, s.department_id, l.drafter_id, s.state, s.row_version,
-                   case when s.state in ('RETURNED', 'REJECTED') then d.reason end
+                   case when s.state in ('RETURNED', 'REJECTED') then d.reason end, s.step_kind
             from knowledge.approval_line_steps s join knowledge.approval_lines l on l.id = s.line_id
             join knowledge.knowledge_versions v on v.id = l.version_id
             left join knowledge.approval_step_decisions d on d.step_id = s.id
-            where l.organization_id = :org and l.case_id is null and s.step_kind = 'FINAL'
+            where l.organization_id = :org and s.step_kind in ('AGREE','FINAL')
             """;
 
     private final JdbcClient jdbc;
@@ -48,15 +48,91 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
     }
 
     @Override
-    public Optional<Pending> stepForVersion(UUID organization, UUID version) {
-        return selectStep(" and l.version_id = :id order by l.line_no desc limit 1", organization, version);
+    public Optional<Pending> stepForVersion(UUID organization, UUID version, UUID assignment) {
+        return jdbc.sql(STEP + """
+                 and l.version_id = :id order by l.line_no desc,
+                   (s.state = 'OPEN' and s.department_id = (select department_id from iam.assignments
+                     where id = :assignment and organization_id = :org)) desc, s.step_order desc limit 1
+                """).param("org", organization).param("id", version).param("assignment", assignment)
+                .query(this::pending).optional();
     }
 
     private Optional<Pending> selectStep(String predicate, UUID organization, UUID id) {
         return jdbc.sql(STEP + predicate).param("org", organization).param("id", id)
-                .query((r, ix) -> new Pending(r.getObject(1, UUID.class), r.getObject(2, UUID.class),
-                        r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getObject(5, UUID.class),
-                        r.getObject(6, UUID.class), r.getString(7), r.getLong(8), r.getString(9))).optional();
+                .query(this::pending).optional();
+    }
+
+    private Pending pending(java.sql.ResultSet r, int ix) throws java.sql.SQLException {
+        return new Pending(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
+                r.getObject(4, UUID.class), r.getObject(5, UUID.class), r.getObject(6, UUID.class),
+                r.getString(7), r.getLong(8), r.getString(9), r.getString(10));
+    }
+
+    @Override
+    public boolean decidedByPerson(UUID line, UUID actor) {
+        return jdbc.sql("""
+                select exists(select 1 from knowledge.approval_step_decisions d
+                    join iam.users u on u.id = d.decided_by join iam.users a on a.person_id = u.person_id
+                    where d.line_id = :line and a.id = :actor and a.organization_id = u.organization_id)
+                """).param("line", line).param("actor", actor).query(Boolean.class).single();
+    }
+
+    @Override
+    public byte[] caseSourceHash(UUID version) {
+        var hashes = jdbc.sql("""
+                select c.id, c.current_decision_id, o.id, o.result, o.summary, o.applicability,
+                       o.limitations, p.policy_revision, p.effective_policy_hash
+                  from knowledge.knowledge_sources s join casework.cases c on c.id = s.case_id
+                  join casework.outcomes o on o.id = s.outcome_id and o.case_id = c.id
+                  join iam.resource_policies p on p.resource_id = c.id
+                 where s.version_id = :version and c.state = 'CLOSED' and not p.blocked
+                   and (o.state = 'VERIFIED' or (o.state = 'DRAFT' and c.current_decision_id = o.decision_id
+                       and exists (select 1 from knowledge.case_draft_origins a
+                                   where a.case_id = c.id and a.version_id = s.version_id)))
+                 order by s.id for share of c, o, p
+                """).param("version", version).query((r, i) -> CommandRules.digest(r.getObject(1), r.getObject(2),
+                r.getObject(3), r.getString(4), r.getString(5), r.getString(6), r.getString(7),
+                r.getLong(8), r.getBytes(9))).list();
+        return CommandRules.digest(hashes.toArray());
+    }
+
+    @Override
+    public boolean earlierStepsDone(UUID line) {
+        return jdbc.sql("""
+                select not exists(select 1 from knowledge.approval_line_steps
+                    where line_id = :line and step_order = 1 and state not in ('APPROVED','EXCLUDED'))
+                """).param("line", line).query(Boolean.class).single();
+    }
+
+    @Override
+    public void agree(Pending step, UUID actor, String reason) {
+        jdbc.sql("""
+                insert into knowledge.approval_step_decisions (step_id, line_id, decision, reason, decided_by)
+                values (:step, :line, 'APPROVE', :reason, :actor)
+                """).param("step", step.id()).param("line", step.line()).param("reason", reason).param("actor", actor).update();
+        jdbc.sql("""
+                update knowledge.approval_line_steps set state = 'APPROVED', decided_by = :actor,
+                    decided_at = now(), row_version = row_version + 1 where id = :step
+                """).param("step", step.id()).param("actor", actor).update();
+        if (earlierStepsDone(step.line())) {
+            jdbc.sql("""
+                    update knowledge.approval_line_steps set state = 'OPEN', row_version = row_version + 1
+                     where line_id = :line and step_kind = 'FINAL' and state = 'PENDING'
+                    """).param("line", step.line()).update();
+        }
+    }
+
+    @Override
+    public void verifyOutcome(UUID version, UUID actor) {
+        jdbc.sql("""
+                update casework.outcomes o set state = 'VERIFIED', verified_by = :actor, verified_at = now(),
+                    evidence_revision_hash = s.source_revisions_hash, row_version = o.row_version + 1
+                from knowledge.case_draft_origins a
+                join knowledge.knowledge_sources source on source.version_id = a.version_id and source.case_id = a.case_id
+                join knowledge.knowledge_versions v on v.id = a.version_id
+                join knowledge.submissions s on s.id = v.current_submission_id
+                where a.version_id = :version and o.id = source.outcome_id and o.state = 'DRAFT'
+                """).param("version", version).param("actor", actor).update();
     }
 
     @Override
@@ -104,15 +180,26 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 """).param("submission", submission).param("author", author).param("id", version.id()).update();
         var line = jdbc.sql("""
                 insert into knowledge.approval_lines (organization_id, version_id, line_no, drafter_id,
-                    submission_id, state, submitted_at)
-                select :org, :version, coalesce(max(line_no), 0) + 1, :author, :submission, 'IN_PROGRESS', now()
+                    submission_id, state, submitted_at, case_id)
+                select :org, :version, coalesce(max(line_no), 0) + 1, :author, :submission, 'IN_PROGRESS', now(),
+                    (select case_id from knowledge.case_draft_origins where version_id = :version)
                 from knowledge.approval_lines where version_id = :version returning id
                 """).param("org", organization).param("version", version.id()).param("author", author)
                 .param("submission", submission).query(UUID.class).single();
+        var agreements = jdbc.sql("""
+                insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
+                    step_kind, department_id, state, task_id)
+                select distinct on (t.department_id) :org, :line, 1, 'AGREE', t.department_id, 'OPEN', t.id
+                  from knowledge.case_draft_origins a join casework.case_department_tasks t on t.case_id = a.case_id
+                  join iam.departments d on d.id = t.department_id and d.organization_id = t.organization_id
+                 where a.version_id = :version and t.status = 'COMPLETED' and d.active
+                 order by t.department_id, t.id
+                """).param("org", organization).param("line", line).param("version", version.id()).update();
         return jdbc.sql("""
                 insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
-                    step_kind, department_id, state) values (:org, :line, 2, 'FINAL', :department, 'OPEN') returning id
+                    step_kind, department_id, state) values (:org, :line, 2, 'FINAL', :department, :state) returning id
                 """).param("org", organization).param("line", line).param("department", version.department())
+                .param("state", agreements == 0 ? "OPEN" : "PENDING")
                 .query(UUID.class).single();
     }
 
@@ -155,6 +242,10 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 update knowledge.approval_lines set state = :closed, closed_at = now(), row_version = row_version + 1
                 where id = :line
                 """).param("closed", closed).param("line", step.line()).update();
+        jdbc.sql("""
+                update knowledge.approval_line_steps set state = 'CANCELLED', row_version = row_version + 1
+                where line_id = :line and state in ('OPEN','PENDING')
+                """).param("line", step.line()).update();
         jdbc.sql("APPROVE".equals(decision) ? """
                 update knowledge.knowledge_versions set state = 'PUBLISHED', published_at = now(),
                     row_version = row_version + 1 where id = :id

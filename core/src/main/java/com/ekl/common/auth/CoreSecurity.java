@@ -53,21 +53,33 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.GET, "/api/v1/documents", "/api/v1/documents/{id}",
                                 "/api/v1/document-folders", "/api/v1/document-library/capabilities").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/voices", "/api/v1/voices/capabilities",
-                                "/api/v1/voices/{id}", "/api/v1/cases", "/api/v1/cases/{id}").authenticated()
+                                "/api/v1/voices/{id}", "/api/v1/voices/{id}/raw", "/api/v1/cases", "/api/v1/cases/{id}",
+                                "/api/v1/cases/{id}/handler", "/api/v1/cases/{id}/department-tasks", "/api/v1/department-tasks",
+                                "/api/v1/department-tasks/{id}/records").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}",
-                                "/api/v1/distributions/inbox").authenticated()
+                                "/api/v1/distributions/inbox", "/api/v1/operations", "/api/v1/operations/capabilities",
+                                "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
+                                "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
+                                "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview",
                                 "/api/v1/rag/queries",
                                 "/api/v1/documents/{id}/versions",
                                 "/api/v1/documents/{id}/versions/{version}/publish",
                                 "/api/v1/documents/{id}/versions/{version}/unpublish", "/api/v1/documents/{id}/retire",
-                                "/api/v1/document-folders", "/api/v1/voices/intake", "/api/v1/voices/{id}/triage",
-                                "/api/v1/cases/{id}/close", "/api/v1/cases/{id}/decisions",
+                                "/api/v1/document-folders", "/api/v1/voices/intake", "/api/v1/voices/import", "/api/v1/voices/{id}/triage",
+                                "/api/v1/cases/{id}/close", "/api/v1/cases/{id}/knowledge-drafts", "/api/v1/cases/{id}/decisions",
+                                "/api/v1/cases/{id}/handler", "/api/v1/cases/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",
                                 "/api/v1/knowledge", "/api/v1/knowledge/{id}/versions/{version}/retire",
                                 "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/approval-steps/{step}/decision",
                                 "/api/v1/distributions", "/api/v1/distributions/{id}/acknowledgements",
-                                "/api/v1/distributions/{id}/redeliver").authenticated()
+                                "/api/v1/distributions/{id}/redeliver", "/api/v1/jobs/{id}/retry",
+                                "/api/v1/documents/{id}/move", "/api/v1/document-folders/{id}/move",
+                                "/api/v1/documents/{id}/policy-rules/preview", "/api/v1/document-folders/{id}/policy-rules/preview",
+                                "/api/v1/documents/{id}/policy-rules/changes", "/api/v1/document-folders/{id}/policy-rules/changes",
+                                "/api/v1/policy-change-requests/{id}/decision", "/api/v1/pipelines/{id}/activate",
+                                "/api/v1/pipelines/{id}/rollback", "/api/v1/org-change-events",
+                                "/api/v1/org-change-events/{id}/{command}").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/document-folders/{id}").authenticated()

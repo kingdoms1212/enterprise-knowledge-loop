@@ -13,7 +13,7 @@ public interface DistributionDeliveryDao {
     void deliver(Work work, Recipient recipient);
     void finish(Work work);
 
-    record Work(UUID eventId, UUID distributionId, UUID versionId, UUID organizationId) {
+    record Work(UUID eventId, UUID distributionId, UUID versionId, UUID organizationId, String previousState) {
     }
 
     record Recipient(SessionContext context, UUID departmentId, String assignmentType) {

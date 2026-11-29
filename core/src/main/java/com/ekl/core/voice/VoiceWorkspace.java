@@ -12,9 +12,14 @@ public final class VoiceWorkspace {
     }
 
     public record Detail(Row voice, String cleanText, String productCode, String urgencyHint,
-                         long rowVersion, boolean canTriage) {
+                         long rowVersion, boolean canTriage, boolean canReadRaw, Proposal proposal) {
     }
 
-    public record Capabilities(boolean intake) {
+    public record Raw(String title, String body) {}
+
+    public record Proposal(String type, String urgency, String department, String mode) {
+    }
+
+    public record Capabilities(boolean intake, boolean csvImport) {
     }
 }

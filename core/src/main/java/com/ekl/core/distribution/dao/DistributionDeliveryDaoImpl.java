@@ -17,9 +17,11 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
             join knowledge.knowledge k on k.id = v.knowledge_id and k.active_version_id = v.id
             join knowledge.index_revisions i on i.id = k.active_index_revision_id and i.version_id = v.id
             join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id
-            where o.aggregate_type = 'DISTRIBUTION' and o.event_type = 'DistributionRequested'
+            where o.aggregate_type = 'DISTRIBUTION' and o.event_type in ('DistributionRequested', 'DistributionRedeliveryRequested')
               and o.state = 'PENDING' and o.available_at <= now()
-              and d.trigger = 'AUTO_ON_READY' and d.state = 'QUEUED' and d.audience_policy = 'READABLE_ONLY'
+              and d.audience_policy = 'READABLE_ONLY'
+              and ((o.event_type = 'DistributionRequested' and d.state = 'QUEUED')
+                or (o.event_type = 'DistributionRedeliveryRequested' and d.state in ('FAILED','PARTIAL_FAILED')))
               and v.state = 'PUBLISHED' and i.ready and i.superseded_at is null and not p.blocked
               and p.policy_revision = i.policy_revision and p.effective_policy_hash = i.effective_policy_hash
               and (v.effective_from is null or v.effective_from <= statement_timestamp())
@@ -33,10 +35,10 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
 
     @Override
     public Optional<Work> nextReady() {
-        return jdbc.sql("select o.event_id, d.id, v.id, k.organization_id " + READY
+        return jdbc.sql("select o.event_id, d.id, v.id, k.organization_id, d.state " + READY
                 + " order by o.created_at, o.event_id limit 1").query((r, index) -> new Work(
                 r.getObject(1, UUID.class), r.getObject(2, UUID.class),
-                r.getObject(3, UUID.class), r.getObject(4, UUID.class))).optional();
+                r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5))).optional();
     }
 
     @Override
@@ -59,9 +61,11 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
                   and u.active and u.deactivated_at is null and a.status = 'ACTIVE' and e.status = 'ACTIVE'
                   and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
                   and e.valid_from <= now() and (e.valid_to is null or e.valid_to > now())
+                  and (:initial or exists (select 1 from distribution.distribution_deliveries pending
+                        where pending.distribution_id = t.distribution_id and pending.user_id = u.id and pending.state = 'FAILED'))
                 order by u.id, a.id
                 """).param("id", work.distributionId()).param("org", work.organizationId())
-                .query((r, index) -> new Recipient(new SessionContext(work.organizationId(), r.getObject(1, UUID.class),
+                .param("initial", "QUEUED".equals(work.previousState())).query((r, index) -> new Recipient(new SessionContext(work.organizationId(), r.getObject(1, UUID.class),
                         r.getObject(2, UUID.class), r.getString(3), r.getString(4), r.getObject(5, UUID.class), 0),
                         r.getObject(6, UUID.class), r.getString(7))).list();
     }
@@ -85,21 +89,34 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
                 .param("type", recipient.assignmentType()).update();
         jdbc.sql("""
                 insert into distribution.distribution_deliveries (distribution_id, user_id, department_id, state, attempts)
-                values (:id, :user, :department, 'DELIVERED', 1) on conflict do nothing
+                values (:id, :user, :department, 'DELIVERED', 1)
+                on conflict (distribution_id, user_id) do update set
+                    state = 'DELIVERED', last_error = null, attempts = distribution.distribution_deliveries.attempts + 1,
+                    updated_at = now(), row_version = distribution.distribution_deliveries.row_version + 1
+                where distribution.distribution_deliveries.state <> 'DELIVERED'
                 """).param("id", work.distributionId()).param("user", user)
                 .param("department", recipient.departmentId()).update();
     }
 
     @Override
     public void finish(Work work) {
+        var state = jdbc.sql("""
+                select case when count(*) filter (where state = 'FAILED') = 0 then 'DELIVERED'
+                     when count(*) filter (where state = 'DELIVERED') = 0 then 'FAILED' else 'PARTIAL_FAILED' end
+                  from distribution.distribution_deliveries where distribution_id = :id
+                """).param("id", work.distributionId()).query(String.class).single();
         jdbc.sql("""
-                update distribution.distributions set state = 'DELIVERED', state_changed_at = now(),
-                    delivered_at = now(), row_version = row_version + 1 where id = :id
-                """).param("id", work.distributionId()).update();
-        jdbc.sql("""
-                insert into distribution.distribution_state_transitions (distribution_id, from_state, to_state)
-                values (:id, 'QUEUED', 'DELIVERED')
-                """).param("id", work.distributionId()).update();
+                update distribution.distributions set state = :state, state_changed_at = now(),
+                    delivered_at = case when :state = 'FAILED' then null else coalesce(delivered_at, now()) end,
+                    row_version = row_version + 1 where id = :id
+                """).param("id", work.distributionId()).param("state", state).update();
+        if (!state.equals(work.previousState())) {
+            jdbc.sql("""
+                    insert into distribution.distribution_state_transitions (distribution_id, from_state, to_state)
+                    values (:id, :previous, :state)
+                    """).param("id", work.distributionId()).param("previous", work.previousState())
+                    .param("state", state).update();
+        }
         jdbc.sql("""
                 update ops.outbox set state = 'SUCCEEDED', attempts = attempts + 1, finished_at = now() where event_id = :event
                 """).param("event", work.eventId()).update();

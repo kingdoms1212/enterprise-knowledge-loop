@@ -33,26 +33,41 @@ class DocumentIndexServiceImpl implements DocumentIndexService {
 
     @Override
     @Transactional
+    public Optional<DocumentOutboxJob> claimKnowledge(String eventType) {
+        return jobs.claimKnowledge(eventType);
+    }
+
+    @Override
+    @Transactional
     public void handle(DocumentOutboxJob job, String eventType) {
-        if (!jobs.lockLease(job)) {
-            return;
-        }
+        handle(job, eventType, false);
+    }
+
+    @Override
+    @Transactional
+    public void handleKnowledge(DocumentOutboxJob job, String eventType) {
+        handle(job, eventType, true);
+    }
+
+    private void handle(DocumentOutboxJob job, String eventType, boolean knowledge) {
+        var organization = knowledge ? dao.knowledgeOrganization(job.document()) : dao.organization(job.document());
+        organization.ifPresent(commands::lockOrganization);
+        if (!jobs.lockLease(job)) return;
         if (job.exhausted()) {
             jobs.finish(job, "FAILED", "LEASE_EXHAUSTED");
             return;
         }
-        var organization = dao.organization(job.document());
         if (organization.isEmpty()) {
             jobs.finish(job, "SUCCEEDED", null);
             return;
         }
-        commands.lockOrganization(organization.get());
         if ("IndexRetire".equals(eventType)) {
-            dao.supersedeInactive(job.document());
+            if (knowledge) dao.retireKnowledge(job.document());
+            else dao.supersedeInactive(job.document());
             jobs.finish(job, "SUCCEEDED", null);
             return;
         }
-        var source = dao.publishedSource(job).orElse(null);
+        var source = (knowledge ? dao.publishedKnowledgeSource(job) : dao.publishedSource(job)).orElse(null);
         if (source == null) {
             jobs.finish(job, "SUCCEEDED", null);
         } else if (source.parsedSegments() == null) {
@@ -60,7 +75,7 @@ class DocumentIndexServiceImpl implements DocumentIndexService {
         } else if (source.pipeline() == null) {
             retry(job, "PIPELINE_NOT_CONFIGURED");
         } else {
-            index.write(job, source);
+            index.write(job, source, knowledge);
             jobs.finish(job, "SUCCEEDED", null);
         }
     }
