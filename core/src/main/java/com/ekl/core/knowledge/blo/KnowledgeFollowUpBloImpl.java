@@ -71,7 +71,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         boolean mayPromote = auth.hasRole(session, "DECIDE", department) && auth.hasRole(session, "CREATE", department);
         return dao.openCandidates(session.organizationId(), department).stream().map(row -> {
             var cases = dao.candidateCases(row.id());
-            return cases.stream().allMatch(item -> readable(session, item.id(), "CASE"))
+            return cases.stream().allMatch(item -> readable(session, item.id(), "ISSUE"))
                     ? new KnowledgeFollowUp.Candidate(row.id(), row.signal(), cases, row.createdAt(), row.rowVersion(),
                             mayPromote)
                     : null;
@@ -85,7 +85,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
         if (!auth.hasRole(session, "DECIDE", row.department()) || !auth.hasRole(session, "CREATE", row.department())
-                || input.caseId() == null || !auth.check(session, input.caseId(), "CASE", "DECIDE").allowed()) {
+                || input.caseId() == null || !auth.check(session, input.caseId(), "ISSUE", "DECIDE").allowed()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         if (dao.candidateCases(id).stream().noneMatch(item -> item.id().equals(input.caseId()))) {
@@ -138,7 +138,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         var row = dao.lockCandidate(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.department().equals(department(session))
-                || dao.candidateCases(id).stream().anyMatch(item -> !readable(session, item.id(), "CASE"))) {
+                || dao.candidateCases(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if (!"OPEN".equals(row.status())) throw new ResponseStatusException(HttpStatus.CONFLICT);

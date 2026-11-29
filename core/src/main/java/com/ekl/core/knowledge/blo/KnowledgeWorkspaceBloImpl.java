@@ -87,7 +87,7 @@ class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
         }
         return sources.stream().allMatch(source -> {
             var access = source.documentId() == null
-                    ? authorization.checkRead(session, source.caseId(), "CASE")
+                    ? authorization.checkRead(session, source.caseId(), "ISSUE")
                     : authorization.checkRead(session, source.documentId(), "DOCUMENT");
             return access.allowed() && !access.emergency();
         });

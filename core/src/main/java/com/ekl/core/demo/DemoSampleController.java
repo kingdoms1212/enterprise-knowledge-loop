@@ -8,8 +8,8 @@ import java.util.UUID;
 
 import com.ekl.common.auth.RequestActor;
 import com.ekl.common.support.CommandRules;
-import com.ekl.core.voice.VoiceChange;
-import com.ekl.core.voice.service.VoiceCommandService;
+import com.ekl.core.issue.IntakeChange;
+import com.ekl.core.issue.service.IssueIntakeService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -34,13 +34,13 @@ class DemoSampleController {
                     "PDF 다운로드 시 표가 깨져 보입니다. 화면에서는 정상입니다.", "DOCUMENT_VIEWER"),
             new Sample("C", "업데이트 이후 문서 검색이 느립니다",
                     "업데이트 이후 문서 검색이 8초 이상 걸립니다. 오전 9시 전후로 특히 느립니다.", "SEARCH"));
-    private final VoiceCommandService voices;
+    private final IssueIntakeService issues;
 
-    DemoSampleController(VoiceCommandService voices) {
-        this.voices = voices;
+    DemoSampleController(IssueIntakeService issues) {
+        this.issues = issues;
     }
 
-    @PostMapping("/api/v1/demo/sample-voices")
+    @PostMapping("/api/v1/demo/sample-issues")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> create(HttpServletRequest request, Authentication auth,
@@ -51,12 +51,12 @@ class DemoSampleController {
         var today = OffsetDateTime.now(java.time.ZoneOffset.UTC).truncatedTo(java.time.temporal.ChronoUnit.DAYS);
         var created = new ArrayList<UUID>();
         for (var sample : SAMPLES) {
-            var result = voices.intakeSynthetic(actor, batch + "/" + sample.code(), new VoiceChange.Intake(
+            var result = issues.intakeSynthetic(actor, batch + "/" + sample.code(), new IntakeChange.Intake(
                     sample.title(), sample.body(), null, null, sample.product(), today, "INTERNAL_MANUAL",
                     null, "demo-" + sample.code() + "-" + today.toLocalDate()));
             created.add(result.id());
         }
-        return Map.of("voice_ids", created);
+        return Map.of("issue_ids", created);
     }
 
     private record Sample(String code, String title, String body, String product) {

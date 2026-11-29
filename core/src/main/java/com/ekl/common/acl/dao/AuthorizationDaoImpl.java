@@ -140,11 +140,11 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     public boolean hasTaskGrant(UUID organization, UUID caseId, UUID taskId, UUID department, String action) {
         return jdbc.sql("""
                 select exists (
-                    select 1 from casework.case_department_tasks task
-                    join iam.resource_policies policy on policy.resource_id = task.case_id
+                    select 1 from casework.issue_department_tasks task
+                    join iam.resource_policies policy on policy.resource_id = task.issue_id
                         and policy.organization_id = task.organization_id
                     join iam.policy_template_entries entry on entry.template_id = policy.template_id
-                    where task.id = :task and task.case_id = :caseId and task.organization_id = :org
+                    where task.id = :task and task.issue_id = :caseId and task.organization_id = :org
                       and task.department_id = :department and task.status <> 'CANCELLED'
                       and policy.acl_origin = 'TEMPLATE' and entry.subject_kind = 'TASK_DEPARTMENTS'
                       and entry.action = :action and entry.effect = 'ALLOW'

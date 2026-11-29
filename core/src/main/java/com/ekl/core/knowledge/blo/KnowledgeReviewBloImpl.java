@@ -49,7 +49,7 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var reason = CommandRules.required(input.reason(), 2000);
-        if (dao.hasPlaceholder(version, com.ekl.core.knowledge.CaseKnowledge.PLACEHOLDER)) {
+        if (dao.hasPlaceholder(version, com.ekl.core.knowledge.IssueKnowledge.PLACEHOLDER)) {
             var failure = new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             failure.getBody().setProperty("code", "DRAFT_PLACEHOLDER");
             throw failure;
@@ -179,7 +179,7 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         }
         sources.forEach(source -> {
             if (source.documentId() != null) requireRead(session, source.documentId(), "DOCUMENT");
-            else requireRead(session, source.caseId(), "CASE");
+            else requireRead(session, source.caseId(), "ISSUE");
         });
         var documents = dao.documentSourceHash(version);
         return sources.stream().allMatch(source -> source.caseId() == null) ? documents

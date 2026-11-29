@@ -19,7 +19,7 @@ public final class KnowledgeFollowUp {
                             boolean canPromote) {
     }
 
-    public record Promote(@JsonProperty("case_id") UUID caseId, @JsonProperty("expected_version") Long expectedVersion) {
+    public record Promote(@JsonProperty("issue_id") UUID caseId, @JsonProperty("expected_version") Long expectedVersion) {
     }
 
     public record Dismiss(String reason, @JsonProperty("expected_version") Long expectedVersion) {

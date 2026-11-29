@@ -32,4 +32,10 @@ class PolicyRegistrationServiceImpl implements PolicyRegistrationService {
     public boolean recalculate(ResourcePolicyRegistration registration) {
         return blo.recalculate(registration);
     }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void rehome(ResourcePolicyRegistration registration) {
+        blo.rehome(registration);
+    }
 }

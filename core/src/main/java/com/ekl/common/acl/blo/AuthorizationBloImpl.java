@@ -91,7 +91,7 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         var actor = loadActor(session);
         if (actor == null || !actor.actions().contains(action)) return false;
         var policy = dao.loadPolicy(session.organizationId(), caseId).orElse(null);
-        if (policy == null || !"CASE".equals(policy.resourceType()) || policy.blocked()
+        if (policy == null || !"ISSUE".equals(policy.resourceType()) || policy.blocked()
                 || actor.clearance() == null || policy.classification() == null
                 || actor.clearance() < policy.classification()) return false;
 

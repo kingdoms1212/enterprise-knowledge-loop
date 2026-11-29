@@ -52,9 +52,9 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.GET, "/api/v1/me", "/api/v1/me/assignments").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/documents", "/api/v1/documents/{id}",
                                 "/api/v1/document-folders", "/api/v1/document-library/capabilities").authenticated()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/voices", "/api/v1/voices/capabilities",
-                                "/api/v1/voices/{id}", "/api/v1/voices/{id}/raw", "/api/v1/cases", "/api/v1/cases/{id}",
-                                "/api/v1/cases/{id}/handler", "/api/v1/cases/{id}/department-tasks", "/api/v1/department-tasks",
+                        .requestMatchers(HttpMethod.GET, "/api/v1/issues", "/api/v1/issues/capabilities",
+                                "/api/v1/issues/{id}", "/api/v1/issues/{id}/raw",
+                                "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks",
                                 "/api/v1/department-tasks/{id}/records").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}",
@@ -62,14 +62,14 @@ class CoreSecurity {
                                 "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview", "/api/v1/demo/sample-voices",
+                        .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview", "/api/v1/demo/sample-issues",
                                 "/api/v1/rag/queries",
                                 "/api/v1/documents/{id}/versions",
                                 "/api/v1/documents/{id}/versions/{version}/publish",
                                 "/api/v1/documents/{id}/versions/{version}/unpublish", "/api/v1/documents/{id}/retire",
-                                "/api/v1/document-folders", "/api/v1/voices/intake", "/api/v1/voices/import", "/api/v1/voices/{id}/triage",
-                                "/api/v1/cases/{id}/close", "/api/v1/cases/{id}/knowledge-drafts", "/api/v1/cases/{id}/decisions",
-                                "/api/v1/cases/{id}/handler", "/api/v1/cases/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",
+                                "/api/v1/document-folders", "/api/v1/issues/intake", "/api/v1/issues/import", "/api/v1/issues/{id}/triage",
+                                "/api/v1/issues/{id}/close", "/api/v1/issues/{id}/knowledge-drafts", "/api/v1/issues/{id}/decisions", "/api/v1/issues/{id}/links", "/api/v1/issues/{id}/links/{link}/remove", "/api/v1/issues/{id}/duplicate",
+                                "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",
                                 "/api/v1/knowledge", "/api/v1/knowledge/{id}/versions/{version}/retire",
                                 "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/review-complete",
                                 "/api/v1/knowledge-candidates/{id}/promote", "/api/v1/knowledge-candidates/{id}/dismiss",
@@ -85,7 +85,7 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/document-folders/{id}").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment", "/api/v1/cases/{id}/knowledge-setting").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment", "/api/v1/issues/{id}/knowledge-setting").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/sessions/current").authenticated()
                         .anyRequest().denyAll())
                 .addFilterAfter(new SessionContextFilter(login), AuthorizationFilter.class)

@@ -12,15 +12,18 @@ VALUES ('81000000-0000-0000-0000-000000000009', '81000000-0000-0000-0000-0000000
        ('81000000-0000-0000-0000-000000000009', '81000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000012', now() - interval '2 days', now() - interval '1 day');
 
 INSERT INTO iam.secured_resources (id, organization_id, resource_type)
-VALUES ('81000000-0000-0000-0000-000000000013', '81000000-0000-0000-0000-000000000001', 'VOICE'), ('81000000-0000-0000-0000-000000000014', '81000000-0000-0000-0000-000000000001', 'CASE'), ('81000000-0000-0000-0000-000000000016', '81000000-0000-0000-0000-000000000001', 'KNOWLEDGE_VERSION');
+VALUES ('81000000-0000-0000-0000-000000000013', '81000000-0000-0000-0000-000000000001', 'ISSUE'), ('81000000-0000-0000-0000-000000000014', '81000000-0000-0000-0000-000000000001', 'ISSUE'), ('81000000-0000-0000-0000-000000000016', '81000000-0000-0000-0000-000000000001', 'KNOWLEDGE_VERSION');
 INSERT INTO intake.blobs (blob_key, sha256, size_bytes, mime, zone)
 VALUES ('library-test/voc-1', sha256('library-voc-1'), 10, 'text/plain', 'RAW_SENSITIVE');
-INSERT INTO intake.voices (id, organization_id, received_department_id, title, triage_status, kind, channel,
+INSERT INTO casework.issues (id, organization_id, received_department_id, title, state, pii_status, kind, channel,
     dedup_key, raw_blob_key, received_at, created_by)
-VALUES ('81000000-0000-0000-0000-000000000013', '81000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000002', 'Search delay', 'RECEIVED', 'EXTERNAL_VOC', 'MANUAL',
+VALUES ('81000000-0000-0000-0000-000000000013', '81000000-0000-0000-0000-000000000001', '81000000-0000-0000-0000-000000000002', 'Search delay', 'RECEIVED', 'PENDING', 'EXTERNAL_VOC', 'MANUAL',
         sha256('library-voc-dedup'), 'library-test/voc-1', now(), '81000000-0000-0000-0000-000000000003');
-INSERT INTO casework.cases (id, organization_id, title, handler_id, department_id)
-VALUES ('81000000-0000-0000-0000-000000000014', '81000000-0000-0000-0000-000000000001', 'Search delay case', '81000000-0000-0000-0000-000000000003', '81000000-0000-0000-0000-000000000002');
+INSERT INTO casework.issues (id, organization_id, title, handler_id, department_id, state, received_department_id,
+    pii_status, clean_text, kind, channel, dedup_key, raw_blob_key, received_at, created_by)
+VALUES ('81000000-0000-0000-0000-000000000014', '81000000-0000-0000-0000-000000000001', 'Search delay case', '81000000-0000-0000-0000-000000000003', '81000000-0000-0000-0000-000000000002',
+        'OPEN', '81000000-0000-0000-0000-000000000002', 'CLEANED', 'Search delay', 'EXTERNAL_VOC', 'MANUAL',
+        sha256('library-voc-dedup-2'), 'library-test/voc-1', now(), '81000000-0000-0000-0000-000000000003');
 INSERT INTO knowledge.knowledge (id, organization_id, title, owner_id)
 VALUES ('81000000-0000-0000-0000-000000000015', '81000000-0000-0000-0000-000000000001', 'Search delay solution', '81000000-0000-0000-0000-000000000003');
 INSERT INTO knowledge.knowledge_versions (id, knowledge_id, version_no, kind, body, content_hash, created_by)

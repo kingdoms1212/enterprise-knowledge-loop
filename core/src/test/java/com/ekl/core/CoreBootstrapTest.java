@@ -22,12 +22,12 @@ import com.ekl.common.support.service.IdempotencyService;
 import com.ekl.common.user.service.UserService;
 import com.ekl.core.audit.service.AuditService;
 import com.ekl.core.ai.GenerationPort;
-import com.ekl.core.casework.service.CaseService;
+import com.ekl.core.issue.service.IssueService;
 import com.ekl.core.distribution.service.DistributionService;
 import com.ekl.core.distribution.service.DistributionDeliveryService;
 import com.ekl.core.job.service.JobService;
-import com.ekl.core.knowledge.CaseKnowledge;
-import com.ekl.core.knowledge.CaseKnowledgeDraftScheduler;
+import com.ekl.core.knowledge.IssueKnowledge;
+import com.ekl.core.knowledge.IssueKnowledgeDraftScheduler;
 import com.ekl.core.job.service.DocumentParseJobService;
 import com.ekl.core.job.service.DocumentIndexService;
 import com.ekl.common.document.port.DocumentParsingPort.ParseStatus;
@@ -35,7 +35,6 @@ import com.ekl.common.document.port.DocumentParsingPort.ParsedDocument;
 import com.ekl.common.document.port.DocumentParsingPort.ParsedSegment;
 import com.ekl.core.knowledge.service.KnowledgeService;
 import com.ekl.core.retrieval.service.RetrievalService;
-import com.ekl.core.voice.service.VoiceService;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -138,7 +137,7 @@ class CoreBootstrapTest {
     private AuditService audit;
 
     @Autowired
-    private CaseService cases;
+    private IssueService cases;
 
     @Autowired
     private DistributionService distributions;
@@ -161,14 +160,12 @@ class CoreBootstrapTest {
     @Autowired
     private RetrievalService retrieval;
 
-    @Autowired
-    private VoiceService voices;
 
     @Autowired
-    private com.ekl.core.voice.service.VoiceIntakeJobService voiceJobs;
+    private com.ekl.core.issue.service.IssueIntakeJobService voiceJobs;
 
     @Autowired
-    private com.ekl.core.knowledge.service.CaseKnowledgeService caseDrafts;
+    private com.ekl.core.knowledge.service.IssueKnowledgeService caseDrafts;
 
     @Autowired
     private com.ekl.core.knowledge.service.KnowledgeFollowUpService followUps;
@@ -188,7 +185,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 28).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 29).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -198,29 +195,38 @@ class CoreBootstrapTest {
 
     @Test
     void restoredSqlSmokeTestsPass() throws Exception {
-        var created = DATABASE.execInContainer("createdb", "-U", "postgres", "-O", "ekl_owner", SMOKE_DATABASE);
-        assertThat(created.getExitCode()).as(created.getStderr()).isZero();
-        var vector = DATABASE.execInContainer("psql", "-U", "postgres", "-d", SMOKE_DATABASE,
-                "-c", "create extension vector with schema public");
-        assertThat(vector.getExitCode()).as(vector.getStderr()).isZero();
-        Flyway.configure().dataSource(jdbcUrl(SMOKE_DATABASE), "ekl_owner", "test-owner")
-                .load().migrate();
-
+        // Scripts up to V28 check the VOC/Case schema they were written for; V29 (issue model, ADR18) has its own.
+        var legacy = smokeDatabase(SMOKE_DATABASE, "28");
+        var current = smokeDatabase(SMOKE_DATABASE + "_current", null);
         List<Path> scripts;
         try (var files = Files.list(ROOT.resolve("db"))) {
             scripts = files.filter(path -> path.getFileName().toString().matches("smoke_test(_v\\d+)?\\.sql"))
                     .sorted().toList();
         }
-        assertThat(scripts).hasSize(12);
+        assertThat(scripts).hasSize(13);
         for (var script : scripts) {
+            var name = script.getFileName().toString();
+            var database = name.matches("smoke_test_v(29|[3-9]\\d)\\.sql") ? current : legacy;
             var containerPath = "/tmp/" + script.getFileName();
             DATABASE.copyFileToContainer(MountableFile.forHostPath(script), containerPath);
-            var result = DATABASE.execInContainer("psql", "-X", "-U", "postgres", "-d", SMOKE_DATABASE,
+            var result = DATABASE.execInContainer("psql", "-X", "-U", "postgres", "-d", database,
                     "-v", "ON_ERROR_STOP=1", "-Atf", containerPath);
             assertThat(result.getExitCode()).as("%s: %s", script.getFileName(), result.getStderr()).isZero();
             assertThat(result.getStdout()).as(script.getFileName().toString()).contains("PASS|")
                     .doesNotContain("\nFAIL|");
         }
+    }
+
+    private static String smokeDatabase(String name, String target) throws Exception {
+        var created = DATABASE.execInContainer("createdb", "-U", "postgres", "-O", "ekl_owner", name);
+        assertThat(created.getExitCode()).as(created.getStderr()).isZero();
+        var vector = DATABASE.execInContainer("psql", "-U", "postgres", "-d", name,
+                "-c", "create extension vector with schema public");
+        assertThat(vector.getExitCode()).as(vector.getStderr()).isZero();
+        var flyway = Flyway.configure().dataSource(jdbcUrl(name), "ekl_owner", "test-owner");
+        if (target != null) flyway.target(target);
+        flyway.load().migrate();
+        return name;
     }
 
     @Test
@@ -304,15 +310,15 @@ class CoreBootstrapTest {
         assertThat(policies.findReadable(documentId, readScope(6))).hasValueSatisfying(policy ->
                 assertThat(policy.classificationLevel()).isEqualTo(1));
         assertThat(policies.findReadable(documentId, readScope(5))).isEmpty();
-        assertThat(voices.findReadable(fixtureId(13), readScope(13))).hasValueSatisfying(voice ->
-                assertThat(voice.triageStatus()).isEqualTo("RECEIVED"));
+        assertThat(cases.findReadable(fixtureId(13), readScope(13))).hasValueSatisfying(issue ->
+                assertThat(issue.state()).isEqualTo("RECEIVED"));
         assertThat(cases.findReadable(fixtureId(14), readScope(14))).hasValueSatisfying(caseSummary ->
                 assertThat(caseSummary.state()).isEqualTo("OPEN"));
         assertThat(knowledge.findReadable(fixtureId(16), readScope(16))).hasValueSatisfying(version ->
                 assertThat(version.state()).isEqualTo("DRAFT"));
         assertThat(distributions.findReadable(fixtureId(16), readScope(16))).hasValueSatisfying(distribution ->
                 assertThat(distribution.state()).isEqualTo("PLANNED"));
-        assertThat(voices.findReadable(fixtureId(13), null)).isEmpty();
+        assertThat(cases.findReadable(fixtureId(13), null)).isEmpty();
         assertThat(cases.findReadable(fixtureId(14), readScope(13))).isEmpty();
 
         var hash = jdbc.queryForObject("select sha256('library-request')", byte[].class);
@@ -824,7 +830,7 @@ class CoreBootstrapTest {
         jdbc.update("insert into iam.role_bindings (assignment_id, role_id) values (?, ?)", assignment, loginFixtureId(51));
         jdbc.update("insert into iam.account_credentials (account_id, credential_type, password_hash) values (?, 'LOCAL_PASSWORD', ?)",
                 account, passwords.encode("synthetic-former-owner"));
-        jdbc.update("insert into iam.secured_resources (id, organization_id, resource_type, owner_id) values (?, ?, 'FOLDER', ?), (?, ?, 'VOICE', ?)",
+        jdbc.update("insert into iam.secured_resources (id, organization_id, resource_type, owner_id) values (?, ?, 'FOLDER', ?), (?, ?, 'ISSUE', ?)",
                 folder, org, account, voice, org, account);
         jdbc.update("insert into intake.document_folders (id, organization_id, owner_department_id, name, created_by) values (?, ?, ?, 'Unshared folder', ?)",
                 folder, org, source, account);
@@ -931,19 +937,19 @@ class CoreBootstrapTest {
                                      UUID publishedVersion) throws Exception {
         var department = loginFixtureId(2);
         var actor = loginFixtureId(21);
-        var intake = keyedRequest(client, "/api/v1/voices/intake", """
+        var intake = keyedRequest(client, "/api/v1/issues/intake", """
                 {"title":"Manual VOC sample@example.org","body":"VOC body canary 010-9876-5432","product_code":"TEST",
                  "received_at":"2026-01-01T00:00:00Z"}
                 """, cookie, token, "voice-1");
         assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
-        var voice = UUID.fromString(JSON.readTree(intake.body()).get("voice_id").asString());
-        var triage = "/api/v1/voices/" + voice + "/triage";
+        var voice = UUID.fromString(JSON.readTree(intake.body()).get("issue_id").asString());
+        var triage = "/api/v1/issues/" + voice + "/triage";
         var triageBody = """
                 {"type_final":"INQUIRY","urgency_final":"NORMAL","primary_department_id":"%s","handler_id":"%s",
                  "expected_version":0}
                 """.formatted(department, actor);
         jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(31));
-        var voicePath = "/api/v1/voices/" + voice;
+        var voicePath = "/api/v1/issues/" + voice;
         var raw = authRequest(client, "GET", voicePath + "/raw", null, cookie, null);
         assertThat(raw.statusCode()).as(raw.body()).isEqualTo(200);
         assertThat(raw.headers().firstValue("Cache-Control")).hasValue("no-store");
@@ -956,7 +962,7 @@ class CoreBootstrapTest {
         assertThat(unclean.statusCode()).as(unclean.body()).isEqualTo(200);
         assertThat(JSON.readTree(unclean.body()).get("cleanText").isNull()).isTrue();
         assertThat(unclean.body()).doesNotContain("VOC body canary", "sample@example.org");
-        assertThat(authRequest(client, "GET", "/api/v1/voices", null, cookie, null).body())
+        assertThat(authRequest(client, "GET", "/api/v1/issues", null, cookie, null).body())
                 .contains(voice.toString()).doesNotContain("VOC body canary");
         assertThat(keyedRequest(client, triage, triageBody, cookie, token, "triage-1").statusCode()).isEqualTo(409);
         assertThat(voiceJobs.processNext()).isTrue();
@@ -969,32 +975,36 @@ class CoreBootstrapTest {
         assertThat(keyedRequest(client, triage, currentTriage.replace("INQUIRY", "COMPLAINT"), cookie, token,
                 "triage-override").statusCode()).isEqualTo(422);
         var triaged = keyedRequest(client, triage, currentTriage, cookie, token, "triage-1");
-        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(201);
-        var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("case_id").asString());
-        var openedCase = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, cookie, null);
+        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(200);
+        var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("issue_id").asString());
+        assertThat(caseId).as("triage keeps the issue id (ADR18)").isEqualTo(voice);
+        assertThat(JSON.readTree(triaged.body()).get("row_version").asLong()).isEqualTo(2L);
+        assertThat(jdbc.queryForObject("select state from casework.issues where id = ?", String.class, caseId))
+                .isEqualTo("OPEN");
+        var openedCase = authRequest(client, "GET", "/api/v1/issues/" + caseId, null, cookie, null);
         assertThat(openedCase.statusCode()).as(openedCase.body()).isEqualTo(200);
         assertThat(JSON.readTree(openedCase.body()).get("canDecide").asBoolean()).isTrue();
-        assertThat(authRequest(client, "GET", "/api/v1/cases", null, cookie, null).body()).contains(caseId.toString());
+        assertThat(authRequest(client, "GET", "/api/v1/issues", null, cookie, null).body()).contains(caseId.toString());
         exerciseCaseAssignmentAndLink(client, cookie, token, caseId, department, actor);
         exerciseCollaboration(client, cookie, token, caseId, voicePath, document, publishedVersion);
         exerciseCrossDepartmentTriage(client, cookie, token);
-        var close = "/api/v1/cases/" + caseId + "/close";
+        var close = "/api/v1/issues/" + caseId + "/close";
         var closed = keyedRequest(client, close, """
-                {"close_type":"NO_REPLY_NEEDED","close_note":"No reply required","expected_version":3}
+                {"close_type":"NO_REPLY_NEEDED","close_note":"No reply required","expected_version":4}
                 """, cookie, token, "close-1");
         assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
-        var closedCase = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, cookie, null);
+        var closedCase = authRequest(client, "GET", "/api/v1/issues/" + caseId, null, cookie, null);
         assertThat(closedCase.statusCode()).as(closedCase.body()).isEqualTo(200);
         assertThat(closedCase.body()).contains("NO_REPLY_NEEDED", "No reply required");
         assertThat(JSON.readTree(closedCase.body()).get("canDecide").asBoolean()).isFalse();
-        assertThat(jdbc.queryForObject("select close_type from casework.cases where id = ?", String.class, caseId))
+        assertThat(jdbc.queryForObject("select close_type from casework.issues where id = ?", String.class, caseId))
                 .isEqualTo("NO_REPLY_NEEDED");
-        assertThat(jdbc.queryForObject("select count(*) from casework.outcomes where case_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("select count(*) from casework.outcomes where issue_id = ?", Integer.class,
                 caseId)).isZero();
         exerciseKnowledgeCandidate(client, cookie, token, caseId);
 
-        var draftPath = "/api/v1/cases/" + caseId + "/knowledge-drafts";
-        var draftInput = "{\"title\":\"Case knowledge\",\"applicability\":\"Duplicate issues\",\"expected_version\":4}";
+        var draftPath = "/api/v1/issues/" + caseId + "/knowledge-drafts";
+        var draftInput = "{\"title\":\"Case knowledge\",\"applicability\":\"Duplicate issues\",\"expected_version\":5}";
         assertThat(keyedRequest(client, draftPath, draftInput, cookie, token, "case-draft").statusCode()).isEqualTo(403);
         jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(83));
         var drafter = signInTestUser(client, "00081", "synthetic-reviewer-password");
@@ -1020,9 +1030,8 @@ class CoreBootstrapTest {
                 insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
                 select distinct p.acl_id, a.id, 'READ', 'ALLOW', now() - interval '1 second', ?
                   from iam.resource_policies p join iam.principals a on a.department_id = ?
-                 where p.resource_id = ? or p.resource_id = ? or p.resource_id in
-                   (select voice_id from casework.case_voices where case_id = ?)
-                """, actor, loginFixtureId(3), caseId, version, caseId);
+                 where p.resource_id = ? or p.resource_id = ?
+                """, actor, loginFixtureId(3), caseId, version);
         var withdrawn = authRequest(client, "POST", submitPath, submitBody, drafter, draftToken);
         assertThat(withdrawn.statusCode()).as(withdrawn.body()).isEqualTo(200);
         var withdrawPath = submitPath.replace("/submit", "/withdraw");
@@ -1055,7 +1064,7 @@ class CoreBootstrapTest {
         assertThat(agreed.statusCode()).as(agreed.body()).isEqualTo(200);
         var finalApproval = keyedRequest(client, finalStep, approve.replace("0", "1"), cookie, token, "case-final");
         assertThat(finalApproval.statusCode()).as(finalApproval.body()).isEqualTo(202);
-        assertThat(jdbc.queryForObject("select state from casework.outcomes where case_id = ?", String.class, caseId))
+        assertThat(jdbc.queryForObject("select state from casework.outcomes where issue_id = ?", String.class, caseId))
                 .isEqualTo("VERIFIED");
         assertThat(jdbc.queryForObject("select state from knowledge.knowledge_versions where id = ?", String.class, version))
                 .isEqualTo("PUBLISHED");
@@ -1077,7 +1086,7 @@ class CoreBootstrapTest {
                 insert into iam.policy_templates (id, organization_id, department_id, resource_type, classification_level,
                     sharing_scope, department_scope_mode, customer_scope_mode, project_scope_mode, inherit_acl, status,
                     policy_change_id, created_by, activated_at)
-                values (?, ?, ?, 'CASE', 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', true,
+                values (?, ?, ?, 'ISSUE', 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', true,
                     'ACTIVE', ?, ?, now())
                 """, supportCase, loginFixtureId(1), support, loginFixtureId(59), loginFixtureId(21));
         jdbc.update("""
@@ -1090,37 +1099,40 @@ class CoreBootstrapTest {
                 """.formatted(support, handler);
 
         var voice = crossDepartmentVoice(client, cookie, token, "cross-1", "Support should handle this");
-        var triaged = keyedRequest(client, "/api/v1/voices/" + voice + "/triage", triage, cookie, token, "cross-triage-1");
-        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(201);
-        var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("case_id").asString());
+        var triaged = keyedRequest(client, "/api/v1/issues/" + voice + "/triage", triage, cookie, token, "cross-triage-1");
+        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(200);
+        var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("issue_id").asString());
         assertThat(jdbc.queryForObject("""
-                select count(*) from audit.audit_events where target_resource_id = ? and action = 'POLICY_RECALCULATED'
+                select count(*) from audit.audit_events where target_resource_id = ? and action = 'POLICY_REHOMED'
                 """, Integer.class, voice)).isOne();
+        assertThat(jdbc.queryForObject("select owner_department_id from iam.resource_policies where resource_id = ?",
+                UUID.class, caseId)).isEqualTo(support);
         var supportCookie = signInTestUser(client, "00043", "test-only-credential-canary");
         var supportToken = csrf(client, supportCookie);
-        var opened = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, supportCookie, null);
+        var opened = authRequest(client, "GET", "/api/v1/issues/" + caseId, null, supportCookie, null);
         assertThat(opened.statusCode()).as(opened.body()).isEqualTo(200);
         assertThat(JSON.readTree(opened.body()).get("canDecide").asBoolean()).isTrue();
-        assertThat(authRequest(client, "GET", "/api/v1/voices/" + voice, null, supportCookie, null).statusCode())
+        assertThat(authRequest(client, "GET", "/api/v1/issues/" + voice, null, supportCookie, null).statusCode())
                 .isEqualTo(200);
         exerciseKnowledgeSetting(client, supportCookie, supportToken, caseId);
 
         jdbc.update("""
-                delete from iam.policy_template_entries where template_id = ? and subject_kind = 'PRIMARY_DEPARTMENT'
-                """, loginFixtureId(62));
-        var blocked = crossDepartmentVoice(client, cookie, token, "cross-2", "Support cannot read this source");
-        var rejected = keyedRequest(client, "/api/v1/voices/" + blocked + "/triage", triage, cookie, token, "cross-triage-2");
+                delete from iam.policy_template_entries
+                 where template_id = ? and subject_kind = 'PRIMARY_DEPARTMENT' and action = 'READ'
+                """, supportCase);
+        var blocked = crossDepartmentVoice(client, cookie, token, "cross-2", "Support cannot read this issue");
+        var rejected = keyedRequest(client, "/api/v1/issues/" + blocked + "/triage", triage, cookie, token, "cross-triage-2");
         assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
         assertThat(rejected.body()).contains("PRIMARY_DEPARTMENT_CANNOT_READ");
-        assertThat(jdbc.queryForObject("select triage_status from intake.voices where id = ?", String.class, blocked))
-                .isNotEqualTo("TRIAGED");
+        assertThat(jdbc.queryForObject("select state from casework.issues where id = ?", String.class, blocked))
+                .isEqualTo("ANALYZED");
         assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, supportCookie, supportToken)
                 .statusCode()).isEqualTo(204);
     }
 
     /** The AI knowledge setting chosen before closing creates the draft after close (design 3.3.5). */
     private void exerciseKnowledgeSetting(HttpClient client, String cookie, Csrf token, UUID caseId) throws Exception {
-        var casePath = "/api/v1/cases/" + caseId;
+        var casePath = "/api/v1/issues/" + caseId;
         var version = JSON.readTree(authRequest(client, "GET", casePath, null, cookie, null).body()).get("rowVersion").asLong();
         var enabled = authRequest(client, "PUT", casePath + "/knowledge-setting",
                 "{\"enabled\":true,\"expected_version\":%d}".formatted(version), cookie, token);
@@ -1135,7 +1147,7 @@ class CoreBootstrapTest {
                 "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 2), cookie, token).statusCode())
                 .isEqualTo(409);
 
-        assertThat(CaseKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
         assertThat(jdbc.queryForObject("""
                 select state || ':' || last_error_code from ops.outbox
                  where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
@@ -1155,16 +1167,16 @@ class CoreBootstrapTest {
         jdbc.update("""
                 update ops.outbox set available_at = now() where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
                 """, caseId);
-        assertThat(CaseKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
         assertThat(jdbc.queryForObject("""
                 select state from ops.outbox where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
                 """, String.class, caseId)).isEqualTo("SUCCEEDED");
         var draft = jdbc.queryForMap("""
-                select v.id, v.knowledge_id, v.created_by, v.body from knowledge.case_draft_origins o
-                  join knowledge.knowledge_versions v on v.id = o.version_id where o.case_id = ?
+                select v.id, v.knowledge_id, v.created_by, v.body from knowledge.issue_draft_origins o
+                  join knowledge.knowledge_versions v on v.id = o.version_id where o.issue_id = ?
                 """, caseId);
         assertThat(draft.get("created_by")).isEqualTo(loginFixtureId(22));
-        assertThat((String) draft.get("body")).contains("Handled as a known issue", CaseKnowledge.PLACEHOLDER);
+        assertThat((String) draft.get("body")).contains("Handled as a known issue", IssueKnowledge.PLACEHOLDER);
         var submit = authRequest(client, "POST",
                 "/api/v1/knowledge/" + draft.get("knowledge_id") + "/versions/" + draft.get("id") + "/submit",
                 "{\"reason\":\"Review the FAQ\",\"expected_version\":0}", cookie, token);
@@ -1182,64 +1194,75 @@ class CoreBootstrapTest {
         assertThat(candidate.get("signal").asString()).isEqualTo("MULTI_DEPT");
         assertThat(followUps.detect()).isZero();
         var promoted = authRequest(client, "POST", "/api/v1/knowledge-candidates/" + candidate.get("id").asString()
-                + "/promote", "{\"case_id\":\"%s\",\"expected_version\":0}".formatted(caseId), cookie, token);
+                + "/promote", "{\"issue_id\":\"%s\",\"expected_version\":0}".formatted(caseId), cookie, token);
         assertThat(promoted.statusCode()).as(promoted.body()).isEqualTo(200);
         assertThat(authRequest(client, "GET", "/api/v1/knowledge-candidates", null, cookie, null).body())
                 .doesNotContain(candidate.get("id").asString());
     }
 
     private UUID crossDepartmentVoice(HttpClient client, String cookie, Csrf token, String key, String body) throws Exception {
-        var intake = keyedRequest(client, "/api/v1/voices/intake", """
+        var intake = keyedRequest(client, "/api/v1/issues/intake", """
                 {"title":"Cross-department VOC","body":"%s","product_code":"TEST","received_at":"2026-01-02T00:00:00Z"}
                 """.formatted(body), cookie, token, key);
         assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
         assertThat(voiceJobs.processNext()).isTrue();
-        return UUID.fromString(JSON.readTree(intake.body()).get("voice_id").asString());
+        return UUID.fromString(JSON.readTree(intake.body()).get("issue_id").asString());
     }
 
     private void exerciseCaseAssignmentAndLink(HttpClient client, String cookie, Csrf token, UUID caseId,
                                                UUID department, UUID actor) throws Exception {
-        var intake = keyedRequest(client, "/api/v1/voices/intake", """
+        var intake = keyedRequest(client, "/api/v1/issues/intake", """
                 {"title":"Second VOC","body":"Additional input","product_code":"TEST",
                  "received_at":"2026-01-01T01:00:00Z"}
                 """, cookie, token, "voice-2");
         assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
-        var voice = UUID.fromString(JSON.readTree(intake.body()).get("voice_id").asString());
+        var voice = UUID.fromString(JSON.readTree(intake.body()).get("issue_id").asString());
         assertThat(voiceJobs.processNext()).isTrue();
-        var input = """
-                {"type_final":"INQUIRY","urgency_final":"NORMAL","primary_department_id":"%s","handler_id":"%s",
-                 "expected_version":1,"existing_case_id":"%s"}
-                """;
-        var triage = "/api/v1/voices/" + voice + "/triage";
-        assertThat(keyedRequest(client, triage, input.formatted(department, actor, UUID.randomUUID()),
-                cookie, token, "voice-link").statusCode()).isEqualTo(404);
-        var linked = keyedRequest(client, triage, input.formatted(department, actor, caseId), cookie, token, "voice-link");
-        assertThat(linked.statusCode()).as(linked.body()).isEqualTo(201);
-        assertThat(JSON.readTree(linked.body()).get("row_version").asLong()).isEqualTo(1L);
-        assertThat(jdbc.queryForObject("select count(*) from casework.case_voices where case_id = ?",
-                Integer.class, caseId)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select triage_type from intake.voices where id = ?", String.class, voice))
-                .isEqualTo("INQUIRY");
-        var casePath = "/api/v1/cases/" + caseId;
+        var duplicatePath = "/api/v1/issues/" + voice + "/duplicate";
+        var duplicateBody = "{\"target_issue_id\":\"%s\",\"note\":\"Same symptom\",\"expected_version\":1}";
+        assertThat(keyedRequest(client, duplicatePath, duplicateBody.formatted(UUID.randomUUID()), cookie, token,
+                "voice-duplicate-missing").statusCode()).isEqualTo(404);
+        var duplicated = keyedRequest(client, duplicatePath, duplicateBody.formatted(caseId), cookie, token, "voice-duplicate");
+        assertThat(duplicated.statusCode()).as(duplicated.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select state || ':' || closed_reason from casework.issues where id = ?",
+                String.class, voice)).isEqualTo("CLOSED:DUPLICATE");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from casework.issue_links where from_issue_id = ? and to_issue_id = ?
+                   and link_type = 'DUPLICATE_OF' and removed_at is null
+                """, Integer.class, voice, caseId)).isOne();
+        var withLink = JSON.readTree(authRequest(client, "GET", "/api/v1/issues/" + caseId, null, cookie, null).body());
+        assertThat(withLink.get("links").get(0).get("direction").asString()).isEqualTo("IN");
+        assertThat(withLink.get("links").get(0).get("issueId").asString()).isEqualTo(voice.toString());
+        var related = "/api/v1/issues/" + caseId + "/links";
+        var linkBody = "{\"target_issue_id\":\"%s\",\"link_type\":\"RELATES_TO\"}".formatted(voice);
+        var link = authRequest(client, "POST", related, linkBody, cookie, token);
+        assertThat(link.statusCode()).as(link.body()).isEqualTo(201);
+        assertThat(authRequest(client, "POST", related, linkBody, cookie, token).statusCode()).isEqualTo(409);
+        assertThat(authRequest(client, "POST", related, linkBody.replace("RELATES_TO", "DUPLICATE_OF"), cookie, token)
+                .statusCode()).isEqualTo(422);
+        var linkId = JSON.readTree(link.body()).get("link_id").asString();
+        assertThat(authRequest(client, "POST", related + "/" + linkId + "/remove", "{\"reason\":\"Not related\"}",
+                cookie, token).statusCode()).isEqualTo(200);
+        var casePath = "/api/v1/issues/" + caseId;
         var options = authRequest(client, "GET", casePath + "/handler", null, cookie, null);
         assertThat(options.statusCode()).as(options.body()).isEqualTo(200);
         assertThat(options.body()).contains(actor.toString(), loginFixtureId(81).toString())
                 .doesNotContain(loginFixtureId(22).toString());
         var assigned = authRequest(client, "POST", casePath + "/handler", """
-                {"handler_id":"%s","reason":"Transfer to another officer","expected_version":1}
+                {"handler_id":"%s","reason":"Transfer to another officer","expected_version":2}
                 """.formatted(loginFixtureId(81)), cookie, token);
         assertThat(assigned.statusCode()).as(assigned.body()).isEqualTo(200);
-        assertThat(jdbc.queryForObject("select count(*) from casework.case_assignments where case_id = ?",
+        assertThat(jdbc.queryForObject("select count(*) from casework.issue_assignments where issue_id = ?",
                 Integer.class, caseId)).isEqualTo(2);
         var decision = authRequest(client, "POST", casePath + "/decisions", """
-                {"decision":"Review the work","reason":"Record an action plan","expected_version":2}
+                {"decision":"Review the work","reason":"Record an action plan","expected_version":3}
                 """, cookie, token);
         assertThat(decision.statusCode()).as(decision.body()).isEqualTo(201);
     }
 
     private void exerciseCollaboration(HttpClient client, String primaryCookie, Csrf primaryCsrf, UUID caseId,
                                        String voicePath, UUID document, UUID publishedVersion) throws Exception {
-        var primaryTasks = "/api/v1/cases/" + caseId + "/department-tasks";
+        var primaryTasks = "/api/v1/issues/" + caseId + "/department-tasks";
         var body = """
                 {"department_id":"%s","task_type":"REVIEW","required":true,"request_note":"Please review resolution"}
                 """.formatted(loginFixtureId(3));
@@ -1252,8 +1275,8 @@ class CoreBootstrapTest {
                 .isEqualTo(created.body());
         var taskId = JSON.readTree(created.body()).get("task_id").asString();
         var taskPath = "/api/v1/department-tasks/" + taskId;
-        assertThat(keyedRequest(client, "/api/v1/cases/" + caseId + "/close",
-                "{\"close_type\":\"NO_REPLY_NEEDED\",\"close_note\":\"Test\",\"expected_version\":3}",
+        assertThat(keyedRequest(client, "/api/v1/issues/" + caseId + "/close",
+                "{\"close_type\":\"NO_REPLY_NEEDED\",\"close_note\":\"Test\",\"expected_version\":4}",
                 primaryCookie, primaryCsrf, "blocked-close").statusCode()).isEqualTo(409);
         assertThat(authRequest(client, "POST", taskPath + "/accept", "{\"expected_version\":0}",
                 primaryCookie, primaryCsrf).statusCode()).isEqualTo(404);
@@ -1272,7 +1295,7 @@ class CoreBootstrapTest {
                 .contains(taskId, "Please review resolution");
         assertThat(authRequest(client, "GET", voicePath, null, collaboratorCookie, null).statusCode()).isEqualTo(404);
         assertThat(authRequest(client, "GET", voicePath + "/raw", null, collaboratorCookie, null).statusCode()).isEqualTo(404);
-        assertThat(authRequest(client, "GET", "/api/v1/cases/" + caseId, null, collaboratorCookie, null).statusCode())
+        assertThat(authRequest(client, "GET", "/api/v1/issues/" + caseId, null, collaboratorCookie, null).statusCode())
                 .isEqualTo(404);
         assertThat(authRequest(client, "POST", taskPath + "/return",
                 "{\"expected_version\":0,\"reason\":\"Need more context\"}", collaboratorCookie, collaboratorCsrf)
@@ -1355,7 +1378,7 @@ class CoreBootstrapTest {
         var boundary = "ekl-csv-test";
         var file = "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voc.csv\""
                 + "\r\nContent-Type: text/csv\r\n\r\n" + csv + "\r\n--" + boundary + "--\r\n";
-        var path = "/api/v1/voices/import";
+        var path = "/api/v1/issues/import";
         var accepted = uploadMultipart(client, cookie, token, path, "csv-1", boundary, file);
         assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(202);
         assertThat(JSON.readTree(accepted.body()).get("accepted_count").asInt()).isEqualTo(2);
@@ -1367,19 +1390,19 @@ class CoreBootstrapTest {
         var invalid = mixed.replace("ext-3", "ext-4").replace("새 행", "다른 새 행")
                 .replace("TEST,2026-01-02T11:00", ",2026-01-02T11:00");
         assertThat(uploadMultipart(client, cookie, token, path, "csv-3", boundary, invalid).statusCode()).isEqualTo(422);
-        assertThat(jdbc.queryForObject("select count(*) from intake.voices where channel='CSV'", Integer.class))
+        assertThat(jdbc.queryForObject("select count(*) from casework.issues where channel='CSV'", Integer.class))
                 .isEqualTo(3);
         assertThat(voiceJobs.processNext()).isTrue();
         assertThat(voiceJobs.processNext()).isTrue();
         assertThat(voiceJobs.processNext()).isTrue();
-        assertThat(jdbc.queryForObject("select clean_text from intake.voices where external_id like '%/ext-1'",
+        assertThat(jdbc.queryForObject("select clean_text from casework.issues where external_id like '%/ext-1'",
                 String.class)).contains("첫 줄", "\"인용문\"");
-        var quarantined = jdbc.queryForObject("select id from intake.voices where external_id like '%/ext-2'", UUID.class);
-        var detailPath = "/api/v1/voices/" + quarantined;
+        var quarantined = jdbc.queryForObject("select id from casework.issues where external_id like '%/ext-2'", UUID.class);
+        var detailPath = "/api/v1/issues/" + quarantined;
         var detail = authRequest(client, "GET", detailPath, null, cookie, null);
         assertThat(detail.statusCode()).isEqualTo(200);
         assertThat(detail.body()).contains("QUARANTINED").doesNotContain("비공개 데이터", "Pending");
-        assertThat(jdbc.queryForObject("select count(*) from casework.ai_analyses where voice_id = ?", Integer.class,
+        assertThat(jdbc.queryForObject("select count(*) from casework.ai_analyses where issue_id = ?", Integer.class,
                 quarantined)).isZero();
     }
 

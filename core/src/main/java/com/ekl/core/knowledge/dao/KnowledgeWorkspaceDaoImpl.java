@@ -71,13 +71,13 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
                 from knowledge.knowledge_sources s
                 left join intake.document_versions dv on dv.id = s.document_version_id
                 left join intake.documents d on d.id = dv.document_id
-                left join casework.outcomes o on o.id = s.outcome_id and o.case_id = s.case_id
-                left join casework.cases c on c.id = o.case_id
+                left join casework.outcomes o on o.id = s.outcome_id and o.issue_id = s.issue_id
+                left join casework.issues c on c.id = o.issue_id
                 where s.version_id = :version and (
                     (d.id is not null and d.disposed_at is null)
                     or (c.state = 'CLOSED' and (o.state = 'VERIFIED' or (o.state = 'DRAFT'
-                         and o.decision_id = c.current_decision_id and exists (select 1 from knowledge.case_draft_origins a
-                          where a.case_id = c.id and a.version_id = s.version_id)
+                         and o.decision_id = c.current_decision_id and exists (select 1 from knowledge.issue_draft_origins a
+                          where a.issue_id = c.id and a.version_id = s.version_id)
                          and exists (select 1 from knowledge.knowledge_versions w
                           where w.id = s.version_id and w.state in ('DRAFT','REVIEW'))))))
                 order by s.id

@@ -61,6 +61,21 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         return true;
     }
 
+    @Override
+    public void rehome(ResourcePolicyRegistration request) {
+        requireDepartment(request);
+        var current = dao.lockTemplatePolicy(request.organizationId(), request.resourceId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        if (!"TEMPLATE".equals(current.origin())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var registration = new ResourcePolicyRegistration(request.organizationId(), request.actorId(),
+                request.resourceId(), current.resourceType(), request.departmentId(),
+                request.classification() == null ? current.classification() : request.classification(), null,
+                request.receivedDepartmentId(), request.primaryDepartmentId());
+        var selected = selectTemplate(registration);
+        var acl = writeAcl(registration, selected.rules());
+        dao.moveTemplate(registration, selected.template(), acl.id(), policyHash(registration, selected.template(), acl.hash()));
+    }
+
     private Acl writeAcl(ResourcePolicyRegistration registration, List<Rule> rules) {
         var canonical = rules.stream().map(rule -> "[\"" + rule.principal() + "\",\"" + rule.action() + "\",\""
                 + rule.effect() + "\"]").collect(Collectors.joining(",", "[", "]"));

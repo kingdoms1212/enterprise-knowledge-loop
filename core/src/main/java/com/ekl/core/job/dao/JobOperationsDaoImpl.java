@@ -81,14 +81,14 @@ class JobOperationsDaoImpl implements JobOperationsDao {
                      where id = (select aggregate_id from ops.outbox where event_id = :event)
                        and state in ('QUEUED', 'FAILED', 'PARTIAL_FAILED'))
                     """).param("event", job.id()).query(Boolean.class).single();
-            case "CASE/KnowledgeDraftRequested" -> jdbc.sql("""
-                    select exists (select 1 from casework.cases c where c.id = :resource and c.state = 'CLOSED'
+            case "ISSUE/KnowledgeDraftRequested" -> jdbc.sql("""
+                    select exists (select 1 from casework.issues c where c.id = :resource and c.state = 'CLOSED'
                        and c.knowledge_requested
-                       and not exists (select 1 from knowledge.case_draft_origins o where o.case_id = c.id))
+                       and not exists (select 1 from knowledge.issue_draft_origins o where o.issue_id = c.id))
                     """).param("resource", job.resourceId()).query(Boolean.class).single();
-            case "VOICE/VoiceIntakeRequested" -> jdbc.sql("""
-                    update intake.voices set pii_status = 'PENDING', triage_status = 'RECEIVED',
-                      row_version = row_version + 1 where id = :resource and triage_status = 'QUARANTINED'
+            case "ISSUE/VoiceIntakeRequested" -> jdbc.sql("""
+                    update casework.issues set pii_status = 'PENDING', state = 'RECEIVED',
+                      row_version = row_version + 1 where id = :resource and state = 'QUARANTINED'
                       and pii_status = 'FAILED'
                     """).param("resource", job.resourceId()).update() == 1;
             default -> false;

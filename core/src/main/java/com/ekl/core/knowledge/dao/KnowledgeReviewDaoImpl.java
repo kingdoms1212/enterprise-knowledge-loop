@@ -84,13 +84,13 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
         var hashes = jdbc.sql("""
                 select c.id, c.current_decision_id, o.id, o.result, o.summary, o.applicability,
                        o.limitations, p.policy_revision, p.effective_policy_hash
-                  from knowledge.knowledge_sources s join casework.cases c on c.id = s.case_id
-                  join casework.outcomes o on o.id = s.outcome_id and o.case_id = c.id
+                  from knowledge.knowledge_sources s join casework.issues c on c.id = s.issue_id
+                  join casework.outcomes o on o.id = s.outcome_id and o.issue_id = c.id
                   join iam.resource_policies p on p.resource_id = c.id
                  where s.version_id = :version and c.state = 'CLOSED' and not p.blocked
                    and (o.state = 'VERIFIED' or (o.state = 'DRAFT' and c.current_decision_id = o.decision_id
-                       and exists (select 1 from knowledge.case_draft_origins a
-                                   where a.case_id = c.id and a.version_id = s.version_id)))
+                       and exists (select 1 from knowledge.issue_draft_origins a
+                                   where a.issue_id = c.id and a.version_id = s.version_id)))
                  order by s.id for share of c, o, p
                 """).param("version", version).query((r, i) -> CommandRules.digest(r.getObject(1), r.getObject(2),
                 r.getObject(3), r.getString(4), r.getString(5), r.getString(6), r.getString(7),
@@ -129,8 +129,8 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
         jdbc.sql("""
                 update casework.outcomes o set state = 'VERIFIED', verified_by = :actor, verified_at = now(),
                     evidence_revision_hash = s.source_revisions_hash, row_version = o.row_version + 1
-                from knowledge.case_draft_origins a
-                join knowledge.knowledge_sources source on source.version_id = a.version_id and source.case_id = a.case_id
+                from knowledge.issue_draft_origins a
+                join knowledge.knowledge_sources source on source.version_id = a.version_id and source.issue_id = a.issue_id
                 join knowledge.knowledge_versions v on v.id = a.version_id
                 join knowledge.submissions s on s.id = v.current_submission_id
                 where a.version_id = :version and o.id = source.outcome_id and o.state = 'DRAFT'
@@ -182,9 +182,9 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 """).param("submission", submission).param("author", author).param("id", version.id()).update();
         var line = jdbc.sql("""
                 insert into knowledge.approval_lines (organization_id, version_id, line_no, drafter_id,
-                    submission_id, state, submitted_at, case_id)
+                    submission_id, state, submitted_at, issue_id)
                 select :org, :version, coalesce(max(line_no), 0) + 1, :author, :submission, 'IN_PROGRESS', now(),
-                    (select case_id from knowledge.case_draft_origins where version_id = :version)
+                    (select issue_id from knowledge.issue_draft_origins where version_id = :version)
                 from knowledge.approval_lines where version_id = :version returning id
                 """).param("org", organization).param("version", version.id()).param("author", author)
                 .param("submission", submission).query(UUID.class).single();
@@ -192,7 +192,7 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
                     step_kind, department_id, state, task_id)
                 select distinct on (t.department_id) :org, :line, 1, 'AGREE', t.department_id, 'OPEN', t.id
-                  from knowledge.case_draft_origins a join casework.case_department_tasks t on t.case_id = a.case_id
+                  from knowledge.issue_draft_origins a join casework.issue_department_tasks t on t.issue_id = a.issue_id
                   join iam.departments d on d.id = t.department_id and d.organization_id = t.organization_id
                  where a.version_id = :version and t.status = 'COMPLETED' and d.active
                  order by t.department_id, t.id

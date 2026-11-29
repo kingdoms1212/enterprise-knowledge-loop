@@ -1,0 +1,29 @@
+package com.ekl.core.issue.dao;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.ekl.common.auth.SessionContext;
+import com.ekl.core.issue.IssueCollaboration;
+
+public interface IssueCollaborationDao {
+    List<IssueCollaboration.Task> forCase(UUID organization, UUID caseId);
+    List<IssueCollaboration.Task> received(SessionContext session);
+    Optional<IssueCollaboration.Task> find(UUID organization, UUID taskId);
+    Optional<RecordContext> recordContext(UUID organization, UUID caseId);
+    boolean supportsCollaboration(UUID caseId);
+    List<IssueCollaboration.Department> targetDepartments(UUID organization, UUID primary);
+    UUID create(SessionContext session, UUID caseId, UUID primary, IssueCollaboration.Request input);
+    void change(IssueCollaboration.Task task, String status, UUID assignee, String completion);
+    void addTransition(UUID task, String from, String to, UUID actor, String reason);
+    UUID addOpinion(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Opinion opinion);
+    UUID addAction(IssueCollaboration.Task task, UUID actor, UUID decision, String description);
+    UUID addReference(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Reference reference, byte[] policyHash);
+    List<IssueCollaboration.Entry> entries(UUID task);
+    List<ReferenceRow> references(UUID task);
+
+    record RecordContext(UUID department, String state, UUID decision) {}
+
+    record ReferenceRow(UUID id, UUID document, UUID knowledge, String usage, String reason) {}
+}

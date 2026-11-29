@@ -63,7 +63,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         commands.lockOrganizationForQuery(entry.organizationId());
         var session = login.current(actor);
         if (request.caseId() != null) {
-            var read = authorization.checkRead(session, request.caseId(), "CASE");
+            var read = authorization.checkRead(session, request.caseId(), "ISSUE");
             if (!read.allowed() || read.emergency()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }

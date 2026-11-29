@@ -1,0 +1,49 @@
+package com.ekl.core.issue;
+
+import java.util.List;
+import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+public final class IssueChange {
+    private IssueChange() {
+    }
+
+    public record Decide(String decision, String reason, @JsonProperty("analysis_id") UUID analysis,
+                         @JsonProperty("expected_version") Long expectedVersion) {
+    }
+
+    public record Handler(@JsonProperty("handler_id") UUID id, String reason,
+                          @JsonProperty("expected_version") Long expectedVersion) {}
+
+    public record HandlerOption(UUID id, String name) {}
+
+    /** AI knowledge setting while the Case is open (design 3.3.5). */
+    public record KnowledgeSetting(Boolean enabled, @JsonProperty("expected_version") Long expectedVersion) {}
+
+    public record HandlerOptions(UUID current, List<HandlerOption> candidates) {}
+
+    public record Close(@JsonProperty("close_type") String type, @JsonProperty("close_note") String note,
+                        Outcome outcome, @JsonProperty("applied_reference") Reference reference,
+                        @JsonProperty("expected_version") Long expectedVersion) {
+    }
+
+    public record Outcome(String result, String summary, String applicability, String limitations) {
+    }
+
+    public record Reference(@JsonProperty("document_version_id") UUID document,
+                            @JsonProperty("knowledge_version_id") UUID knowledge, String reason) {
+    }
+
+    /** Link types: duplicate, related, blocks (precedes), caused by (ITIL problem role). */
+    public record Link(@JsonProperty("target_issue_id") UUID target, @JsonProperty("link_type") String type, String note) {
+    }
+
+    public record LinkRemoval(String reason) {
+    }
+
+    /** Close an issue as a duplicate of another issue; the DUPLICATE_OF link is mandatory (CR94). */
+    public record Duplicate(@JsonProperty("target_issue_id") UUID target, String note,
+                            @JsonProperty("expected_version") Long expectedVersion) {
+    }
+}

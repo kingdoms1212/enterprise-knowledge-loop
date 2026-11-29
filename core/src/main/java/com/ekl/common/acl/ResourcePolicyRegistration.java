@@ -16,7 +16,6 @@ public record ResourcePolicyRegistration(UUID organizationId, UUID actorId, UUID
     public ResourcePolicyRegistration(UUID organizationId, UUID actorId, UUID resourceId, String resourceType,
                                       UUID departmentId, Integer classification, UUID parentId) {
         this(organizationId, actorId, resourceId, resourceType, departmentId, classification, parentId,
-                "VOICE".equals(resourceType) ? departmentId : null,
-                "CASE".equals(resourceType) ? departmentId : null);
+                "ISSUE".equals(resourceType) ? departmentId : null, null);
     }
 }

@@ -26,8 +26,8 @@ class KnowledgeDraftDaoImpl implements KnowledgeDraftDao {
                   and d.disposed_at is null and p.organization_id = :org and p.classification_level is not null
                 for share of d, v, p
                 """ : """
-                select c.id, 'CASE', p.owner_department_id, p.classification_level
-                from casework.outcomes o join casework.cases c on c.id = o.case_id
+                select c.id, 'ISSUE', p.owner_department_id, p.classification_level
+                from casework.outcomes o join casework.issues c on c.id = o.issue_id
                 join iam.resource_policies p on p.resource_id = c.id
                 where o.id = :source and c.id = :caseId and o.state = 'VERIFIED' and c.state = 'CLOSED'
                   and p.organization_id = :org and p.classification_level is not null
@@ -60,7 +60,7 @@ class KnowledgeDraftDaoImpl implements KnowledgeDraftDao {
     @Override
     public void addSource(UUID version, NewKnowledge.Source source, SourcePolicy policy) {
         jdbc.sql("""
-                insert into knowledge.knowledge_sources (version_id, document_version_id, case_id,
+                insert into knowledge.knowledge_sources (version_id, document_version_id, issue_id,
                     outcome_id, source_locator, source_role)
                 values (:version, :document, :case, :outcome, jsonb_build_object('location', cast(:locator as text)), :role)
                 """).param("version", version).param("document", source.document()).param("case", source.caseId())

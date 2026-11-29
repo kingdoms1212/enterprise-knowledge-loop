@@ -1,0 +1,43 @@
+package com.ekl.core.issue;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+/** Read models of the issue workspace: one issue from intake to close (ADR18). */
+public final class IssueWorkspace {
+    private IssueWorkspace() {
+    }
+
+    /** title is the cleaned title; it stays empty until the intake job has cleaned the text. */
+    public record Row(UUID id, long issueNo, String title, String state, String channel, String piiStatus,
+                      String closedReason, String closeType, OffsetDateTime receivedAt, boolean synthetic) {
+    }
+
+    public record Proposal(String type, String urgency, String department, String mode) {
+    }
+
+    public record Decision(String description, String reason, OffsetDateTime decidedAt) {
+    }
+
+    public record Outcome(String result, String summary, String state) {
+    }
+
+    /** A link to another issue. direction OUT means this issue points to the other one. */
+    public record Link(UUID id, String type, String direction, UUID issueId, long issueNo, String title, String state,
+                       String note) {
+    }
+
+    public record Detail(Row issue, String cleanText, String productCode, String urgencyHint, long rowVersion,
+                         Proposal proposal, String department, String type, String urgency, String closeNote,
+                         Decision decision, Outcome outcome, List<Link> links, boolean pendingTasks,
+                         boolean knowledgeRequested, boolean canTriage, boolean canReadRaw, boolean canDecide,
+                         boolean canLink, boolean canDraftKnowledge) {
+    }
+
+    public record Raw(String title, String body) {
+    }
+
+    public record Capabilities(boolean intake, boolean csvImport, boolean triage) {
+    }
+}

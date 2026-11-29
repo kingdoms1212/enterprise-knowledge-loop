@@ -1,0 +1,126 @@
+package com.ekl.core.issue.dao;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.ekl.common.acl.ResourceReadScope;
+import com.ekl.core.issue.IssueWorkspace;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
+    private static final String ROW = """
+            i.id, i.issue_no, coalesce(case when i.pii_status = 'CLEANED' then i.clean_title end,
+                                       case when i.pii_status is null then i.title end) as title,
+            i.state, i.channel, i.pii_status, i.closed_reason, i.close_type, coalesce(i.received_at, i.created_at) as received_at,
+            exists (select 1 from intake.source_datasets ds where ds.id = i.dataset_id
+                     and ds.source_type = 'SYNTHETIC') as synthetic
+            """;
+    private static final String FROM = " from casework.issues i join iam.resource_policies p on p.resource_id = i.id ";
+    private static final String READABLE = """
+             where i.organization_id = :organizationId and i.id = :resourceId and p.organization_id = :organizationId
+               and p.acl_id = :aclId and p.policy_revision = :policyRevision and not p.blocked
+            """;
+    private final JdbcClient jdbc;
+
+    IssueWorkspaceDaoImpl(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public List<UUID> candidates(UUID organization, UUID after, int limit) {
+        return jdbc.sql("""
+                select id from casework.issues where organization_id = :org
+                   and (cast(:after as uuid) is null or id > :after)
+                 order by id limit :limit
+                """).param("org", organization).param("after", after).param("limit", limit).query(UUID.class).list();
+    }
+
+    @Override
+    public Optional<IssueWorkspace.Row> findRow(ResourceReadScope scope) {
+        return jdbc.sql("select " + ROW + FROM + READABLE).params(scope.sqlParameters())
+                .query((rs, index) -> row(rs)).optional();
+    }
+
+    @Override
+    public Optional<DetailRow> findDetail(ResourceReadScope scope) {
+        return jdbc.sql("select " + ROW + """
+                       , case when i.pii_status = 'CLEANED' then i.clean_text end as clean_text,
+                       i.product_code, i.urgency_hint, i.row_version, i.type_final, i.urgency_final, i.close_note,
+                       i.handler_id, i.knowledge_requested, i.department_id, dept.name as department_name,
+                       a.output_json ->> 'type_suggested' as proposed_type,
+                       a.output_json ->> 'urgency_suggested' as proposed_urgency,
+                       a.output_json ->> 'primary_department_id' as proposed_department,
+                       a.output_json ->> 'mode' as proposal_mode,
+                       d.decision, d.reason, d.decided_at, o.result, o.summary, o.state as outcome_state,
+                       exists (select 1 from casework.issue_department_tasks t where t.issue_id = i.id and t.required
+                                  and t.status not in ('COMPLETED','CANCELLED')) as pending_tasks
+                """ + FROM + """
+                  left join iam.departments dept on dept.id = i.department_id and dept.organization_id = i.organization_id
+                  left join lateral (
+                      select output_json from casework.ai_analyses
+                       where issue_id = i.id and task = 'CLASSIFY' and status = 'SUCCEEDED'
+                       order by created_at desc, id desc limit 1
+                  ) a on i.pii_status = 'CLEANED'
+                  left join casework.human_decisions d on d.id = i.current_decision_id and d.issue_id = i.id
+                  left join lateral (
+                    select result, summary, state from casework.outcomes
+                     where issue_id = i.id and decision_id = d.id and state <> 'INVALIDATED'
+                     order by row_version desc, id desc limit 1
+                  ) o on true
+                """ + READABLE).params(scope.sqlParameters()).query((rs, index) -> {
+                    var decisionTime = rs.getObject("decided_at", OffsetDateTime.class);
+                    var decision = decisionTime == null ? null : new IssueWorkspace.Decision(rs.getString("decision"),
+                            rs.getString("reason"), decisionTime);
+                    var result = rs.getString("result");
+                    var outcome = result == null ? null : new IssueWorkspace.Outcome(result, rs.getString("summary"),
+                            rs.getString("outcome_state"));
+                    var type = rs.getString("proposed_type");
+                    var proposal = type == null ? null : new IssueWorkspace.Proposal(type, rs.getString("proposed_urgency"),
+                            rs.getString("proposed_department"), rs.getString("proposal_mode"));
+                    return new DetailRow(row(rs), rs.getString("clean_text"), rs.getString("product_code"),
+                            rs.getString("urgency_hint"), rs.getLong("row_version"), proposal,
+                            rs.getObject("department_id", UUID.class), rs.getString("department_name"),
+                            rs.getString("type_final"), rs.getString("urgency_final"), rs.getString("close_note"),
+                            decision, outcome, rs.getBoolean("pending_tasks"), rs.getObject("handler_id", UUID.class),
+                            rs.getBoolean("knowledge_requested"));
+                }).optional();
+    }
+
+    @Override
+    public List<IssueWorkspace.Link> links(UUID organization, UUID issue) {
+        return jdbc.sql("""
+                select l.id, l.link_type, case when l.from_issue_id = :issue then 'OUT' else 'IN' end as direction,
+                       o.id as other, o.issue_no, coalesce(case when o.pii_status = 'CLEANED' then o.clean_title end,
+                                                           case when o.pii_status is null then o.title end) as title,
+                       o.state, l.note
+                  from casework.issue_links l
+                  join casework.issues o on o.id = case when l.from_issue_id = :issue then l.to_issue_id else l.from_issue_id end
+                 where l.organization_id = :org and l.removed_at is null
+                   and (l.from_issue_id = :issue or l.to_issue_id = :issue)
+                 order by l.created_at, l.id
+                """).param("org", organization).param("issue", issue)
+                .query((rs, i) -> new IssueWorkspace.Link(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
+                        rs.getObject(4, UUID.class), rs.getLong(5), rs.getString(6), rs.getString(7), rs.getString(8)))
+                .list();
+    }
+
+    @Override
+    public Optional<RawInput> rawInput(ResourceReadScope scope) {
+        return jdbc.sql("select i.title, b.blob_key, b.sha256 " + FROM + """
+                join intake.blobs b on b.blob_key = i.raw_blob_key and b.state = 'ACTIVE' and b.zone = 'RAW_SENSITIVE'
+                """ + READABLE).params(scope.sqlParameters())
+                .query((row, index) -> new RawInput(row.getString(1), row.getString(2), row.getBytes(3))).optional();
+    }
+
+    private IssueWorkspace.Row row(ResultSet rs) throws SQLException {
+        return new IssueWorkspace.Row(rs.getObject("id", UUID.class), rs.getLong("issue_no"), rs.getString("title"),
+                rs.getString("state"), rs.getString("channel"), rs.getString("pii_status"), rs.getString("closed_reason"),
+                rs.getString("close_type"), rs.getObject("received_at", OffsetDateTime.class), rs.getBoolean("synthetic"));
+    }
+}

@@ -7,4 +7,5 @@ public interface PolicyRegistrationService {
     RegistrationPolicyPreview preview(ResourcePolicyRegistration registration);
     void register(ResourcePolicyRegistration registration);
     boolean recalculate(ResourcePolicyRegistration registration);
+    void rehome(ResourcePolicyRegistration registration);
 }

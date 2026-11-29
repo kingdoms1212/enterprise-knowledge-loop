@@ -235,4 +235,34 @@ class PolicyRegistrationDaoImpl implements PolicyRegistrationDao {
                 """).param("org", r.organizationId()).param("actor", r.actorId()).param("type", r.resourceType())
                 .param("id", r.resourceId()).update();
     }
+
+    @Override
+    public void moveTemplate(ResourcePolicyRegistration r, Template t, UUID acl, byte[] hash) {
+        jdbc.sql("""
+                update iam.resource_policies set owner_department_id = :dept, acl_id = :acl, classification_level = :level,
+                    sharing_scope = :sharing, inherit_acl = :inherit, department_scope_mode = :deptMode,
+                    customer_scope_mode = :customerMode, project_scope_mode = :projectMode, effective_policy_hash = :hash,
+                    template_id = :template, template_revision = :revision,
+                    policy_revision = policy_revision + 1, row_version = row_version + 1, updated_at = now()
+                 where organization_id = :org and resource_id = :id and acl_origin = 'TEMPLATE'
+                """).param("id", r.resourceId()).param("org", r.organizationId()).param("dept", r.departmentId())
+                .param("acl", acl).param("level", r.classification()).param("sharing", t.sharing())
+                .param("inherit", t.inherit()).param("deptMode", t.departmentMode()).param("customerMode", t.customerMode())
+                .param("projectMode", t.projectMode()).param("hash", hash).param("template", t.id())
+                .param("revision", t.revision()).update();
+        jdbc.sql("delete from iam.resource_scope_values where resource_id = :id and dimension = 'DEPARTMENT'")
+                .param("id", r.resourceId()).update();
+        if ("RESTRICTED".equals(t.departmentMode())) {
+            jdbc.sql("""
+                    insert into iam.resource_scope_values (resource_id, dimension, department_id)
+                    values (:id, 'DEPARTMENT', :dept)
+                    """).param("id", r.resourceId()).param("dept", r.departmentId()).update();
+        }
+        jdbc.sql("""
+                insert into audit.audit_events (organization_id, actor_id, action, target_type,
+                    target_resource_id, decision, reason_code)
+                values (:org, :actor, 'POLICY_REHOMED', :type, :id, 'ALLOW', 'OWNER_DEPARTMENT_CHANGED')
+                """).param("org", r.organizationId()).param("actor", r.actorId()).param("type", r.resourceType())
+                .param("id", r.resourceId()).update();
+    }
 }

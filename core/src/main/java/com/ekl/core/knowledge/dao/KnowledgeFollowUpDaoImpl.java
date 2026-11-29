@@ -18,10 +18,10 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     /** Closed in the window, not already a knowledge source, setting off and not part of any candidate yet. */
     private static final String UNCLAIMED_CLOSED = """
             c.state = 'CLOSED' and not c.knowledge_requested
-              and exists (select 1 from casework.case_state_transitions s where s.case_id = c.id
+              and exists (select 1 from casework.issue_state_transitions s where s.issue_id = c.id
                            and s.to_state = 'CLOSED' and s.at >= now() - make_interval(days => :days))
-              and not exists (select 1 from knowledge.case_draft_origins o where o.case_id = c.id)
-              and not exists (select 1 from casework.knowledge_candidate_cases kc where kc.case_id = c.id)
+              and not exists (select 1 from knowledge.issue_draft_origins o where o.issue_id = c.id)
+              and not exists (select 1 from casework.knowledge_candidate_issues kc where kc.issue_id = c.id)
             """;
     private final JdbcClient jdbc;
 
@@ -32,12 +32,12 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public List<List<UUID>> repeatedWithoutEvidence(int days, int threshold) {
         return jdbc.sql("""
-                select array_agg(c.id order by c.id) from casework.cases c
+                select array_agg(c.id order by c.id) from casework.issues c
                  where
                 """ + UNCLAIMED_CLOSED + """
                    and coalesce(c.close_type, '') <> 'AI_REFERENCE'
-                   and not exists (select 1 from casework.case_references r
-                                    where r.case_id = c.id and r.knowledge_version_id is not null)
+                   and not exists (select 1 from casework.issue_references r
+                                    where r.issue_id = c.id and r.knowledge_version_id is not null)
                  group by c.organization_id, c.department_id, coalesce(c.type_final, ''), coalesce(c.product_code, '')
                 having count(*) >= :threshold
                 """).param("days", days).param("threshold", threshold)
@@ -47,10 +47,10 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public List<UUID> collaborationWithoutKnowledge(int days) {
         return jdbc.sql("""
-                select c.id from casework.cases c
+                select c.id from casework.issues c
                  where
                 """ + UNCLAIMED_CLOSED + """
-                   and exists (select 1 from casework.case_department_tasks t where t.case_id = c.id
+                   and exists (select 1 from casework.issue_department_tasks t where t.issue_id = c.id
                                 and t.status <> 'CANCELLED')
                  order by c.id
                 """).param("days", days).query(UUID.class).list();
@@ -60,12 +60,12 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     public void createCandidate(String signal, List<UUID> cases) {
         var id = jdbc.sql("""
                 insert into casework.knowledge_candidates (signal, department_id, dedup_key)
-                select :signal, department_id, :key from casework.cases where id = :first returning id
+                select :signal, department_id, :key from casework.issues where id = :first returning id
                 """).param("signal", signal).param("first", cases.getFirst())
                 .param("key", signal + ":" + String.join(",", cases.stream().map(UUID::toString).sorted().toList()))
                 .query(UUID.class).single();
         for (var caseId : cases) {
-            jdbc.sql("insert into casework.knowledge_candidate_cases (candidate_id, case_id) values (:id, :case)")
+            jdbc.sql("insert into casework.knowledge_candidate_issues (candidate_id, issue_id) values (:id, :case)")
                     .param("id", id).param("case", caseId).update();
         }
     }
@@ -90,7 +90,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public List<KnowledgeFollowUp.CaseRef> candidateCases(UUID candidate) {
         return jdbc.sql("""
-                select c.id, c.title from casework.knowledge_candidate_cases kc join casework.cases c on c.id = kc.case_id
+                select c.id, c.title from casework.knowledge_candidate_issues kc join casework.issues c on c.id = kc.issue_id
                  where kc.candidate_id = :id order by c.id
                 """).param("id", candidate)
                 .query((rs, i) -> new KnowledgeFollowUp.CaseRef(rs.getObject(1, UUID.class), rs.getString(2))).list();
@@ -109,7 +109,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public void promote(UUID candidate, long version, UUID caseId) {
         jdbc.sql("""
-                update casework.knowledge_candidates set status = 'PROMOTED', promoted_case_id = :case,
+                update casework.knowledge_candidates set status = 'PROMOTED', promoted_issue_id = :case,
                     row_version = row_version + 1 where id = :id and row_version = :version
                 """).param("case", caseId).param("id", candidate).param("version", version).update();
     }

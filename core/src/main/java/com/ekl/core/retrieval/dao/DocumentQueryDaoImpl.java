@@ -159,7 +159,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     public void record(SessionContext session, Pipeline pipeline, UUID caseId, byte[] questionHash, int latency,
                        Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context) {
         jdbc.sql("""
-                insert into ops.rag_requests (id, organization_id, actor_id, case_id, policy_epoch,
+                insert into ops.rag_requests (id, organization_id, actor_id, issue_id, policy_epoch,
                     pipeline_version_id, status, question_hash, latency_ms, retrieval_config_hash, outcome_reason)
                 values (:id, :org, :actor, :caseId, :epoch, :pipeline, :status, :hash, :latency, :config, :reason)
                 """).param("id", response.requestId()).param("org", session.organizationId())

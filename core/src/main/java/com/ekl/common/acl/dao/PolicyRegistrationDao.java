@@ -22,6 +22,8 @@ public interface PolicyRegistrationDao {
     Optional<TemplatePolicy> lockTemplatePolicy(UUID organizationId, UUID resourceId);
     Optional<Template> templateById(UUID organizationId, UUID templateId);
     void replaceAcl(ResourcePolicyRegistration registration, UUID acl, byte[] hash);
+    /** Switches owner department, template and ACL of an existing template-origin policy in one update. */
+    void moveTemplate(ResourcePolicyRegistration registration, Template template, UUID acl, byte[] hash);
 
     record TemplatePolicy(String resourceType, UUID department, Integer classification, UUID templateId,
                           UUID acl, String origin) {

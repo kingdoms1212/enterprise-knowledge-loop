@@ -79,18 +79,18 @@ class DemoSeedTest {
         var cookie = login.headers().allValues("Set-Cookie").getLast().split(";", 2)[0];
         var token = csrf(client, cookie);
 
-        var created = send(client, "POST", "/api/v1/demo/sample-voices", null, cookie, token, "demo-1");
+        var created = send(client, "POST", "/api/v1/demo/sample-issues", null, cookie, token, "demo-1");
         assertThat(created.statusCode()).as(created.body()).isEqualTo(202);
-        assertThat(JSON.readTree(created.body()).get("voice_ids").size()).isEqualTo(3);
-        assertThat(send(client, "POST", "/api/v1/demo/sample-voices", null, cookie, token, "demo-1").body())
+        assertThat(JSON.readTree(created.body()).get("issue_ids").size()).isEqualTo(3);
+        assertThat(send(client, "POST", "/api/v1/demo/sample-issues", null, cookie, token, "demo-1").body())
                 .isEqualTo(created.body());
-        assertThat(send(client, "POST", "/api/v1/demo/sample-voices", null, cookie, token, "demo-2").statusCode())
+        assertThat(send(client, "POST", "/api/v1/demo/sample-issues", null, cookie, token, "demo-2").statusCode())
                 .isEqualTo(409);
         assertThat(jdbc.queryForObject("""
-                select count(*) from intake.voices v join intake.source_datasets d on d.id = v.dataset_id
+                select count(*) from casework.issues v join intake.source_datasets d on d.id = v.dataset_id
                  where v.organization_id = ?::uuid and d.source_type = 'SYNTHETIC'
                 """, Integer.class, ORGANIZATION)).isEqualTo(3);
-        var list = send(client, "GET", "/api/v1/voices", null, cookie, null, null);
+        var list = send(client, "GET", "/api/v1/issues", null, cookie, null, null);
         assertThat(list.statusCode()).as(list.body()).isEqualTo(200);
         var items = JSON.readTree(list.body()).get("items");
         assertThat(items.size()).isEqualTo(3);
@@ -103,9 +103,9 @@ class DemoSeedTest {
                 """.formatted(ORGANIZATION), salesPre[0], salesPre, null);
         assertThat(sales.statusCode()).as(sales.body()).isEqualTo(200);
         var salesCookie = sales.headers().allValues("Set-Cookie").getLast().split(";", 2)[0];
-        assertThat(JSON.readTree(send(client, "GET", "/api/v1/voices", null, salesCookie, null, null).body())
+        assertThat(JSON.readTree(send(client, "GET", "/api/v1/issues", null, salesCookie, null, null).body())
                 .get("items").size()).isZero();
-        assertThat(UUID.fromString(JSON.readTree(created.body()).get("voice_ids").get(0).asString())).isNotNull();
+        assertThat(UUID.fromString(JSON.readTree(created.body()).get("issue_ids").get(0).asString())).isNotNull();
     }
 
     private String[] csrf(HttpClient client, String cookie) throws Exception {

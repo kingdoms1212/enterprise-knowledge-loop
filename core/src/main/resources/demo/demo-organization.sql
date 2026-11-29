@@ -81,7 +81,7 @@ SELECT t.id::uuid, '90000000-0000-0000-0000-000000000001', NULL, t.kind, t.level
 FROM (VALUES
     ('90000000-0000-0000-0000-000000000081', 'FOLDER', 1), ('90000000-0000-0000-0000-000000000082', 'FOLDER', 2),
     ('90000000-0000-0000-0000-000000000083', 'DOCUMENT', 1), ('90000000-0000-0000-0000-000000000084', 'DOCUMENT', 2),
-    ('90000000-0000-0000-0000-000000000085', 'VOICE', 3), ('90000000-0000-0000-0000-000000000086', 'CASE', 3),
+    ('90000000-0000-0000-0000-000000000085', 'ISSUE', 3),
     ('90000000-0000-0000-0000-000000000087', 'KNOWLEDGE_VERSION', 1),
     ('90000000-0000-0000-0000-000000000088', 'KNOWLEDGE_VERSION', 2),
     ('90000000-0000-0000-0000-000000000089', 'KNOWLEDGE_VERSION', 3)) t(id, kind, level);
@@ -93,19 +93,16 @@ FROM (VALUES ('90000000-0000-0000-0000-000000000081'::uuid), ('90000000-0000-000
              ('90000000-0000-0000-0000-000000000083'), ('90000000-0000-0000-0000-000000000084')) t(id)
 CROSS JOIN unnest(array['READ','SEARCH','WRITE','DOWNLOAD','DOCUMENT_MANAGE','MANAGE_ACL']) a;
 
--- VOC: the receiving department reads the cleaned text and the original; the main department reads after triage.
+-- VOC issue (ADR18): the receiving department reads the cleaned text and the original; after triage the main
+-- department processes it and related departments work through their task projection only.
 INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect) VALUES
     ('90000000-0000-0000-0000-000000000085', 'RECEIVED_DEPARTMENT', 'READ', 'ALLOW'),
     ('90000000-0000-0000-0000-000000000085', 'RECEIVED_DEPARTMENT', 'READ_RAW', 'ALLOW'),
-    ('90000000-0000-0000-0000-000000000085', 'PRIMARY_DEPARTMENT', 'READ', 'ALLOW');
-
--- Case: the main department processes; related departments work through their task projection only.
-INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect) VALUES
-    ('90000000-0000-0000-0000-000000000086', 'PRIMARY_DEPARTMENT', 'READ', 'ALLOW'),
-    ('90000000-0000-0000-0000-000000000086', 'PRIMARY_DEPARTMENT', 'WRITE', 'ALLOW'),
-    ('90000000-0000-0000-0000-000000000086', 'PRIMARY_DEPARTMENT', 'DECIDE', 'ALLOW'),
-    ('90000000-0000-0000-0000-000000000086', 'TASK_DEPARTMENTS', 'READ', 'ALLOW'),
-    ('90000000-0000-0000-0000-000000000086', 'TASK_DEPARTMENTS', 'COMMENT', 'ALLOW');
+    ('90000000-0000-0000-0000-000000000085', 'PRIMARY_DEPARTMENT', 'READ', 'ALLOW'),
+    ('90000000-0000-0000-0000-000000000085', 'PRIMARY_DEPARTMENT', 'WRITE', 'ALLOW'),
+    ('90000000-0000-0000-0000-000000000085', 'PRIMARY_DEPARTMENT', 'DECIDE', 'ALLOW'),
+    ('90000000-0000-0000-0000-000000000085', 'TASK_DEPARTMENTS', 'READ', 'ALLOW'),
+    ('90000000-0000-0000-0000-000000000085', 'TASK_DEPARTMENTS', 'COMMENT', 'ALLOW');
 
 -- Knowledge: owner department manages the lifecycle.
 INSERT INTO iam.policy_template_entries (template_id, subject_kind, action, effect)
@@ -115,11 +112,11 @@ FROM (VALUES ('90000000-0000-0000-0000-000000000087'::uuid), ('90000000-0000-000
 CROSS JOIN unnest(array['READ','SEARCH','WRITE','SUBMIT','APPROVE','PUBLISH','DISTRIBUTE','ACKNOWLEDGE','RETIRE']) a;
 
 -- Demo choice: development and operations agree on Case knowledge of customer support, so they need independent
--- read access to the VOC, the Case and the knowledge version. This is an explicit organization rule, not a side
+-- read access to the VOC issue and the knowledge version. This is an explicit organization rule, not a side
 -- effect of collaboration.
 INSERT INTO iam.policy_template_entries (template_id, subject_kind, principal_id, action, effect)
 SELECT t.id, 'PRINCIPAL', p.id, 'READ', 'ALLOW'
-FROM (VALUES ('90000000-0000-0000-0000-000000000085'::uuid), ('90000000-0000-0000-0000-000000000086'),
+FROM (VALUES ('90000000-0000-0000-0000-000000000085'::uuid),
              ('90000000-0000-0000-0000-000000000087'), ('90000000-0000-0000-0000-000000000088'),
              ('90000000-0000-0000-0000-000000000089')) t(id)
 CROSS JOIN (VALUES ('90000000-0000-0000-0000-000000000053'::uuid), ('90000000-0000-0000-0000-000000000054')) p(id);

@@ -34,7 +34,7 @@ class KnowledgeFollowUpController {
     public Map<String, Object> promote(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
                                        @RequestBody KnowledgeFollowUp.Promote input) {
         var result = service.promote(RequestActor.from(request, auth), id, input);
-        return Map.of("case_id", result.id(), "row_version", result.rowVersion());
+        return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
     }
 
     @PostMapping("/api/v1/knowledge-candidates/{id}/dismiss")
