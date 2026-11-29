@@ -30,6 +30,10 @@ ekl:
     base-url: ${EKL_AI_BASE_URL:http://127.0.0.1:8001}
     service-token: ${EKL_AI_SERVICE_TOKEN:}
     parse-poll-ms: ${EKL_AI_PARSE_POLL_MS:1000}
+  # Development-only demo organization and sample VOCs. Never enable in production.
+  demo:
+    enabled: ${EKL_DEMO_ENABLED:false}
+    password: ${EKL_DEMO_PASSWORD:}
 
 server:
   address: ${EKL_SERVER_ADDRESS:127.0.0.1}

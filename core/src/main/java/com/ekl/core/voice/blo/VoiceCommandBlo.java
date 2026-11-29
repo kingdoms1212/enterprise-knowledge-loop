@@ -9,6 +9,9 @@ import com.ekl.core.voice.VoiceChange;
 public interface VoiceCommandBlo {
     CommandResult intake(RequestActor actor, String key, VoiceChange.Intake input);
 
+    /** Internal test intake into the SYNTHETIC demo dataset (design 1.10.3). */
+    CommandResult intakeSynthetic(RequestActor actor, String key, VoiceChange.Intake input);
+
     VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv);
 
     CommandResult triage(RequestActor actor, UUID id, String key, VoiceChange.Triage input);

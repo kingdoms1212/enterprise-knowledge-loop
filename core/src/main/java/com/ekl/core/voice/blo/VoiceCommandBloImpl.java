@@ -51,7 +51,14 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         var department = authorizeIntake(session, input.departmentId(), "VOICE_INTAKE_CREATE");
-        return intake(session, key, input, channel, department);
+        return intake(session, key, input, channel, department, false);
+    }
+
+    @Override
+    public CommandResult intakeSynthetic(RequestActor actor, String key, VoiceChange.Intake input) {
+        var session = login.current(actor);
+        var department = authorizeIntake(session, input.departmentId(), "VOICE_INTAKE_CREATE");
+        return intake(session, key, input, "INTERNAL_MANUAL", department, true);
     }
 
     @Override
@@ -62,7 +69,7 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
         var result = commands.once(session, "POST /voices/import", key, CommandRules.digest(owner, csv), 202, () -> {
             long accepted = 0;
             for (var row : rows) {
-                if (intake(session, null, row, "CSV", owner) != null) accepted++;
+                if (intake(session, null, row, "CSV", owner, false) != null) accepted++;
             }
             return new CommandResult(null, null, accepted);
         });
@@ -70,7 +77,8 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
         return new VoiceChange.ImportResult(accepted, rows.size() - accepted);
     }
 
-    private CommandResult intake(SessionContext session, String key, VoiceChange.Intake input, String channel, UUID department) {
+    private CommandResult intake(SessionContext session, String key, VoiceChange.Intake input, String channel, UUID department,
+                                 boolean synthetic) {
         var title = CommandRules.required(input.title(), 255);
         CommandRules.required(input.body(), 100_000);
         if (input.receivedAt() == null || input.body().indexOf(0) >= 0 || title.indexOf(0) >= 0) {
@@ -98,7 +106,7 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
                     department, 3, null));
             var normalized = new VoiceChange.Intake(title, input.body(), department, input.customerId(), product,
                     input.receivedAt(), channel, urgency, originalExternalId);
-            dao.create(session, id, department, channel, externalId, fingerprint, normalized, blobs.store(raw),
+            dao.create(session, id, department, channel, synthetic, externalId, fingerprint, normalized, blobs.store(raw),
                     LocalBlobStore.sha256(raw), raw.length);
             var job = commands.enqueue("VOICE", id, 0, "VoiceIntakeRequested", session.accountId(), null);
             return new CommandResult(id, job, 0L);

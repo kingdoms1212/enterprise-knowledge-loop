@@ -46,16 +46,23 @@ class VoiceCommandDaoImpl implements VoiceCommandDao {
     }
 
     @Override
-    public void create(SessionContext s, UUID id, UUID department, String channel, String externalId,
+    public void create(SessionContext s, UUID id, UUID department, String channel, boolean synthetic, String externalId,
                        byte[] hash, VoiceChange.Intake input, String blob, byte[] blobHash, int size) {
-        var datasetName = ("CSV".equals(channel) ? "CSV intake " : "Manual intake ") + s.organizationId();
+        var datasetName = synthetic ? "포트폴리오 시연용 가상 VOC " + s.organizationId()
+                : ("CSV".equals(channel) ? "CSV intake " : "Manual intake ") + s.organizationId();
+        var sourceType = synthetic ? "SYNTHETIC" : "INTERNAL";
         var dataset = jdbc.sql("""
-                select id from intake.source_datasets where source_type = 'INTERNAL' and name = :name limit 1
-                """).param("name", datasetName).query(UUID.class).optional().orElseGet(() -> jdbc.sql("""
-                insert into intake.source_datasets (source_type, name, license_or_usage_basis, allowed_uses)
-                values ('INTERNAL', :name, 'Internal VOC processing', array['OPERATIONS'])
+                select id from intake.source_datasets where source_type = :type and name = :name limit 1
+                """).param("type", sourceType).param("name", datasetName).query(UUID.class).optional()
+                .orElseGet(() -> jdbc.sql("""
+                insert into intake.source_datasets (source_type, name, license_or_usage_basis, allowed_uses,
+                    generation_method)
+                values (:type, :name, :basis, :uses, :method)
                 returning id
-                """).param("name", datasetName).query(UUID.class).single());
+                """).param("type", sourceType).param("name", datasetName)
+                .param("basis", synthetic ? "Synthetic demo data" : "Internal VOC processing")
+                .param("uses", synthetic ? new String[] {"DEMO", "EVALUATION"} : new String[] {"OPERATIONS"})
+                .param("method", synthetic ? "Authored demo scenario" : null).query(UUID.class).single());
         jdbc.sql("""
                 insert into intake.blobs (blob_key, sha256, size_bytes, mime, zone, state, created_by)
                 values (:blob, :hash, :size, 'text/plain; charset=utf-8', 'RAW_SENSITIVE', 'ACTIVE', :actor)

@@ -16,7 +16,9 @@ import org.springframework.stereotype.Repository;
 class VoiceWorkspaceDaoImpl implements VoiceWorkspaceDao {
     private static final String FIELDS = """
             v.id, case when v.pii_status = 'CLEANED' then v.clean_title end as title,
-            v.channel, v.pii_status, v.triage_status, v.received_at
+            v.channel, v.pii_status, v.triage_status, v.received_at,
+            exists (select 1 from intake.source_datasets ds where ds.id = v.dataset_id
+                     and ds.source_type = 'SYNTHETIC') as synthetic
             """;
     private static final String FROM = " from intake.voices v join iam.resource_policies p on p.resource_id = v.id ";
     private static final String READABLE = """
@@ -83,6 +85,7 @@ class VoiceWorkspaceDaoImpl implements VoiceWorkspaceDao {
 
     private VoiceWorkspace.Row row(ResultSet rs) throws SQLException {
         return new VoiceWorkspace.Row(rs.getObject("id", UUID.class), rs.getString("title"), rs.getString("channel"),
-                rs.getString("pii_status"), rs.getString("triage_status"), rs.getObject("received_at", OffsetDateTime.class));
+                rs.getString("pii_status"), rs.getString("triage_status"), rs.getObject("received_at", OffsetDateTime.class),
+                rs.getBoolean("synthetic"));
     }
 }

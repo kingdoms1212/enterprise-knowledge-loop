@@ -25,6 +25,12 @@ class VoiceCommandServiceImpl implements VoiceCommandService {
 
     @Override
     @Transactional
+    public CommandResult intakeSynthetic(RequestActor actor, String key, VoiceChange.Intake input) {
+        return blo.intakeSynthetic(actor, key, input);
+    }
+
+    @Override
+    @Transactional
     public VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv) {
         return blo.importCsv(actor, key, department, csv);
     }

@@ -12,8 +12,8 @@ export default defineConfig(({ mode, command, isPreview }) => {
 
   if (demoPassword) {
     const credentials = JSON.stringify({
-      organization_id: '82000000-0000-0000-0000-000000000001',
-      employee_number: '00042',
+      organization_id: env.EKL_LOCAL_DEMO_ORGANIZATION_ID || '90000000-0000-0000-0000-000000000001',
+      employee_number: env.EKL_LOCAL_DEMO_EMPLOYEE || '00101',
       password: demoPassword,
     })
     devProxy['^/api/v1/local-demo/session$'] = {

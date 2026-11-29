@@ -4,6 +4,7 @@ import type { CursorPage } from '../../../common/api/cursorPage'
 
 export type VoiceRow = {
   id: string; title: string | null; channel: string; piiStatus: string; triageStatus: string | null; receivedAt: string
+  synthetic?: boolean
 }
 export type VoiceDetail = {
   voice: VoiceRow; cleanText: string | null; productCode: string | null; urgencyHint: string | null
@@ -31,6 +32,9 @@ export const voiceApi = {
     body.append('department_id', department)
     return apiRequest<{ accepted_count: number; duplicate_count: number }>('/voices/import', { method: 'POST', body, idempotencyKey })
   },
+  /** Development demo only: three synthetic VOCs through the normal intake (404 when the demo is off). */
+  createSamples: (idempotencyKey: string) =>
+    apiRequest<{ voice_ids: string[] }>('/demo/sample-voices', { method: 'POST', idempotencyKey }),
   triage: (id: string, body: VoiceTriage, idempotencyKey: string) =>
     apiRequest<{ case_id: string }>('/voices/' + encodeURIComponent(id) + '/triage', { method: 'POST', body, idempotencyKey }),
 }

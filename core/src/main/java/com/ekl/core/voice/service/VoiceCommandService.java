@@ -8,6 +8,7 @@ import com.ekl.core.voice.VoiceChange;
 
 public interface VoiceCommandService {
     CommandResult intake(RequestActor actor, String key, VoiceChange.Intake input);
+    CommandResult intakeSynthetic(RequestActor actor, String key, VoiceChange.Intake input);
 
     VoiceChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv);
 

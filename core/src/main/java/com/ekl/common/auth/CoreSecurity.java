@@ -62,7 +62,7 @@ class CoreSecurity {
                                 "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview",
+                        .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview", "/api/v1/demo/sample-voices",
                                 "/api/v1/rag/queries",
                                 "/api/v1/documents/{id}/versions",
                                 "/api/v1/documents/{id}/versions/{version}/publish",

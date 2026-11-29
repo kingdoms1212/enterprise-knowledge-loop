@@ -8,7 +8,7 @@ public final class VoiceWorkspace {
     }
 
     public record Row(UUID id, String title, String channel, String piiStatus, String triageStatus,
-                      OffsetDateTime receivedAt) {
+                      OffsetDateTime receivedAt, boolean synthetic) {
     }
 
     public record Detail(Row voice, String cleanText, String productCode, String urgencyHint,

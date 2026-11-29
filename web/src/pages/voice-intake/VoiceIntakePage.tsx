@@ -1,13 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../../common/components/Button'
-import { Notice } from '../../common/components/Feedback'
+import { Badge, Notice } from '../../common/components/Feedback'
+import { apiErrorMessage } from '../../common/api/client'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { voiceApi } from '../../features/voice/api/voiceApi'
+import { workspaceKey } from '../../features/session/model/session'
 import { WorkQueue } from '../../common/components/WorkQueue'
 import styles from '../../common/components/Workspace.module.css'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession } from '../../features/session/model/session'
+
+const demoTools = import.meta.env.DEV
 import { VoiceDetailPanel } from '../../features/voice/components/VoiceDetailPanel'
 import { VoiceImportDialog } from '../../features/voice/components/VoiceImportDialog'
 import { VoiceIntakeDialog } from '../../features/voice/components/VoiceIntakeDialog'
@@ -27,6 +33,9 @@ function VoiceWorkspace({ session }: { session: Session }) {
   const [imported, setImported] = useState<{ accepted_count: number; duplicate_count: number } | null>(null)
   const [created, setCreated] = useState('')
   const queue = useVoiceQueue(session)
+  const client = useQueryClient()
+  const samples = useMutation({ mutationFn: () => voiceApi.createSamples(crypto.randomUUID()),
+    onSuccess: () => client.invalidateQueries({ queryKey: [...workspaceKey(session), 'voice', 'queue'] }) })
   const capabilities = useVoiceCapabilities(session)
   const assignments = useAssignments(session)
   const selectedDepartment = assignments.data?.find(({ id }) => id === session.assignmentId)
@@ -48,9 +57,14 @@ function VoiceWorkspace({ session }: { session: Session }) {
         <p className={styles.intro}>접수된 문의를 확인하고 분류와 담당 부서를 확정합니다.</p></div>
       {department && <div className={styles.row}>
         {capabilities.data?.csvImport && <Button onClick={() => { setImported(null); setImporting(true) }}>CSV 반입</Button>}
+        {demoTools && capabilities.data?.intake && <Button busy={samples.isPending}
+          onClick={() => samples.mutate()}>샘플 VOC 3건 생성</Button>}
         {capabilities.data?.intake && <Button variant="primary" onClick={() => setIntake(true)}>새 VOC 접수</Button>}
       </div>}
     </header>
+    {samples.isSuccess && <Notice tone="success" announce>시연용 가상 VOC 3건을 접수했습니다.</Notice>}
+    {samples.isError && <Notice tone="danger" announce>{apiErrorMessage(samples.error,
+      '오늘 만든 샘플 VOC가 이미 있습니다.')}</Notice>}
     {imported && <Notice tone="success" announce>
       VOC {imported.accepted_count}건 접수, 중복 {imported.duplicate_count}건 제외
     </Notice>}
@@ -60,7 +74,10 @@ function VoiceWorkspace({ session }: { session: Session }) {
         <h2 className={styles.panelHeading} id="voice-queue-heading"
           ref={selected ? undefined : targetHeading} tabIndex={-1}>접수 대기열</h2>
         <WorkQueue items={items.map((item) => ({ id: item.id, title: item.title ?? '제목 없는 VOC',
-          metadata: formatDateTime(item.receivedAt), status: <VoiceStatus value={item.triageStatus} /> }))}
+          metadata: formatDateTime(item.receivedAt), status: <>
+            <VoiceStatus value={item.triageStatus} />
+            {item.synthetic && <Badge tone="neutral">포트폴리오 시연용 가상 VOC</Badge>}
+          </> }))}
           selected={id} loading={queue.isPending} error={queue.isError ? queue.error : null}
           hasMore={queue.hasNextPage} loadingMore={queue.isFetchingNextPage} noun="VOC" layout={selected ? undefined : 'table'}
           onSelect={(selected) => setParams({ voice: selected })}
