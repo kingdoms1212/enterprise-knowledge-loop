@@ -597,6 +597,7 @@ class CoreBootstrapTest {
         var replacement = keyedRequest(client, versionsPath + "/" + nextVersion + "/publish",
                 "{\"expected_version\":3}", cookie, token, "publish-2");
         assertThat(replacement.statusCode()).as(replacement.body()).isEqualTo(202);
+        exercisePublisherAssignment(client, document, versionsPath + "/" + nextVersion + "/unpublish");
         assertThat(jdbc.queryForObject("select publish_state from intake.document_versions where id = ?",
                 String.class, version)).isEqualTo("RETIRED");
         var withdrawal = authRequest(client, "POST", versionsPath + "/" + nextVersion + "/unpublish",
@@ -636,6 +637,44 @@ class CoreBootstrapTest {
         assertThat(authRequest(client, "DELETE", "/api/v1/document-folders/" + nestedId, null, cookie, token).statusCode()).isEqualTo(204);
         assertThat(authRequest(client, "DELETE", folderPath, null, cookie, token).statusCode()).isEqualTo(204);
 
+    }
+
+    /** The uploader's other assignment can read the document but must not publish or withdraw it. */
+    private void exercisePublisherAssignment(HttpClient client, UUID document, String unpublish) throws Exception {
+        var original = jdbc.queryForObject("select acl_id from iam.resource_policies where resource_id = ?", UUID.class,
+                document);
+        var widened = jdbc.queryForObject("""
+                insert into iam.acls (organization_id, canonical_hash, canonical_json, policy_version, created_by)
+                values (?, sha256('publisher assignment test'), '{}', 1, ?) returning id
+                """, UUID.class, loginFixtureId(1), loginFixtureId(21));
+        jdbc.update("""
+                insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
+                select ?, principal_id, action, effect, valid_from, created_by from iam.aces where acl_id = ?
+                union all
+                select ?, p.id, 'READ', 'ALLOW', now() - interval '1 second', ? from iam.principals p where p.department_id = ?
+                """, widened, original, widened, loginFixtureId(21), loginFixtureId(3));
+        jdbc.update("update iam.resource_policies set acl_id = ? where resource_id = ?", widened, document);
+        var binding = UUID.randomUUID();
+        jdbc.update("insert into iam.role_bindings (id, assignment_id, role_id) values (?, ?, ?)",
+                binding, loginFixtureId(42), loginFixtureId(51));
+        try {
+            var other = signInTestUser(client, "00042", "test-only-credential-canary");
+            var otherToken = csrf(client, other);
+            var revision = JSON.readTree(authRequest(client, "GET", "/api/v1/me", null, other, null).body())
+                    .get("contextRevision").asLong();
+            assertThat(authRequest(client, "PUT", "/api/v1/sessions/current/assignment", """
+                    {"assignment_id":"%s","expected_revision":%d}
+                    """.formatted(loginFixtureId(42), revision), other, otherToken).statusCode()).isEqualTo(200);
+            assertThat(authRequest(client, "GET", "/api/v1/documents/" + document, null, other, null).statusCode())
+                    .isEqualTo(200);
+            var refused = authRequest(client, "POST", unpublish, "{\"expected_version\":4}", other, otherToken);
+            assertThat(refused.statusCode()).as(refused.body()).isEqualTo(403);
+            assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, other, otherToken).statusCode())
+                    .isEqualTo(204);
+        } finally {
+            jdbc.update("update iam.role_bindings set status = 'REVOKED' where id = ?", binding);
+            jdbc.update("update iam.resource_policies set acl_id = ? where resource_id = ?", original, document);
+        }
     }
 
     private void exercisePipelineAndPolicy(HttpClient client, String cookie, Csrf token, UUID document,

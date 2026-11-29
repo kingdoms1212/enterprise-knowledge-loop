@@ -99,7 +99,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         var session = login.current(actor);
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "READ");
-        requirePublisher(session, document);
+        requirePublisher(session, document, id);
         return commands.once(session, "POST /documents/" + id + "/versions/" + revision + "/publish", key,
                 CommandRules.digest(version), 202, () -> {
                     CommandRules.requireVersion(document.revision(), version);
@@ -119,7 +119,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         var session = login.current(actor);
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "READ");
-        requirePublisher(session, document);
+        requirePublisher(session, document, id);
         CommandRules.requireVersion(document.revision(), expectedVersion);
         if (!dao.unpublish(id, version, document.revision())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -174,9 +174,18 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         }
     }
 
-    private void requirePublisher(SessionContext session, DocumentCommandDao.LockedDocument document) {
-        if (!session.accountId().equals(document.owner())
-                && !auth.hasRole(session, "DOCUMENT_MANAGE", document.department())) {
+    /**
+     * Publishing changes search eligibility, so it is judged with the selected assignment only: the uploader needs
+     * the owner department's upload role and WRITE, a manager needs the owner department's manage role and
+     * DOCUMENT_MANAGE. Owning the account that uploaded the document is not enough on its own.
+     */
+    private void requirePublisher(SessionContext session, DocumentCommandDao.LockedDocument document, UUID id) {
+        boolean uploader = session.accountId().equals(document.owner())
+                && auth.hasRole(session, "DOCUMENT_UPLOAD", document.department())
+                && auth.check(session, id, "DOCUMENT", "WRITE").allowed();
+        boolean manager = auth.hasRole(session, "DOCUMENT_MANAGE", document.department())
+                && auth.check(session, id, "DOCUMENT", "DOCUMENT_MANAGE").allowed();
+        if (!uploader && !manager) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
     }

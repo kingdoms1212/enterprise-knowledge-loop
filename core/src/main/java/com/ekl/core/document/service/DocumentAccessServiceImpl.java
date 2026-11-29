@@ -64,6 +64,6 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
         var upload = authorization.hasRole(session, "DOCUMENT_UPLOAD", department)
                 && authorization.check(session, document.id(), "DOCUMENT", "WRITE").allowed();
         var retire = manager && authorization.check(session, document.id(), "DOCUMENT", "DOCUMENT_MANAGE").allowed();
-        return new DocumentDetail.Actions(upload, manager || library.ownsDocument(session, document.id()), retire);
+        return new DocumentDetail.Actions(upload, retire || (upload && library.ownsDocument(session, document.id())), retire);
     }
 }
