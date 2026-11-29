@@ -32,14 +32,50 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         }
         var selected = selectTemplate(registration);
         var template = selected.template();
-        var rules = selected.rules();
+        var acl = writeAcl(registration, selected.rules());
+        dao.assignTemplate(registration, template, acl.id(), policyHash(registration, template, acl.hash()));
+    }
+
+    @Override
+    public boolean recalculate(ResourcePolicyRegistration request) {
+        var current = dao.lockTemplatePolicy(request.organizationId(), request.resourceId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        if (!"TEMPLATE".equals(current.origin()) || current.templateId() == null) {
+            return false;
+        }
+        var registration = new ResourcePolicyRegistration(request.organizationId(), request.actorId(),
+                request.resourceId(), current.resourceType(), current.department(), current.classification(), null,
+                request.receivedDepartmentId(), request.primaryDepartmentId());
+        var template = dao.templateById(registration.organizationId(), current.templateId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        var rules = dao.rules(registration, template.id());
+        if (rules.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        validateRules(registration, rules);
+        var acl = writeAcl(registration, rules);
+        if (acl.id().equals(current.acl())) {
+            return false;
+        }
+        dao.replaceAcl(registration, acl.id(), policyHash(registration, template, acl.hash()));
+        return true;
+    }
+
+    private Acl writeAcl(ResourcePolicyRegistration registration, List<Rule> rules) {
         var canonical = rules.stream().map(rule -> "[\"" + rule.principal() + "\",\"" + rule.action() + "\",\""
                 + rule.effect() + "\"]").collect(Collectors.joining(",", "[", "]"));
         var hash = CommandRules.digest("ACL-v1", canonical);
         var acl = dao.acl(registration, canonical, hash);
         rules.forEach(rule -> dao.insertRule(registration, acl, rule));
-        dao.assignTemplate(registration, template, acl, CommandRules.digest(hash, template.id(), template.revision(),
-                registration.departmentId(), registration.classification()));
+        return new Acl(acl, hash);
+    }
+
+    private byte[] policyHash(ResourcePolicyRegistration registration, PolicyRegistrationDao.Template template, byte[] acl) {
+        return CommandRules.digest(acl, template.id(), template.revision(), registration.departmentId(),
+                registration.classification(), registration.receivedDepartmentId(), registration.primaryDepartmentId());
+    }
+
+    private record Acl(java.util.UUID id, byte[] hash) {
     }
 
     @Override

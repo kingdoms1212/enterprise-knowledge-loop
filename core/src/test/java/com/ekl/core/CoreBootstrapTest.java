@@ -868,6 +868,7 @@ class CoreBootstrapTest {
         assertThat(authRequest(client, "GET", "/api/v1/cases", null, cookie, null).body()).contains(caseId.toString());
         exerciseCaseAssignmentAndLink(client, cookie, token, caseId, department, actor);
         exerciseCollaboration(client, cookie, token, caseId, voicePath, document, publishedVersion);
+        exerciseCrossDepartmentTriage(client, cookie, token);
         var close = "/api/v1/cases/" + caseId + "/close";
         var closed = keyedRequest(client, close, """
                 {"close_type":"NO_REPLY_NEEDED","close_note":"No reply required","expected_version":3}
@@ -930,6 +931,67 @@ class CoreBootstrapTest {
         assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, drafter, draftToken).statusCode()).isEqualTo(204);
 
         exerciseVoiceImport(client, cookie, token);
+    }
+
+    private void exerciseCrossDepartmentTriage(HttpClient client, String cookie, Csrf token) throws Exception {
+        var support = loginFixtureId(3);
+        var handler = loginFixtureId(22);
+        jdbc.update("""
+                insert into iam.policy_template_entries (template_id, subject_kind, action, effect)
+                values (?, 'PRIMARY_DEPARTMENT', 'READ', 'ALLOW')
+                """, loginFixtureId(62));
+        var supportCase = UUID.randomUUID();
+        jdbc.update("""
+                insert into iam.policy_templates (id, organization_id, department_id, resource_type, classification_level,
+                    sharing_scope, department_scope_mode, customer_scope_mode, project_scope_mode, inherit_acl, status,
+                    policy_change_id, created_by, activated_at)
+                values (?, ?, ?, 'CASE', 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', true,
+                    'ACTIVE', ?, ?, now())
+                """, supportCase, loginFixtureId(1), support, loginFixtureId(59), loginFixtureId(21));
+        jdbc.update("""
+                insert into iam.policy_template_entries (template_id, subject_kind, action, effect)
+                select ?, 'PRIMARY_DEPARTMENT', a.action, 'ALLOW' from (values ('READ'), ('DECIDE')) a(action)
+                """, supportCase);
+        var triage = """
+                {"type_final":"INQUIRY","urgency_final":"NORMAL","primary_department_id":"%s","handler_id":"%s",
+                 "override_reason":"Handled by the support team","expected_version":1}
+                """.formatted(support, handler);
+
+        var voice = crossDepartmentVoice(client, cookie, token, "cross-1", "Support should handle this");
+        var triaged = keyedRequest(client, "/api/v1/voices/" + voice + "/triage", triage, cookie, token, "cross-triage-1");
+        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(201);
+        var caseId = UUID.fromString(JSON.readTree(triaged.body()).get("case_id").asString());
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit.audit_events where target_resource_id = ? and action = 'POLICY_RECALCULATED'
+                """, Integer.class, voice)).isOne();
+        var supportCookie = signInTestUser(client, "00043", "test-only-credential-canary");
+        var supportToken = csrf(client, supportCookie);
+        var opened = authRequest(client, "GET", "/api/v1/cases/" + caseId, null, supportCookie, null);
+        assertThat(opened.statusCode()).as(opened.body()).isEqualTo(200);
+        assertThat(JSON.readTree(opened.body()).get("canDecide").asBoolean()).isTrue();
+        assertThat(authRequest(client, "GET", "/api/v1/voices/" + voice, null, supportCookie, null).statusCode())
+                .isEqualTo(200);
+
+        jdbc.update("""
+                delete from iam.policy_template_entries where template_id = ? and subject_kind = 'PRIMARY_DEPARTMENT'
+                """, loginFixtureId(62));
+        var blocked = crossDepartmentVoice(client, cookie, token, "cross-2", "Support cannot read this source");
+        var rejected = keyedRequest(client, "/api/v1/voices/" + blocked + "/triage", triage, cookie, token, "cross-triage-2");
+        assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+        assertThat(rejected.body()).contains("PRIMARY_DEPARTMENT_CANNOT_READ");
+        assertThat(jdbc.queryForObject("select triage_status from intake.voices where id = ?", String.class, blocked))
+                .isNotEqualTo("TRIAGED");
+        assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, supportCookie, supportToken)
+                .statusCode()).isEqualTo(204);
+    }
+
+    private UUID crossDepartmentVoice(HttpClient client, String cookie, Csrf token, String key, String body) throws Exception {
+        var intake = keyedRequest(client, "/api/v1/voices/intake", """
+                {"title":"Cross-department VOC","body":"%s","product_code":"TEST","received_at":"2026-01-02T00:00:00Z"}
+                """.formatted(body), cookie, token, key);
+        assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
+        assertThat(voiceJobs.processNext()).isTrue();
+        return UUID.fromString(JSON.readTree(intake.body()).get("voice_id").asString());
     }
 
     private void exerciseCaseAssignmentAndLink(HttpClient client, String cookie, Csrf token, UUID caseId,

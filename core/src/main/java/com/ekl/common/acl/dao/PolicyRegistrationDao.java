@@ -19,6 +19,13 @@ public interface PolicyRegistrationDao {
     void registerResource(ResourcePolicyRegistration registration);
     boolean inherit(ResourcePolicyRegistration registration);
     void assignTemplate(ResourcePolicyRegistration registration, Template template, UUID acl, byte[] hash);
+    Optional<TemplatePolicy> lockTemplatePolicy(UUID organizationId, UUID resourceId);
+    Optional<Template> templateById(UUID organizationId, UUID templateId);
+    void replaceAcl(ResourcePolicyRegistration registration, UUID acl, byte[] hash);
+
+    record TemplatePolicy(String resourceType, UUID department, Integer classification, UUID templateId,
+                          UUID acl, String origin) {
+    }
 
     record Template(UUID id, long revision, String sharing, String departmentMode, String customerMode,
                     String projectMode, boolean inherit, String name) {

@@ -71,6 +71,30 @@ class CaseCommandDaoImpl implements CaseCommandDao {
     }
 
     @Override
+    public Optional<UUID> receivedDepartment(UUID organization, UUID voice) {
+        return jdbc.sql("select received_department_id from intake.voices where id = :id and organization_id = :org")
+                .param("id", voice).param("org", organization).query(UUID.class).optional();
+    }
+
+    @Override
+    public Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler) {
+        return jdbc.sql("""
+                select u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.users u
+                  join iam.employments e on e.person_id = u.person_id and e.organization_id = u.organization_id
+                  join iam.assignments a on a.employment_id = e.id and a.organization_id = e.organization_id
+                 where u.id = :handler and u.organization_id = :org and u.active and u.deactivated_at is null
+                   and a.department_id = :dept and a.status = 'ACTIVE' and a.valid_from <= statement_timestamp()
+                   and (a.valid_to is null or a.valid_to > statement_timestamp()) and e.status = 'ACTIVE'
+                   and e.valid_from <= statement_timestamp() and (e.valid_to is null or e.valid_to > statement_timestamp())
+                 order by (a.assignment_type = 'PRIMARY') desc, a.id limit 1
+                """).param("handler", handler).param("org", organization).param("dept", department)
+                .query((row, index) -> new SessionContext(organization, row.getObject(1, UUID.class),
+                        row.getObject(2, UUID.class), row.getString(3), row.getString(4), row.getObject(5, UUID.class), 0))
+                .optional();
+    }
+
+    @Override
     public void bumpVersion(UUID caseId) {
         jdbc.sql("update casework.cases set row_version = row_version + 1 where id = :id")
                 .param("id", caseId).update();

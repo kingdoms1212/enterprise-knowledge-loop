@@ -13,6 +13,8 @@ public interface CaseCommandDao {
     void createFromTriage(SessionContext session, UUID id, TriagedVoice voice);
     void linkVoice(SessionContext session, UUID id, UUID voiceId);
     void bumpVersion(UUID caseId);
+    Optional<UUID> receivedDepartment(UUID organization, UUID voice);
+    Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler);
     Optional<LockedCase> lock(UUID organization, UUID id);
     Optional<HandlerContext> handlerContext(UUID organization, UUID caseId);
     List<CaseChange.HandlerOption> handlers(UUID organization, UUID department);

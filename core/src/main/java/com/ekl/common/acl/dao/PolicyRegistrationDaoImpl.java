@@ -67,24 +67,29 @@ class PolicyRegistrationDaoImpl implements PolicyRegistrationDao {
                     union
                     select dp.entrance_id, d.id from department_path dp join iam.departments d
                       on d.parent_id = dp.id and d.organization_id = :org and d.active
+                ), relation(subject_kind, department_id) as (
+                    select 'OWNER_DEPARTMENT', cast(:dept as uuid)
+                    union all select 'RECEIVED_DEPARTMENT', cast(:received as uuid)
+                    union all select 'PRIMARY_DEPARTMENT', cast(:primary as uuid)
                 )
                 select distinct p.id, e.action, e.effect
                   from iam.policy_template_entries e
+                  left join relation rel on rel.subject_kind = e.subject_kind
                   join iam.principals p on p.organization_id = :org and (
-                       (e.subject_kind in ('OWNER_DEPARTMENT','RECEIVED_DEPARTMENT','PRIMARY_DEPARTMENT')
-                           and p.kind = 'DEPARTMENT' and p.department_id = :dept)
+                       (rel.department_id is not null and p.kind = 'DEPARTMENT' and p.department_id = rel.department_id)
                         or (e.subject_kind = 'PRINCIPAL' and p.id = e.principal_id)
                         or (e.subject_kind = 'PRINCIPAL' and e.include_descendants and p.kind = 'DEPARTMENT'
                             and exists (select 1 from iam.principals src
                                         join department_path dp on dp.entrance_id = src.department_id
                                        where src.id = e.principal_id and dp.id = p.department_id))
-                        or (e.subject_kind in ('OWNER_DEPARTMENT','RECEIVED_DEPARTMENT','PRIMARY_DEPARTMENT')
-                            and e.include_descendants and p.kind = 'DEPARTMENT'
+                        or (rel.department_id is not null and e.include_descendants and p.kind = 'DEPARTMENT'
                             and exists (select 1 from department_path dp
-                                        where dp.entrance_id = :dept and dp.id = p.department_id)))
+                                        where dp.entrance_id = rel.department_id and dp.id = p.department_id)))
                  where e.template_id = :template
                  order by p.id, e.action, e.effect
-                """).param("org", r.organizationId()).param("dept", r.departmentId()).param("template", template)
+                """).param("org", r.organizationId()).param("dept", r.departmentId())
+                .param("received", r.receivedDepartmentId()).param("primary", r.primaryDepartmentId())
+                .param("template", template)
                 .query((row, index) -> new Rule(row.getObject(1, UUID.class), row.getString(2), row.getString(3))).list();
     }
 
@@ -189,5 +194,45 @@ class PolicyRegistrationDaoImpl implements PolicyRegistrationDao {
                     values (:id, 'DEPARTMENT', :dept)
                     """).param("id", r.resourceId()).param("dept", r.departmentId()).update();
         }
+    }
+    @Override
+    public Optional<TemplatePolicy> lockTemplatePolicy(UUID organizationId, UUID resourceId) {
+        return jdbc.sql("""
+                select r.resource_type, p.owner_department_id, p.classification_level, p.template_id, p.acl_id, p.acl_origin
+                  from iam.resource_policies p join iam.secured_resources r on r.id = p.resource_id
+                   and r.organization_id = p.organization_id
+                 where p.organization_id = :org and p.resource_id = :id and not p.blocked
+                 for update of p
+                """).param("org", organizationId).param("id", resourceId)
+                .query((row, index) -> new TemplatePolicy(row.getString(1), row.getObject(2, UUID.class),
+                        row.getObject(3, Integer.class), row.getObject(4, UUID.class), row.getObject(5, UUID.class),
+                        row.getString(6))).optional();
+    }
+
+    @Override
+    public Optional<Template> templateById(UUID organizationId, UUID templateId) {
+        return jdbc.sql("""
+                select id, revision, sharing_scope, department_scope_mode, customer_scope_mode,
+                       project_scope_mode, inherit_acl, name
+                  from iam.policy_templates where organization_id = :org and id = :id for share
+                """).param("org", organizationId).param("id", templateId)
+                .query((row, index) -> new Template(row.getObject(1, UUID.class), row.getLong(2), row.getString(3),
+                        row.getString(4), row.getString(5), row.getString(6), row.getBoolean(7), row.getString(8))).optional();
+    }
+
+    @Override
+    public void replaceAcl(ResourcePolicyRegistration r, UUID acl, byte[] hash) {
+        jdbc.sql("""
+                update iam.resource_policies set acl_id = :acl, effective_policy_hash = :hash,
+                    policy_revision = policy_revision + 1, row_version = row_version + 1, updated_at = now()
+                 where organization_id = :org and resource_id = :id
+                """).param("acl", acl).param("hash", hash).param("org", r.organizationId())
+                .param("id", r.resourceId()).update();
+        jdbc.sql("""
+                insert into audit.audit_events (organization_id, actor_id, action, target_type,
+                    target_resource_id, decision, reason_code)
+                values (:org, :actor, 'POLICY_RECALCULATED', :type, :id, 'ALLOW', 'RELATION_CHANGED')
+                """).param("org", r.organizationId()).param("actor", r.actorId()).param("type", r.resourceType())
+                .param("id", r.resourceId()).update();
     }
 }

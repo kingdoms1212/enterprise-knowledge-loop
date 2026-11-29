@@ -42,11 +42,34 @@ class CaseCommandBloImpl implements CaseCommandBlo {
         if (!dao.handlerInDepartment(session.organizationId(), voice.department(), voice.handler())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
+        var received = dao.receivedDepartment(session.organizationId(), voice.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
         var id = UUID.randomUUID();
         policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), id, "CASE",
-                voice.department(), voice.classification(), null));
+                voice.department(), voice.classification(), null, received, voice.department()));
         dao.createFromTriage(session, id, voice);
+        assignPrimaryDepartment(session, voice.id(), received, voice.department());
+        requireHandlerAccess(session, id, voice.department(), voice.handler());
         return id;
+    }
+
+    /** Design 6.4.6: confirming the main department recalculates the VOC policy with the same template. */
+    private void assignPrimaryDepartment(SessionContext session, UUID voice, UUID received, UUID primary) {
+        if (policies.recalculate(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), voice,
+                "VOICE", received, null, null, received, primary))) {
+            commands.bumpPolicyEpoch(session.organizationId());
+        }
+    }
+
+    /** The main-department handler must be able to open the Case, including its VOC source dependencies. */
+    private void requireHandlerAccess(SessionContext session, UUID caseId, UUID department, UUID handler) {
+        var context = dao.handlerSession(session.organizationId(), department, handler).orElse(null);
+        var access = context == null ? null : auth.checkRead(context, caseId, "CASE");
+        if (access == null || !access.allowed() || access.emergency()) {
+            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
+            failure.getBody().setProperty("code", "PRIMARY_DEPARTMENT_CANNOT_READ");
+            throw failure;
+        }
     }
 
     @Override
@@ -62,7 +85,12 @@ class CaseCommandBloImpl implements CaseCommandBlo {
         if (!row.department().equals(voice.department())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
+        var received = dao.receivedDepartment(session.organizationId(), voice.id())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
         dao.linkVoice(session, caseId, voice.id());
+        assignPrimaryDepartment(session, voice.id(), received, row.department());
+        var handler = dao.handlerContext(session.organizationId(), caseId).orElseThrow().handler();
+        requireHandlerAccess(session, caseId, row.department(), handler);
         dao.bumpVersion(caseId);
         commands.bumpPolicyEpoch(session.organizationId());
         return row.version() + 1;
