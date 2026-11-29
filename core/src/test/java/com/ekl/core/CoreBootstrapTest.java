@@ -399,6 +399,19 @@ class CoreBootstrapTest {
             assertThat(assignmentRequired.statusCode()).isEqualTo(403);
             assertThat(JSON.readTree(assignmentRequired.body()).get("code").asString()).isEqualTo("ASSIGNMENT_REQUIRED");
 
+            // A fresh session gets its CSRF token from several screen requests at once; none may fail (upsert).
+            var parallel = new java.util.ArrayList<java.util.concurrent.CompletableFuture<Integer>>();
+            for (int i = 0; i < 8; i++) {
+                parallel.add(java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                    try {
+                        return authRequest(client, "GET", "/api/v1/authentication/csrf", null, authenticatedCookie, null)
+                                .statusCode();
+                    } catch (Exception failure) {
+                        throw new IllegalStateException(failure);
+                    }
+                }));
+            }
+            assertThat(parallel.stream().map(java.util.concurrent.CompletableFuture::join).toList()).containsOnly(200);
             var authenticatedCsrf = csrf(client, authenticatedCookie);
             var assignmentBody = """
                     {"assignment_id":"%s","expected_revision":1}
