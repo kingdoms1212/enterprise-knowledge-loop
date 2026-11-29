@@ -1,5 +1,6 @@
 package com.ekl.core.issue.service;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,6 +46,12 @@ class IssueWorkspaceServiceImpl implements IssueWorkspaceService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public IssueWorkspace.Capabilities capabilities(RequestActor actor) {
         return blo.capabilities(session(actor));
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<List<IssueWorkspace.Similar>> similar(RequestActor actor, UUID id) {
+        return blo.similar(session(actor), id);
     }
 
     private SessionContext session(RequestActor actor) {

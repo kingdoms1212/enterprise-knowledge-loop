@@ -1,5 +1,6 @@
 package com.ekl.core.issue.controller;
 
+import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.auth.RequestActor;
@@ -48,6 +49,13 @@ class IssueWorkspaceController {
         return workspace.raw(RequestActor.from(request, auth), id)
                 .map(payload -> ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(payload))
                 .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
+    }
+
+    @GetMapping("/{id}/similar")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<List<IssueWorkspace.Similar>> similar(HttpServletRequest request, Authentication auth,
+                                                                @PathVariable("id") UUID id) {
+        return ResponseEntity.of(workspace.similar(RequestActor.from(request, auth), id));
     }
 
     @GetMapping("/capabilities")

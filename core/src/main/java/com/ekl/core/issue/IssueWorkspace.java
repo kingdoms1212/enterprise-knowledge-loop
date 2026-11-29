@@ -35,6 +35,10 @@ public final class IssueWorkspace {
                          boolean canLink, boolean canDraftKnowledge) {
     }
 
+    /** A readable issue that looks like this one. level is HIGH or MEDIUM; the score itself is not shown. */
+    public record Similar(Row issue, String level) {
+    }
+
     public record Raw(String title, String body) {
     }
 

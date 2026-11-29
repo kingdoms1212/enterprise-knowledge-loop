@@ -19,6 +19,12 @@ public interface IssueWorkspaceDao {
 
     Optional<RawInput> rawInput(ResourceReadScope scope);
 
+    /** Recent cleaned issues of the organization except this one, before the reader filter. */
+    List<SimilarInput> similarPool(UUID organization, UUID issue, int limit);
+
+    record SimilarInput(IssueWorkspace.Row row, String text) {
+    }
+
     record DetailRow(IssueWorkspace.Row issue, String cleanText, String productCode, String urgencyHint,
                      long rowVersion, IssueWorkspace.Proposal proposal, UUID departmentId, String department,
                      String type, String urgency, String closeNote, IssueWorkspace.Decision decision,

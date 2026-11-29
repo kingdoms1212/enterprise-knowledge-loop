@@ -4,6 +4,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,6 +30,8 @@ import org.springframework.stereotype.Component;
 class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
     private static final String TYPE = "ISSUE";
     private static final Set<String> TRIAGE_READY = Set.of("ANALYZED", "ANALYSIS_FAILED");
+    private static final int SIMILAR_POOL = 500;
+    private static final int SIMILAR_LIMIT = 5;
     private final IssueWorkspaceDao dao;
     private final AuthorizationService authorization;
     private final AuditService audit;
@@ -110,6 +115,30 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
         } catch (IOException | IllegalArgumentException failure) {
             return Optional.empty();
         }
+    }
+
+    @Override
+    public Optional<List<IssueWorkspace.Similar>> similar(SessionContext session, UUID id) {
+        var access = authorization.checkRead(session, id, TYPE);
+        if (!access.allowed() || access.emergency()) return Optional.empty();
+        var base = dao.findDetail(access.scope());
+        if (base.isEmpty()) return Optional.empty();
+        var target = new IssueSimilarity.Text(base.get().issue().title(), base.get().cleanText());
+        if (target.isEmpty()) return Optional.of(List.of());
+        var scored = dao.similarPool(session.organizationId(), id, SIMILAR_POOL).stream()
+                .map(input -> Map.entry(input.row(),
+                        IssueSimilarity.score(target, new IssueSimilarity.Text(input.row().title(), input.text()))))
+                .filter(entry -> entry.getValue() >= IssueSimilarity.MEDIUM)
+                .sorted(Map.Entry.<IssueWorkspace.Row, Double>comparingByValue().reversed())
+                .toList();
+        var result = new ArrayList<IssueWorkspace.Similar>();
+        for (var entry : scored) {
+            if (result.size() == SIMILAR_LIMIT) break;
+            if (!readable(session, entry.getKey().id())) continue;
+            result.add(new IssueWorkspace.Similar(entry.getKey(),
+                    entry.getValue() >= IssueSimilarity.HIGH ? "HIGH" : "MEDIUM"));
+        }
+        return Optional.of(result);
     }
 
     @Override

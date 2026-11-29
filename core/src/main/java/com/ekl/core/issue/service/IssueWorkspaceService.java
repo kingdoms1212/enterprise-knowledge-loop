@@ -1,5 +1,6 @@
 package com.ekl.core.issue.service;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,4 +16,6 @@ public interface IssueWorkspaceService {
     Optional<IssueWorkspace.Raw> raw(RequestActor actor, UUID id);
 
     IssueWorkspace.Capabilities capabilities(RequestActor actor);
+
+    Optional<List<IssueWorkspace.Similar>> similar(RequestActor actor, UUID id);
 }

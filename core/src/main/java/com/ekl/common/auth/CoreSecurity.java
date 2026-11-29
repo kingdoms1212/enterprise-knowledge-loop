@@ -53,7 +53,7 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.GET, "/api/v1/documents", "/api/v1/documents/{id}",
                                 "/api/v1/document-folders", "/api/v1/document-library/capabilities").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/issues", "/api/v1/issues/capabilities",
-                                "/api/v1/issues/{id}", "/api/v1/issues/{id}/raw",
+                                "/api/v1/issues/{id}", "/api/v1/issues/{id}/raw", "/api/v1/issues/{id}/similar",
                                 "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks",
                                 "/api/v1/department-tasks/{id}/records").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
@@ -63,7 +63,7 @@ class CoreSecurity {
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview", "/api/v1/demo/sample-issues",
-                                "/api/v1/rag/queries",
+                                "/api/v1/rag/queries", "/api/v1/feedback",
                                 "/api/v1/documents/{id}/versions",
                                 "/api/v1/documents/{id}/versions/{version}/publish",
                                 "/api/v1/documents/{id}/versions/{version}/unpublish", "/api/v1/documents/{id}/retire",

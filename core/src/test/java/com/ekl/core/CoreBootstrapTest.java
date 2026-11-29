@@ -971,6 +971,16 @@ class CoreBootstrapTest {
         assertThat(cleaned.body()).contains("VOC body canary", "[전화번호]", "[이메일]", "DUMMY")
                 .doesNotContain("sample@example.org", "010-9876-5432");
         assertThat(JSON.readTree(cleaned.body()).get("canTriage").asBoolean()).isTrue();
+        var similar = authRequest(client, "GET", voicePath + "/similar", null, cookie, null);
+        assertThat(similar.statusCode()).as(similar.body()).isEqualTo(200);
+        assertThat(JSON.readTree(similar.body()).isArray()).isTrue();
+        assertThat(similar.body()).doesNotContain("\"id\":\"" + voice + "\"");
+        assertThat(authRequest(client, "GET", "/api/v1/issues/" + UUID.randomUUID() + "/similar", null, cookie, null)
+                .statusCode()).isEqualTo(404);
+        var classification = authRequest(client, "POST", "/api/v1/feedback", """
+                {"target":"CLASSIFICATION","issue_id":"%s","rating":"NOT_HELPFUL","reason_code":"WRONG_URGENCY"}
+                """.formatted(voice), cookie, token);
+        assertThat(classification.statusCode()).as(classification.body()).isEqualTo(201);
         var currentTriage = triageBody.replace("\"expected_version\":0", "\"expected_version\":1");
         assertThat(keyedRequest(client, triage, currentTriage.replace("INQUIRY", "COMPLAINT"), cookie, token,
                 "triage-override").statusCode()).isEqualTo(422);
@@ -1473,6 +1483,7 @@ class CoreBootstrapTest {
         assertThat(jdbc.queryForList("""
                 select stage from ops.rag_request_sources where request_id = ?
                 """, String.class, requestId)).containsExactlyInAnyOrder("RETRIEVED", "CONTEXT", "CITED");
+        exerciseAnswerFeedback(client, cookie, token, requestId);
 
         var policyPath = "/api/v1/document-folders/" + folder + "/policy-rules";
         var policyResponse = authRequest(client, "GET", policyPath, null, cookie, null);
@@ -1515,6 +1526,30 @@ class CoreBootstrapTest {
                 .isEqualTo(200);
         assertThat(jdbc.queryForObject("select active_index_revision_id from intake.documents where id = ?",
                 UUID.class, document)).isEqualTo(revision);
+    }
+
+    private void exerciseAnswerFeedback(HttpClient client, String cookie, Csrf token, UUID requestId) throws Exception {
+        var body = """
+                {"target":"ANSWER","rag_request_id":"%s","rating":"NOT_HELPFUL","reason_code":"OUTDATED","reason":"old step"}
+                """.formatted(requestId);
+        var first = authRequest(client, "POST", "/api/v1/feedback", body, cookie, token);
+        assertThat(first.statusCode()).as(first.body()).isEqualTo(201);
+        assertThat(JSON.readTree(first.body()).get("recorded").asBoolean()).isTrue();
+        var again = authRequest(client, "POST", "/api/v1/feedback", body, cookie, token);
+        assertThat(again.statusCode()).as(again.body()).isEqualTo(200);
+        assertThat(JSON.readTree(again.body()).get("feedback_id").asString())
+                .isEqualTo(JSON.readTree(first.body()).get("feedback_id").asString());
+        assertThat(jdbc.queryForObject("""
+                select count(*) from ops.feedback
+                 where rag_request_id = ? and target_kind = 'ANSWER' and rating = 'NOT_HELPFUL' and reason_code = 'OUTDATED'
+                """, Integer.class, requestId)).isOne();
+        assertThat(authRequest(client, "POST", "/api/v1/feedback",
+                body.replace("NOT_HELPFUL", "NEEDS_IMPROVEMENT"), cookie, token).statusCode()).isEqualTo(422);
+        assertThat(authRequest(client, "POST", "/api/v1/feedback",
+                body.replace("OUTDATED", "WRONG_URGENCY"), cookie, token).statusCode()).isEqualTo(422);
+        assertThat(authRequest(client, "POST", "/api/v1/feedback",
+                body.replace(requestId.toString(), UUID.randomUUID().toString()), cookie, token).statusCode())
+                .isEqualTo(404);
     }
 
     private void exerciseKnowledgeAndDistribution(HttpClient client, String cookie, Csrf token, UUID source,

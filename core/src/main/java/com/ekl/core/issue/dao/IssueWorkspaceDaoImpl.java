@@ -118,6 +118,19 @@ class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
                 .query((row, index) -> new RawInput(row.getString(1), row.getString(2), row.getBytes(3))).optional();
     }
 
+    @Override
+    public List<SimilarInput> similarPool(UUID organization, UUID issue, int limit) {
+        return jdbc.sql("select " + ROW + """
+                       , left(i.clean_text, 400) as snippet
+                  from casework.issues i
+                 where i.organization_id = :org and i.id <> :issue and i.pii_status = 'CLEANED'
+                   and coalesce(i.closed_reason, '') <> 'DUPLICATE'
+                 order by coalesce(i.received_at, i.created_at) desc, i.id
+                 limit :limit
+                """).param("org", organization).param("issue", issue).param("limit", limit)
+                .query((rs, index) -> new SimilarInput(row(rs), rs.getString("snippet"))).list();
+    }
+
     private IssueWorkspace.Row row(ResultSet rs) throws SQLException {
         return new IssueWorkspace.Row(rs.getObject("id", UUID.class), rs.getLong("issue_no"), rs.getString("title"),
                 rs.getString("state"), rs.getString("channel"), rs.getString("pii_status"), rs.getString("closed_reason"),
