@@ -123,4 +123,38 @@ class LoginDaoImpl implements LoginDao {
                 .param("expectedRevision", expectedRevision)
                 .update() == 1;
     }
+
+    @Override
+    public boolean locked(UUID organizationId, byte[] subject) {
+        return jdbc.sql("""
+                select exists (select 1 from iam.login_attempts where organization_id = :org and subject_hash = :subject
+                                 and locked_until > now())
+                """).param("org", organizationId).param("subject", subject).query(Boolean.class).single();
+    }
+
+    @Override
+    public void recordFailure(UUID organizationId, byte[] subject, int maxFailures, long windowSeconds, long lockSeconds) {
+        jdbc.sql("""
+                insert into iam.login_attempts (organization_id, subject_hash, failures, first_failed_at)
+                select :org, :subject, 1, now() where exists (select 1 from iam.organizations where id = :org)
+                on conflict (organization_id, subject_hash) do update set
+                    failures = case when iam.login_attempts.first_failed_at < now() - make_interval(secs => :window)
+                                    then 1 else iam.login_attempts.failures + 1 end,
+                    first_failed_at = case when iam.login_attempts.first_failed_at < now() - make_interval(secs => :window)
+                                           then now() else iam.login_attempts.first_failed_at end,
+                    updated_at = now()
+                """).param("org", organizationId).param("subject", subject).param("window", windowSeconds).update();
+        jdbc.sql("""
+                update iam.login_attempts set locked_until = now() + make_interval(secs => :lock), failures = 0,
+                    first_failed_at = null, updated_at = now()
+                 where organization_id = :org and subject_hash = :subject and failures >= :max
+                """).param("org", organizationId).param("subject", subject).param("max", maxFailures)
+                .param("lock", lockSeconds).update();
+    }
+
+    @Override
+    public void clearFailures(UUID organizationId, byte[] subject) {
+        jdbc.sql("delete from iam.login_attempts where organization_id = :org and subject_hash = :subject")
+                .param("org", organizationId).param("subject", subject).update();
+    }
 }

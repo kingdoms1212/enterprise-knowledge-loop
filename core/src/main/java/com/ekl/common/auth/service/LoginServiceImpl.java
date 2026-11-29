@@ -21,7 +21,7 @@ class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(noRollbackFor = ResponseStatusException.class)
     public LoginIdentity authenticate(UUID organizationId, String employeeNumber, String password) {
         return blo.authenticate(organizationId, employeeNumber, password)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));

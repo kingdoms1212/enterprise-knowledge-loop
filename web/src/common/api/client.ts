@@ -17,6 +17,8 @@ export function apiErrorMessage(error: unknown, conflict = '다른 변경이 먼
   if (!(error instanceof ApiError)) return '서버에 연결할 수 없습니다. 연결을 확인하고 다시 시도해 주세요.'
   if (error.code === 'ASSIGNMENT_REQUIRED') return '업무 소속을 다시 선택해 주세요.'
   if (error.code === 'ASSIGNMENT_CHANGED') return '업무 소속이 바뀌었습니다. 해당 소속에서 다시 시도해 주세요.'
+  if (error.code === 'LOGIN_LOCKED') return '로그인 실패가 반복되어 잠시 잠겼습니다. 몇 분 뒤 다시 시도해 주세요.'
+  if (error.code === 'ORGANIZATION_BUSY') return '다른 변경을 처리하는 중입니다. 잠시 후 다시 시도해 주세요.'
   switch (error.status) {
     case 401: return '로그인이 필요합니다. 다시 로그인해 주세요.'
     case 403: return '이 작업을 수행할 권한이 없습니다.'

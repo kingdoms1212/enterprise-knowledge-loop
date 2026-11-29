@@ -10,6 +10,8 @@ import com.ekl.common.auth.LoginIdentity;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.auth.dao.LoginDao;
+import com.ekl.common.support.service.LocalBlobStore;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -22,11 +24,21 @@ class LoginBloImpl implements LoginBlo {
     private final PasswordEncoder passwords;
     private final String dummyHash;
 
-    LoginBloImpl(LoginDao dao, AuthDao assignments, PasswordEncoder passwords) {
+    private final int maxFailures;
+    private final long windowSeconds;
+    private final long lockSeconds;
+
+    LoginBloImpl(LoginDao dao, AuthDao assignments, PasswordEncoder passwords,
+                 @Value("${ekl.login.max-failures:5}") int maxFailures,
+                 @Value("${ekl.login.failure-window-seconds:900}") long windowSeconds,
+                 @Value("${ekl.login.lock-seconds:300}") long lockSeconds) {
         this.dao = dao;
         this.assignments = assignments;
         this.passwords = passwords;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
+        this.maxFailures = maxFailures;
+        this.windowSeconds = windowSeconds;
+        this.lockSeconds = lockSeconds;
     }
 
     @Override
@@ -35,15 +47,25 @@ class LoginBloImpl implements LoginBlo {
                 || password == null || password.isEmpty() || password.getBytes(StandardCharsets.UTF_8).length > 72) {
             return Optional.empty();
         }
+        // Throttling is keyed by organization and employee number whether or not the account exists, so the
+        // response never tells which employee numbers are valid.
+        var subject = LocalBlobStore.sha256((organizationId + ":" + employeeNumber.strip()).getBytes(StandardCharsets.UTF_8));
+        if (dao.locked(organizationId, subject)) {
+            var failure = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+            failure.getBody().setProperty("code", "LOGIN_LOCKED");
+            throw failure;
+        }
         var credential = dao.findLocalCredential(organizationId, employeeNumber);
         var hash = credential.map(LoginDao.Credential::passwordHash).orElse(dummyHash);
         try {
-            if (passwords.matches(password, hash)) {
+            if (passwords.matches(password, hash) && credential.isPresent()) {
+                dao.clearFailures(organizationId, subject);
                 return credential.map(LoginDao.Credential::identity);
             }
         } catch (IllegalArgumentException unusableHash) {
             // A malformed or unsupported stored credential cannot authenticate.
         }
+        dao.recordFailure(organizationId, subject, maxFailures, windowSeconds, lockSeconds);
         return Optional.empty();
     }
 

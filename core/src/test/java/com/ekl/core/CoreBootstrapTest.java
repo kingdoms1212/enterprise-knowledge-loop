@@ -180,7 +180,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 27).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 28).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -365,6 +365,7 @@ class CoreBootstrapTest {
             assertThat(authRequest(client, "POST", "/api/v1/sessions",
                     loginJson.replace(password, "wrong-credential-canary"), preLogin.cookie(), preLogin)
                     .statusCode()).isEqualTo(401);
+            exerciseLoginThrottle(client, organizationId);
 
             var login = authRequest(client, "POST", "/api/v1/sessions", loginJson, preLogin.cookie(), preLogin);
             assertThat(login.statusCode()).as(login.body()).isEqualTo(200);
@@ -858,6 +859,25 @@ class CoreBootstrapTest {
         assertThat(items.statusCode()).as(items.body()).isEqualTo(200);
         assertThat(items.body()).contains(folder.toString(), voice.toString(), "PENDING_REVIEW", "RESOLVED")
                 .doesNotContain("Unshared folder");
+    }
+
+    /** Repeated failures lock sign-in for the employee number, existing or not, without revealing which. */
+    private void exerciseLoginThrottle(HttpClient client, UUID organization) throws Exception {
+        for (var employee : List.of("00043", "99999")) {
+            var pre = csrf(client, null);
+            var body = """
+                    {"organization_id":"%s","employee_number":"%s","password":"wrong-credential-canary"}
+                    """.formatted(organization, employee);
+            for (int attempt = 0; attempt < 5; attempt++) {
+                assertThat(authRequest(client, "POST", "/api/v1/sessions", body, pre.cookie(), pre).statusCode())
+                        .isEqualTo(401);
+            }
+            var locked = authRequest(client, "POST", "/api/v1/sessions", body.replace("wrong-credential-canary",
+                    "test-only-credential-canary"), pre.cookie(), pre);
+            assertThat(locked.statusCode()).as(locked.body()).isEqualTo(429);
+            assertThat(locked.body()).contains("LOGIN_LOCKED");
+        }
+        jdbc.update("delete from iam.login_attempts where organization_id = ?", organization);
     }
 
     private String signInTestUser(HttpClient client, String employee, String password) throws Exception {
