@@ -1,39 +1,64 @@
 package com.ekl.core.distribution.blo;
 
+import java.util.Optional;
+
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.support.service.CommandService;
 import com.ekl.core.distribution.dao.DistributionDeliveryDao;
+import com.ekl.core.distribution.dao.DistributionDeliveryDao.Work;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 class DistributionDeliveryBloImpl implements DistributionDeliveryBlo {
     private final DistributionDeliveryDao dao;
     private final AuthorizationService authorization;
     private final CommandService commands;
+    private final TransactionTemplate savepoint;
 
-    DistributionDeliveryBloImpl(DistributionDeliveryDao dao, AuthorizationService authorization, CommandService commands) {
+    DistributionDeliveryBloImpl(DistributionDeliveryDao dao, AuthorizationService authorization, CommandService commands,
+                                PlatformTransactionManager transactions) {
         this.dao = dao;
         this.authorization = authorization;
         this.commands = commands;
+        this.savepoint = new TransactionTemplate(transactions);
+        this.savepoint.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
     }
 
     @Override
-    public boolean deliverNext() {
-        var work = dao.nextReady().orElse(null);
-        if (work == null) {
-            return false;
-        }
+    public Optional<Work> next() {
+        return dao.nextReady();
+    }
+
+    /**
+     * Delivers one distribution to every current reader. A failure for one recipient is rolled back to its savepoint
+     * and recorded as a FAILED delivery so a redelivery can target only that recipient.
+     */
+    @Override
+    public boolean deliver(Work work) {
         commands.lockWork(work.organizationId());
         if (!dao.lockReady(work)) {
             return false;
         }
         for (var recipient : dao.candidates(work)) {
             var read = authorization.checkRead(recipient.context(), work.versionId(), "KNOWLEDGE_VERSION");
-            if (read.allowed() && !read.emergency()) {
-                dao.deliver(work, recipient);
+            if (!read.allowed() || read.emergency()) {
+                continue;
+            }
+            try {
+                savepoint.executeWithoutResult(status -> dao.deliver(work, recipient));
+            } catch (RuntimeException failure) {
+                dao.failRecipient(work, recipient, failure.getClass().getSimpleName());
             }
         }
         dao.finish(work);
         return true;
+    }
+
+    @Override
+    public void fail(Work work, String code) {
+        dao.failWork(work, code);
     }
 }

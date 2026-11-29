@@ -76,6 +76,11 @@ class JobOperationsDaoImpl implements JobOperationsDao {
                     select exists (select 1 from knowledge.knowledge_versions
                      where id = :resource and state = 'PUBLISHED')
                     """).param("resource", job.resourceId()).query(Boolean.class).single();
+            case "DISTRIBUTION/DistributionRequested", "DISTRIBUTION/DistributionRedeliveryRequested" -> jdbc.sql("""
+                    select exists (select 1 from distribution.distributions
+                     where id = (select aggregate_id from ops.outbox where event_id = :event)
+                       and state in ('QUEUED', 'FAILED', 'PARTIAL_FAILED'))
+                    """).param("event", job.id()).query(Boolean.class).single();
             case "CASE/KnowledgeDraftRequested" -> jdbc.sql("""
                     select exists (select 1 from casework.cases c where c.id = :resource and c.state = 'CLOSED'
                        and c.knowledge_requested

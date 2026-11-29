@@ -1472,6 +1472,7 @@ class CoreBootstrapTest {
         assertThat(acknowledged.statusCode()).as(acknowledged.body()).isEqualTo(200);
         assertThat(authRequest(client, "POST", acknowledge, null, cookie, token).body())
                 .isEqualTo(acknowledged.body());
+        exerciseDeliveryFailures(client, cookie, token, distribution, actor);
 
         var retire = knowledgePath + "/retire";
         var retired = authRequest(client, "POST", retire, """
@@ -1547,6 +1548,72 @@ class CoreBootstrapTest {
                 .header(token.header(), token.value()).header("Idempotency-Key", key)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** A failing recipient is recorded and skipped; a failing run is retried later instead of blocking the queue. */
+    private void exerciseDeliveryFailures(HttpClient client, String cookie, Csrf token, UUID distribution, UUID actor)
+            throws Exception {
+        var redeliver = "/api/v1/distributions/" + distribution + "/redeliver";
+        jdbc.update("update distribution.distributions set state = 'PARTIAL_FAILED' where id = ?", distribution);
+        jdbc.update("""
+                update distribution.distribution_deliveries set state = 'FAILED', last_error = 'TEST'
+                 where distribution_id = ? and user_id = ?
+                """, distribution, actor);
+        psql("""
+                create function public.test_fail_receipt() returns trigger language plpgsql as $$
+                begin raise exception 'test receipt failure'; end $$;
+                create trigger test_fail_receipt before insert on distribution.receipt_bases
+                  for each row execute function public.test_fail_receipt();
+                """);
+        try {
+            var requested = keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-3");
+            assertThat(requested.statusCode()).as(requested.body()).isEqualTo(202);
+            assertThat(distributionDelivery.deliverNext()).isTrue();
+            assertThat(jdbc.queryForObject("""
+                    select state from distribution.distribution_deliveries where distribution_id = ? and user_id = ?
+                    """, String.class, distribution, actor)).isEqualTo("FAILED");
+            assertThat(jdbc.queryForObject("select state from distribution.distributions where id = ?", String.class,
+                    distribution)).isIn("FAILED", "PARTIAL_FAILED");
+            assertThat(jdbc.queryForObject("""
+                    select state from ops.outbox where aggregate_id = ? and event_type = 'DistributionRedeliveryRequested'
+                     order by created_at desc limit 1
+                    """, String.class, distribution)).isEqualTo("SUCCEEDED");
+        } finally {
+            psql("drop trigger test_fail_receipt on distribution.receipt_bases; drop function public.test_fail_receipt();");
+        }
+
+        psql("""
+                create function public.test_fail_finish() returns trigger language plpgsql as $$
+                begin raise exception 'test finish failure'; end $$;
+                create trigger test_fail_finish before update on distribution.distributions
+                  for each row when (new.state is distinct from old.state) execute function public.test_fail_finish();
+                """);
+        try {
+            var requested = keyedRequest(client, redeliver, "{}", cookie, token, "redelivery-4");
+            assertThat(requested.statusCode()).as(requested.body()).isEqualTo(202);
+            assertThat(distributionDelivery.deliverNext()).isTrue();
+            assertThat(jdbc.queryForObject("""
+                    select state from ops.outbox where aggregate_id = ? and event_type = 'DistributionRedeliveryRequested'
+                     order by created_at desc limit 1
+                    """, String.class, distribution)).isEqualTo("RETRY_WAIT");
+            assertThat(distributionDelivery.deliverNext()).isFalse();
+        } finally {
+            psql("drop trigger test_fail_finish on distribution.distributions; drop function public.test_fail_finish();");
+        }
+        jdbc.update("""
+                update ops.outbox set available_at = now()
+                 where aggregate_id = ? and event_type = 'DistributionRedeliveryRequested' and state = 'RETRY_WAIT'
+                """, distribution);
+        assertThat(distributionDelivery.deliverNext()).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select state from distribution.distribution_deliveries where distribution_id = ? and user_id = ?
+                """, String.class, distribution, actor)).isEqualTo("DELIVERED");
+    }
+
+    private static void psql(String sql) throws Exception {
+        var result = DATABASE.execInContainer("psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "ekl",
+                "-c", sql);
+        assertThat(result.getExitCode()).as(result.getStderr()).isZero();
     }
 
     private void exerciseKnowledgeApproval(HttpClient client, String cookie, Csrf token, UUID source) throws Exception {

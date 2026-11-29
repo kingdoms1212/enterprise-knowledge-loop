@@ -18,7 +18,7 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
             join knowledge.index_revisions i on i.id = k.active_index_revision_id and i.version_id = v.id
             join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id
             where o.aggregate_type = 'DISTRIBUTION' and o.event_type in ('DistributionRequested', 'DistributionRedeliveryRequested')
-              and o.state = 'PENDING' and o.available_at <= now()
+              and o.state in ('PENDING', 'RETRY_WAIT') and o.available_at <= now()
               and d.audience_policy = 'READABLE_ONLY'
               and ((o.event_type = 'DistributionRequested' and d.state = 'QUEUED')
                 or (o.event_type = 'DistributionRedeliveryRequested' and d.state in ('FAILED','PARTIAL_FAILED')))
@@ -36,7 +36,7 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
     @Override
     public Optional<Work> nextReady() {
         return jdbc.sql("select o.event_id, d.id, v.id, k.organization_id, d.state " + READY
-                + " order by o.created_at, o.event_id limit 1").query((r, index) -> new Work(
+                + " order by o.available_at, o.created_at, o.event_id limit 1").query((r, index) -> new Work(
                 r.getObject(1, UUID.class), r.getObject(2, UUID.class),
                 r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5))).optional();
     }
@@ -82,9 +82,9 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
                 insert into distribution.receipt_bases
                     (distribution_id, user_id, assignment_id, department_id, assignment_type)
                 select distribution_id, user_id, :assignment, :department, :type
-                from distribution.receipts where distribution_id = :id and user_id = :user
+                from distribution.receipts where version_id = :version and user_id = :user
                 on conflict do nothing
-                """).param("id", work.distributionId()).param("user", user)
+                """).param("version", work.versionId()).param("user", user)
                 .param("assignment", recipient.context().assignmentId()).param("department", recipient.departmentId())
                 .param("type", recipient.assignmentType()).update();
         jdbc.sql("""
@@ -120,5 +120,30 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
         jdbc.sql("""
                 update ops.outbox set state = 'SUCCEEDED', attempts = attempts + 1, finished_at = now() where event_id = :event
                 """).param("event", work.eventId()).update();
+    }
+
+    @Override
+    public void failRecipient(Work work, Recipient recipient, String error) {
+        jdbc.sql("""
+                insert into distribution.distribution_deliveries
+                    (distribution_id, user_id, department_id, state, attempts, last_error)
+                values (:id, :user, :department, 'FAILED', 1, :error)
+                on conflict (distribution_id, user_id) do update set state = 'FAILED', last_error = excluded.last_error,
+                    attempts = distribution.distribution_deliveries.attempts + 1, updated_at = now(),
+                    row_version = distribution.distribution_deliveries.row_version + 1
+                where distribution.distribution_deliveries.state <> 'DELIVERED'
+                """).param("id", work.distributionId()).param("user", recipient.context().accountId())
+                .param("department", recipient.departmentId()).param("error", error).update();
+    }
+
+    @Override
+    public void failWork(Work work, String code) {
+        jdbc.sql("""
+                update ops.outbox set attempts = attempts + 1, last_error_code = :code,
+                    state = case when attempts + 1 >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
+                    finished_at = case when attempts + 1 >= max_attempts then now() end,
+                    available_at = now() + make_interval(secs => least(300, power(2, least(attempts + 1, 8))::int))
+                 where event_id = :event and state in ('PENDING', 'RETRY_WAIT')
+                """).param("event", work.eventId()).param("code", code).update();
     }
 }

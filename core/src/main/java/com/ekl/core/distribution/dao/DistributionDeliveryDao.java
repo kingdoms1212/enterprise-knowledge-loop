@@ -12,6 +12,8 @@ public interface DistributionDeliveryDao {
     List<Recipient> candidates(Work work);
     void deliver(Work work, Recipient recipient);
     void finish(Work work);
+    void failRecipient(Work work, Recipient recipient, String error);
+    void failWork(Work work, String code);
 
     record Work(UUID eventId, UUID distributionId, UUID versionId, UUID organizationId, String previousState) {
     }
