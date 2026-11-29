@@ -203,7 +203,8 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         var note = input.note() == null ? null : CommandRules.required(input.note(), 2000);
         var outcome = input.outcome();
         var reference = input.reference();
-        var hash = CommandRules.digest(type, note, input.expectedVersion(),
+        var knowledge = input.keepAsKnowledge() == null ? row.knowledgeRequested() : input.keepAsKnowledge();
+        var hash = CommandRules.digest(type, note, input.expectedVersion(), knowledge,
                 outcome == null ? null : CommandRules.digest(outcome.result(), outcome.summary(), outcome.applicability(),
                         outcome.limitations()),
                 reference == null ? null : CommandRules.digest(reference.document(), reference.knowledge(), reference.reason()));
@@ -214,9 +215,9 @@ class IssueCommandBloImpl implements IssueCommandBlo {
             }
             var decision = closeDecision(session, id, row, type, note, outcome, reference);
             var nextRevision = row.version() + 1;
-            dao.close(id, row, actor.accountId(), decision, type, note);
+            dao.close(id, row, actor.accountId(), decision, type, note, knowledge);
             UUID job = null;
-            if (row.knowledgeRequested()) {
+            if (knowledge) {
                 if ("NO_REPLY_NEEDED".equals(type)) {
                     dao.addOutcome(id, decision, new IssueChange.Outcome("NO_ACTION", note, null, null));
                 }

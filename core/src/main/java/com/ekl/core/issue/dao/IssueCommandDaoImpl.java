@@ -297,13 +297,16 @@ class IssueCommandDaoImpl implements IssueCommandDao {
     }
 
     @Override
-    public void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note) {
+    public void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note, boolean knowledge) {
         jdbc.sql("""
                 update casework.issues set state = 'CLOSED', closed_reason = 'COMPLETED',
-                    close_type = :type, close_note = :note, current_decision_id = :decision, row_version = row_version + 1
+                    close_type = :type, close_note = :note, current_decision_id = :decision, row_version = row_version + 1,
+                    knowledge_requested = :knowledge,
+                    knowledge_requested_by = case when :knowledge then coalesce(knowledge_requested_by, cast(:actor as uuid)) end,
+                    knowledge_requested_at = case when :knowledge then coalesce(knowledge_requested_at, now()) end
                  where id = :id and row_version = :version
                 """).param("id", id).param("type", type).param("note", note).param("decision", decision)
-                .param("version", row.version()).update();
+                .param("knowledge", knowledge).param("actor", actor).param("version", row.version()).update();
         transition(id, row.state(), "CLOSED", actor, note);
     }
 

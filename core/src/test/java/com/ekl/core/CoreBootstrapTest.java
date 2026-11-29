@@ -1139,12 +1139,18 @@ class CoreBootstrapTest {
         assertThat(enabled.statusCode()).as(enabled.body()).isEqualTo(200);
         var detail = JSON.readTree(authRequest(client, "GET", casePath, null, cookie, null).body());
         assertThat(detail.get("knowledgeRequested").asBoolean()).isTrue();
-        var closed = keyedRequest(client, casePath + "/close", """
-                {"close_type":"NO_REPLY_NEEDED","close_note":"Handled as a known issue","expected_version":%d}
-                """.formatted(version + 1), cookie, token, "setting-close");
-        assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
         assertThat(authRequest(client, "PUT", casePath + "/knowledge-setting",
-                "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 2), cookie, token).statusCode())
+                "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 1), cookie, token).statusCode())
+                .isEqualTo(200);
+        // ADR18: "지식으로 남기기" is chosen on the close itself.
+        var closed = keyedRequest(client, casePath + "/close", """
+                {"close_type":"NO_REPLY_NEEDED","close_note":"Handled as a known issue","keep_as_knowledge":true,
+                 "expected_version":%d}
+                """.formatted(version + 2), cookie, token, "setting-close");
+        assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
+        assertThat(JSON.readTree(closed.body()).has("job_id")).isTrue();
+        assertThat(authRequest(client, "PUT", casePath + "/knowledge-setting",
+                "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 3), cookie, token).statusCode())
                 .isEqualTo(409);
 
         assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();

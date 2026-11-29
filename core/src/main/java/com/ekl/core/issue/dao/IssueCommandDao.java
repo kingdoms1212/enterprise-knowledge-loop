@@ -32,7 +32,7 @@ public interface IssueCommandDao {
     Optional<PublishedSource> publishedSource(UUID organization, IssueChange.Reference reference);
     Optional<PublishedSource> readablePublishedSource(UUID organization, IssueChange.Reference reference);
     void recordReference(UUID id, UUID actor, UUID decision, IssueChange.Reference reference, PublishedSource source);
-    void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note);
+    void close(UUID id, LockedCase row, UUID actor, UUID decision, String type, String note, boolean knowledge);
 
     record LockedCase(UUID department, String state, UUID decision, boolean knowledgeRequested, long version) {
     }

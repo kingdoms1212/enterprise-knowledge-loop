@@ -25,7 +25,12 @@ public final class IssueChange {
 
     public record Close(@JsonProperty("close_type") String type, @JsonProperty("close_note") String note,
                         Outcome outcome, @JsonProperty("applied_reference") Reference reference,
-                        @JsonProperty("expected_version") Long expectedVersion) {
+                        @JsonProperty("expected_version") Long expectedVersion,
+                        @JsonProperty("keep_as_knowledge") Boolean keepAsKnowledge) {
+        /** Close option "지식으로 남기기" (ADR18). null keeps the setting chosen while processing. */
+        public Close(String type, String note, Outcome outcome, Reference reference, Long expectedVersion) {
+            this(type, note, outcome, reference, expectedVersion, null);
+        }
     }
 
     public record Outcome(String result, String summary, String applicability, String limitations) {
