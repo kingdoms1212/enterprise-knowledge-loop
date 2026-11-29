@@ -9,7 +9,7 @@ import { FormField, Select, Textarea, TextInput } from '../../common/components/
 import styles from '../../common/components/Workspace.module.css'
 import { formatDateTime, localDateTime } from '../../common/utils/dateTime'
 import { operationsApi, operationsCommand } from '../../features/operations/api/operationsApi'
-import type { PipelineDashboard, Succession, SuccessionDashboard } from '../../features/operations/api/operationsApi'
+import type { EmergencyAccess, NoReaderItem, PipelineDashboard, Succession, SuccessionDashboard } from '../../features/operations/api/operationsApi'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
@@ -32,6 +32,8 @@ function Workspace({ session }: { session: Session }) {
   const policies = useQuery({ queryKey: [...queryKey, 'policies'], queryFn: ({ signal }) => operationsApi.policies(signal), retry: false })
   const succession = useQuery({ queryKey: [...queryKey, 'succession'], queryFn: ({ signal }) => operationsApi.succession(signal), retry: false })
   const pipelines = useQuery({ queryKey: [...queryKey, 'pipelines'], queryFn: ({ signal }) => operationsApi.pipelines(signal), retry: false })
+  const emergency = useQuery({ queryKey: [...queryKey, 'emergency'], queryFn: ({ signal }) => operationsApi.emergency(signal), retry: false })
+  const noReaders = useQuery({ queryKey: [...queryKey, 'no-readers'], queryFn: ({ signal }) => operationsApi.noReaders(signal), retry: false })
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [message, setMessage] = useState('')
   const refresh = async () => {
@@ -99,6 +101,8 @@ function Workspace({ session }: { session: Session }) {
         </article>)}
       </div>
     </section>}
+    {!!noReaders.data?.length && <NoReaders value={noReaders.data} confirm={setConfirm} />}
+    {!!emergency.data?.length && <EmergencyRequests value={emergency.data} confirm={setConfirm} />}
     {succession.data && <Successions session={session} value={succession.data} confirm={setConfirm} refresh={refresh} />}
     {pipelines.data && <Pipelines value={pipelines.data} confirm={setConfirm} />}
     {confirm && <ConfirmOperation value={confirm} onClose={() => setConfirm(null)} onDone={async () => {
@@ -106,6 +110,60 @@ function Workspace({ session }: { session: Session }) {
       await refresh()
     }} />}
   </div>
+}
+
+const resolutions = [['SUCCESSION', '승계 적용 기록'], ['POLICY_CHANGE', '권한 재설정 기록'], ['RETIRED', '폐기 기록']] as const
+
+function NoReaders({ value, confirm }: { value: NoReaderItem[]; confirm: (value: Confirm) => void }) {
+  return <section className={styles.panel}>
+    <h2 className={styles.panelHeading}>볼 수 있는 사람이 없는 자료</h2>
+    <div className={styles.body}>
+      <p>관리 정보만 보입니다. 승계·권한 재설정·폐기를 적용한 뒤 처리 결과를 기록하고, 본문 확인이 꼭 필요하면 긴급 열람을 신청합니다.</p>
+      {value.map((item) => <article className={styles.section} key={item.id}>
+        <strong>{item.title ?? item.resourceType + ' ' + item.resourceId}</strong>
+        <p className={styles.text}>소유 부서 {item.ownerDepartment ?? '-'} · 등급 {item.classification ?? '-'} · {item.detectedBy} · {formatDateTime(item.detectedAt)}</p>
+        <div className={styles.actions}>
+          {resolutions.map(([resolution, label]) => <Button key={resolution} onClick={() => confirm({
+            title: label, path: '/admin/no-reader-items/' + item.id + '/resolve', body: { resolution }, reasonKey: 'note',
+          })}>{label}</Button>)}
+          {item.canRequestEmergency && <Button onClick={() => confirm({
+            title: '긴급 열람 신청(4시간, 보기만 가능)', path: '/emergency-access-requests',
+            body: { resource_id: item.resourceId, minutes: 240 },
+          })}>긴급 열람 신청</Button>}
+        </div>
+      </article>)}
+    </div>
+  </section>
+}
+
+const emergencyStates: Record<string, string> = {
+  REQUESTED: '승인 대기', APPROVED: '열람 중', REJECTED: '반려', REVOKED: '회수', CANCELLED: '취소',
+}
+
+function EmergencyRequests({ value, confirm }: { value: EmergencyAccess[]; confirm: (value: Confirm) => void }) {
+  return <section className={styles.panel}>
+    <h2 className={styles.panelHeading}>긴급 열람</h2>
+    <div className={styles.body}>
+      <p>승인되면 만료 시각까지 그 자료를 직접 열어 보기만 할 수 있습니다. 검색·AI 답변 근거·다운로드에는 쓰이지 않고 열 때마다 기록됩니다.</p>
+      {value.map((item) => <article className={styles.section} key={item.id}>
+        <strong>{item.expired ? '만료' : emergencyStates[item.state] ?? item.state} · {item.requester}</strong>
+        <p className={styles.text}>{item.resourceType} {item.resourceId} · 소유 부서 {item.ownerDepartment ?? '-'} · 등급 {item.classification ?? '-'}</p>
+        <p className={styles.text}>사유 {item.reason} · {item.minutes}분{item.expiresAt && ' · 만료 ' + formatDateTime(item.expiresAt)}</p>
+        <div className={styles.actions}>
+          {item.canDecide && [['APPROVE', '승인'], ['REJECT', '반려']].map(([decision, label]) => <Button key={decision} onClick={() => confirm({
+            title: '긴급 열람 ' + label, path: '/emergency-access-requests/' + item.id + '/decision',
+            body: { decision, expected_version: item.rowVersion },
+          })}>{label}</Button>)}
+          {item.canRevoke && <Button onClick={() => confirm({
+            title: '긴급 열람 회수', path: '/emergency-access-requests/' + item.id + '/revoke', body: { expected_version: item.rowVersion },
+          })}>회수</Button>}
+          {item.canCancel && <Button onClick={() => confirm({
+            title: '긴급 열람 신청 취소', path: '/emergency-access-requests/' + item.id + '/cancel', body: { expected_version: item.rowVersion },
+          })}>신청 취소</Button>}
+        </div>
+      </article>)}
+    </div>
+  </section>
 }
 
 function ConfirmOperation({ value, onClose, onDone }: { value: Confirm; onClose: () => void; onDone: () => Promise<void> }) {

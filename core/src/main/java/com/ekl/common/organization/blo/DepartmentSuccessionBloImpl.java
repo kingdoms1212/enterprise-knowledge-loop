@@ -4,6 +4,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import com.ekl.common.acl.blo.NoReaderBlo;
 import com.ekl.common.acl.dao.PolicyChangeDao;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.auth.RequestActor;
@@ -26,14 +27,16 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     private final CommandService commands;
     private final DepartmentSuccessionDao dao;
     private final PolicyChangeDao policy;
+    private final NoReaderBlo noReaders;
 
     DepartmentSuccessionBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                                DepartmentSuccessionDao dao, PolicyChangeDao policy) {
+                                DepartmentSuccessionDao dao, PolicyChangeDao policy, NoReaderBlo noReaders) {
         this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
         this.policy = policy;
+        this.noReaders = noReaders;
     }
 
     @Override
@@ -129,6 +132,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         var transferred = dao.transferred(id);
         handOverAccess(session, event, transferred);
         if (!transferred.isEmpty()) policy.syncIndexes(session.organizationId(), transferred);
+        noReaders.check(session.organizationId(), transferred, "ORG_CHANGE", id);
         dao.audit(session, id, "ORG_SUCCESSION_APPLIED");
         return find(session, id);
     }

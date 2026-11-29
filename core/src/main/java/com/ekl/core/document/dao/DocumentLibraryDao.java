@@ -12,6 +12,8 @@ public interface DocumentLibraryDao {
     Optional<UUID> department(SessionContext session);
     boolean ownsDocument(SessionContext session, UUID document);
 
+    java.util.Optional<java.time.OffsetDateTime> emergencyUntil(SessionContext session, UUID document);
+
     List<Candidate> documentCandidates(SessionContext session, UUID department, DocumentLibrary.View view,
                                        UUID folder, Candidate after, int limit);
 

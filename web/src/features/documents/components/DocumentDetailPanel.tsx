@@ -3,6 +3,7 @@ import { apiErrorMessage } from '../../../common/api/client'
 import { Button } from '../../../common/components/Button'
 import { EmptyState, LoadingState, Notice } from '../../../common/components/Feedback'
 import { Table } from '../../../common/components/Table'
+import { formatDateTime } from '../../../common/utils/dateTime'
 import { DocumentKnowledgeDraftDialog } from '../../knowledge/components/DocumentKnowledgeDraftDialog'
 import type { Session } from '../../session/api/sessionApi'
 import { useDocument } from '../model/documents'
@@ -50,6 +51,9 @@ export function DocumentDetailPanel({ session, id, department, onRetired }: {
   return <>
     <div className={styles.content}>
       <h3 className={styles.title}>{document.title}</h3>
+      {query.data.emergencyUntil && <Notice tone="warning">
+        긴급 열람 중 · 만료 {formatDateTime(query.data.emergencyUntil)} · 다운로드 불가 · 열람이 기록됩니다
+      </Notice>}
       <div><ParseStatus status={document.parseStatus} /></div>
       {(actions?.uploadVersion || actions?.retire) && <div className={styles.toolbar}>
         {actions.uploadVersion && <Button onClick={() => setAction({ type: 'version', revision: document.rowVersion })}>새 버전 올리기</Button>}

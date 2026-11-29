@@ -46,7 +46,8 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
                 policies.findReadable(documentId, scope).map(policy -> new DocumentDetail(document,
                         documents.findReadableVersions(documentId, scope),
                         new DocumentDetail.PolicySummary(policy.origin(), policy.classificationLevel()),
-                        actions(session, document, decision.emergency()))))
+                        actions(session, document, decision.emergency()),
+                        decision.emergency() ? library.emergencyUntil(session, documentId).orElse(null) : null)))
                 : Optional.<DocumentDetail>empty();
         var action = detail.isPresent() && decision.emergency() ? "EMERGENCY_READ" : "READ";
         var reason = decision.allowed() && detail.isEmpty() ? "RESOURCE_NOT_FOUND" : decision.reasonCode();

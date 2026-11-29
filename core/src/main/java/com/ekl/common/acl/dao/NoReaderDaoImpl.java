@@ -1,0 +1,143 @@
+package com.ekl.common.acl.dao;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import com.ekl.common.auth.SessionContext;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+@Repository
+class NoReaderDaoImpl implements NoReaderDao {
+    private static final String ROW = """
+            select n.id, n.resource_id, r.resource_type, p.owner_department_id, d.parent_id, d.name,
+                   p.classification_level, n.detected_by, n.detected_at
+              from iam.no_reader_alerts n
+              join iam.secured_resources r on r.id = n.resource_id
+              join iam.resource_policies p on p.resource_id = n.resource_id
+              left join iam.departments d on d.id = p.owner_department_id
+             where n.organization_id = :org and n.state = 'OPEN'
+            """;
+    private final JdbcClient jdbc;
+
+    NoReaderDaoImpl(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public boolean tryDailyLock(UUID organization) {
+        return jdbc.sql("select pg_try_advisory_xact_lock(hashtextextended(cast(:org as text) || ':no-reader', 0))")
+                .param("org", organization).query(Boolean.class).single();
+    }
+
+    @Override
+    public List<UUID> organizations() {
+        return jdbc.sql("select id from iam.organizations order by id").query(UUID.class).list();
+    }
+
+    @Override
+    public List<UUID> documents(UUID organization) {
+        return jdbc.sql("""
+                select d.id from intake.documents d join iam.resource_policies p on p.resource_id = d.id
+                 where p.organization_id = :org and d.disposed_at is null and not p.blocked
+                 order by d.id
+                """).param("org", organization).query(UUID.class).list();
+    }
+
+    @Override
+    public Optional<Integer> classification(UUID organization, UUID resource) {
+        return jdbc.sql("""
+                select p.classification_level from iam.resource_policies p
+                  join intake.documents d on d.id = p.resource_id
+                 where p.organization_id = :org and p.resource_id = :id and d.disposed_at is null and not p.blocked
+                   and p.classification_level is not null
+                """).param("org", organization).param("id", resource).query(Integer.class).optional();
+    }
+
+    @Override
+    public List<SessionContext> candidateReaders(UUID organization, int classification) {
+        return jdbc.sql("""
+                select distinct u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id and e.organization_id = a.organization_id
+                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
+                  join iam.departments dep on dep.id = a.department_id
+                  join iam.role_bindings rb on rb.assignment_id = a.id and rb.status = 'ACTIVE'
+                       and rb.valid_from <= now() and (rb.valid_to is null or rb.valid_to > now())
+                  join iam.role_permissions rp on rp.role_id = rb.role_id and rp.permission_code = 'READ'
+                 where a.organization_id = :org and u.active and u.deactivated_at is null
+                   and a.status = 'ACTIVE' and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
+                   and e.status = 'ACTIVE' and e.valid_from <= now() and (e.valid_to is null or e.valid_to > now())
+                   and dep.active and e.clearance_level >= :level
+                 order by a.id
+                """).param("org", organization).param("level", classification)
+                .query((rs, i) -> new SessionContext(organization, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                        rs.getString(3), rs.getString(4), rs.getObject(5, UUID.class), 0L)).list();
+    }
+
+    @Override
+    public boolean openAlert(UUID resource) {
+        return jdbc.sql("select exists (select 1 from iam.no_reader_alerts where resource_id = :id and state = 'OPEN')")
+                .param("id", resource).query(Boolean.class).single();
+    }
+
+    @Override
+    public void open(UUID organization, UUID resource, String detectedBy, UUID sourceEvent) {
+        jdbc.sql("""
+                insert into iam.no_reader_alerts (organization_id, resource_id, detected_by, source_event_id)
+                values (:org, :id, :by, :event) on conflict do nothing
+                """).param("org", organization).param("id", resource).param("by", detectedBy)
+                .param("event", sourceEvent).update();
+    }
+
+    @Override
+    public void restore(UUID resource) {
+        jdbc.sql("""
+                update iam.no_reader_alerts set state = 'RESOLVED', resolution = 'READERS_RESTORED', resolved_at = now()
+                 where resource_id = :id and state = 'OPEN'
+                """).param("id", resource).update();
+    }
+
+    @Override
+    public List<Row> openAlerts(UUID organization) {
+        return jdbc.sql(ROW + " order by n.detected_at, n.id limit 200").param("org", organization)
+                .query(this::row).list();
+    }
+
+    @Override
+    public Optional<Row> lock(UUID organization, UUID id) {
+        return jdbc.sql(ROW + " and n.id = :id for update of n").param("org", organization).param("id", id)
+                .query(this::row).optional();
+    }
+
+    @Override
+    public boolean disposed(UUID resource) {
+        return jdbc.sql("select exists (select 1 from intake.documents where id = :id and disposed_at is not null)")
+                .param("id", resource).query(Boolean.class).single();
+    }
+
+    @Override
+    public void resolve(UUID id, String resolution, UUID actor, String note) {
+        jdbc.sql("""
+                update iam.no_reader_alerts set state = 'RESOLVED', resolution = :resolution, resolved_by = :actor,
+                    resolved_at = now(), note = :note
+                 where id = :id and state = 'OPEN'
+                """).param("resolution", resolution).param("actor", actor).param("note", note).param("id", id).update();
+    }
+
+    @Override
+    public Optional<String> title(UUID resource) {
+        return jdbc.sql("select title from intake.documents where id = :id").param("id", resource)
+                .query(String.class).optional();
+    }
+
+    private Row row(ResultSet rs, int i) throws SQLException {
+        return new Row(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+                rs.getObject(4, UUID.class), rs.getObject(5, UUID.class), rs.getString(6),
+                rs.getObject(7, Integer.class), rs.getString(8), rs.getObject(9, OffsetDateTime.class));
+    }
+}

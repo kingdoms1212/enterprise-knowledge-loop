@@ -44,15 +44,17 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     private final PolicyChangeDao dao;
     private final PolicyRegistrationDao registration;
     private final JsonMapper json;
+    private final NoReaderBlo noReaders;
 
     PolicyChangeBloImpl(LoginService login, AuthorizationService auth, CommandService commands, PolicyChangeDao dao,
-                        PolicyRegistrationDao registration, JsonMapper json) {
+                        PolicyRegistrationDao registration, JsonMapper json, NoReaderBlo noReaders) {
         this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
         this.registration = registration;
         this.json = json;
+        this.noReaders = noReaders;
     }
 
     @Override
@@ -249,6 +251,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
         }
         commands.bumpPolicyEpoch(session.organizationId());
         dao.syncIndexes(session.organizationId(), changed);
+        noReaders.check(session.organizationId(), changed, "ACL_CHANGE", null);
         dao.audit(session, source.id(), source.type(), plan.move() ? "DOCUMENT_LIBRARY_MOVE" : "ACL_CHANGE", "APPLIED");
     }
 

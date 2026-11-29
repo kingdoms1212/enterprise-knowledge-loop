@@ -22,6 +22,7 @@ export type DocumentDetail = {
   versions: DocumentVersion[]
   policy: { origin: string; classificationLevel: number }
   actions: { uploadVersion: boolean; publish: boolean; retire: boolean }
+  emergencyUntil?: string | null
 }
 export type DocumentView = 'MY_DEPARTMENT' | 'UPLOADED_BY_ME' | 'SHARED' | 'RECENT'
 export type DocumentRow = { document: DocumentSummary; classificationLevel: number; policyOrigin: string; updatedAt: string }

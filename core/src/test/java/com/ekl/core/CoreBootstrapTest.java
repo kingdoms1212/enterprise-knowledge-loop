@@ -62,6 +62,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,7 +70,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
-        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false" })
+        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
+        "ekl.no-reader.enabled=false" })
 @Import({CoreBootstrapTest.TransactionProbeService.class, CoreBootstrapTest.DummyGenerationConfiguration.class})
 class CoreBootstrapTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -170,6 +172,9 @@ class CoreBootstrapTest {
 
     @Autowired
     private com.ekl.core.knowledge.service.KnowledgeFollowUpService followUps;
+
+    @Autowired
+    private com.ekl.common.acl.service.NoReaderService noReaders;
 
     @Autowired
     private PasswordEncoder passwords;
@@ -443,6 +448,7 @@ class CoreBootstrapTest {
                     and decision = 'DENY' and reason_code = 'SOURCE_READ_REQUIRED'
                     """, Integer.class, accountId, documentId)).isEqualTo(1);
 
+            exerciseNoReader(client, authenticatedCookie, authenticatedCsrf, documentId);
             exerciseWriteFlows(client, authenticatedCookie, authenticatedCsrf);
             exerciseSuccession(client, authenticatedCookie, authenticatedCsrf);
 
@@ -591,6 +597,7 @@ class CoreBootstrapTest {
         exerciseDocumentQuery(client, cookie, token, document, folder, version, actor);
         exerciseKnowledgeAndDistribution(client, cookie, token, version, department, actor);
         exercisePipelineAndPolicy(client, cookie, token, document, folder, version);
+        exerciseEmergencyAccess(client, cookie, token, document);
         exerciseVoiceAndCase(client, cookie, token, document, version);
         var versionsPath = documentPath + "/versions";
         var documentBlob = jdbc.queryForObject("select blob_key from intake.document_versions where id = ?",
@@ -1703,6 +1710,119 @@ class CoreBootstrapTest {
         var result = DATABASE.execInContainer("psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "ekl",
                 "-c", sql);
         assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+    }
+
+    private void exerciseNoReader(HttpClient client, String cookie, Csrf token, UUID document) throws Exception {
+        var organization = loginFixtureId(1);
+        assertThat(noReaders.daily(organization)).isPositive();
+        assertThat(noReaders.daily(organization)).isZero();
+        var listed = authRequest(client, "GET", "/api/v1/admin/no-reader-items", null, cookie, null);
+        assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+        JsonNode item = null;
+        for (var row : JSON.readTree(listed.body())) {
+            if (row.get("resourceId").asString().equals(document.toString())) item = row;
+        }
+        assertThat(item).as(listed.body()).isNotNull();
+        assertThat(item.get("title").isNull()).isTrue();
+        assertThat(listed.body()).doesNotContain("ACL-filtered operating manual");
+        var resolve = "/api/v1/admin/no-reader-items/" + item.get("id").asString() + "/resolve";
+        assertThat(authRequest(client, "POST", resolve, "{\"resolution\":\"POLICY_CHANGE\"}", cookie, token)
+                .statusCode()).isEqualTo(409);
+        assertThat(authRequest(client, "POST", resolve, "{\"resolution\":\"RETIRED\"}", cookie, token)
+                .statusCode()).isEqualTo(409);
+        assertThat(authRequest(client, "POST", resolve, "{\"resolution\":\"READERS_RESTORED\"}", cookie, token)
+                .statusCode()).isEqualTo(422);
+        jdbc.update("update iam.employments set clearance_level = 3 where id = ?", loginFixtureId(31));
+        try {
+            noReaders.daily(organization);
+            assertThat(jdbc.queryForObject("""
+                    select resolution from iam.no_reader_alerts where resource_id = ? order by detected_at desc limit 1
+                    """, String.class, document)).isEqualTo("READERS_RESTORED");
+        } finally {
+            jdbc.update("update iam.employments set clearance_level = 2 where id = ?", loginFixtureId(31));
+        }
+    }
+
+    private void exerciseEmergencyAccess(HttpClient client, String cookie, Csrf token, UUID document) throws Exception {
+        var role = UUID.randomUUID();
+        jdbc.update("insert into iam.roles (id, code) values (?, 'EMERGENCY_REQUEST_TEST')", role);
+        jdbc.update("""
+                insert into iam.role_permissions (role_id, permission_code)
+                values (?, 'READ'), (?, 'EMERGENCY_ACCESS_REQUEST')
+                """, role, role);
+        jdbc.update("""
+                insert into iam.role_permissions (role_id, permission_code)
+                values (?, 'EMERGENCY_ACCESS_APPROVE'), (?, 'EMERGENCY_ACCESS_REQUEST') on conflict do nothing
+                """, loginFixtureId(51), loginFixtureId(51));
+        jdbc.update("insert into iam.role_bindings (assignment_id, role_id) values (?, ?)", loginFixtureId(43), role);
+        var documentPath = "/api/v1/documents/" + document;
+        var folderAcl = jdbc.queryForObject("""
+                select f.acl_id from iam.resource_policies p join iam.resource_policies f on f.resource_id = p.parent_resource_id
+                 where p.resource_id = ?
+                """, UUID.class, document);
+        try {
+            var requester = signInTestUser(client, "00043", "test-only-credential-canary");
+            var requesterCsrf = csrf(client, requester);
+            assertThat(authRequest(client, "GET", documentPath, null, requester, null).statusCode()).isEqualTo(404);
+            var body = """
+                    {"resource_id":"%s","reason":"Decide the successor department","minutes":%d}
+                    """;
+            var requests = "/api/v1/emergency-access-requests";
+            assertThat(authRequest(client, "POST", requests, body.formatted(document, 2000), requester, requesterCsrf)
+                    .statusCode()).isEqualTo(422);
+            assertThat(authRequest(client, "POST", requests, body.formatted(document, 30), cookie, token)
+                    .statusCode()).as("already readable").isEqualTo(409);
+            var created = authRequest(client, "POST", requests, body.formatted(document, 30), requester, requesterCsrf);
+            assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
+            var grant = JSON.readTree(created.body()).get("id").asString();
+            assertThat(authRequest(client, "POST", requests, body.formatted(document, 30), requester, requesterCsrf)
+                    .statusCode()).isEqualTo(409);
+            var decision = requests + "/" + grant + "/decision";
+            var approve = "{\"decision\":\"APPROVE\",\"expected_version\":0}";
+            assertThat(authRequest(client, "POST", decision, approve, requester, requesterCsrf).statusCode()).isEqualTo(403);
+            var listed = authRequest(client, "GET", requests + "?state=REQUESTED", null, cookie, null);
+            assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+            var item = JSON.readTree(listed.body()).get(0);
+            assertThat(item.get("id").asString()).isEqualTo(grant);
+            assertThat(item.get("canDecide").asBoolean()).isTrue();
+            assertThat(listed.body()).doesNotContain("Document contents canary");
+            var approved = authRequest(client, "POST", decision, approve, cookie, token);
+            assertThat(approved.statusCode()).as(approved.body()).isEqualTo(200);
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from iam.aces a join iam.resource_policies p on p.acl_id = a.acl_id
+                     where p.resource_id = ? and a.emergency_grant_id is not null and a.action = 'READ'
+                       and a.expires_at <= a.valid_from + interval '30 minutes'
+                    """, Integer.class, document)).isEqualTo(1);
+            var opened = authRequest(client, "GET", documentPath, null, requester, null);
+            assertThat(opened.statusCode()).as(opened.body()).isEqualTo(200);
+            assertThat(JSON.readTree(opened.body()).get("emergencyUntil").isNull()).isFalse();
+            assertThat(JSON.readTree(authRequest(client, "GET", documentPath, null, cookie, null).body())
+                    .get("emergencyUntil").isNull()).isTrue();
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from audit.audit_events where actor_id = ? and target_resource_id = ?
+                       and action = 'EMERGENCY_READ' and decision = 'ALLOW'
+                    """, Integer.class, loginFixtureId(22), document)).isEqualTo(1);
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from knowledge.chunks c
+                      join intake.documents d on d.active_index_revision_id = c.index_revision_id
+                      join iam.resource_policies p on p.resource_id = d.id
+                     where d.id = ? and c.acl_id <> p.acl_id
+                    """, Integer.class, document)).isZero();
+            assertThat(authRequest(client, "GET", documentPath, null, cookie, null).statusCode()).isEqualTo(200);
+
+            var revoke = authRequest(client, "POST", requests + "/" + grant + "/revoke",
+                    "{\"reason\":\"Successor decided\",\"expected_version\":1}", requester, requesterCsrf);
+            assertThat(revoke.statusCode()).as(revoke.body()).isEqualTo(200);
+            assertThat(authRequest(client, "GET", documentPath, null, requester, null).statusCode()).isEqualTo(404);
+            assertThat(jdbc.queryForObject("select acl_id from iam.resource_policies where resource_id = ?", UUID.class,
+                    document)).isEqualTo(folderAcl);
+            assertThat(authRequest(client, "GET", documentPath, null, cookie, null).statusCode()).isEqualTo(200);
+            assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, requester, requesterCsrf)
+                    .statusCode()).isEqualTo(204);
+        } finally {
+            jdbc.update("update iam.role_bindings set status = 'REVOKED' where assignment_id = ? and role_id = ?",
+                    loginFixtureId(43), role);
+        }
     }
 
     private void exerciseKnowledgeApproval(HttpClient client, String cookie, Csrf token, UUID source) throws Exception {

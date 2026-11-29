@@ -37,6 +37,16 @@ class DocumentLibraryDaoImpl implements DocumentLibraryDao {
     }
 
     @Override
+    public java.util.Optional<java.time.OffsetDateTime> emergencyUntil(SessionContext session, UUID document) {
+        return jdbc.sql("""
+                select max(expires_at) from iam.emergency_access_grants
+                 where organization_id = :org and resource_id = :id and requester_id = :actor and state = 'APPROVED'
+                   and valid_from <= statement_timestamp() and expires_at > statement_timestamp()
+                """).param("org", session.organizationId()).param("id", document)
+                .param("actor", session.accountId()).query(java.time.OffsetDateTime.class).optional();
+    }
+
+    @Override
     public List<Candidate> documentCandidates(SessionContext s, UUID department, DocumentLibrary.View view,
                                               UUID folder, Candidate after, int limit) {
         return jdbc.sql("""
