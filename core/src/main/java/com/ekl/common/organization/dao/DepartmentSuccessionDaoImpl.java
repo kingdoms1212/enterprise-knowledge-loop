@@ -224,4 +224,19 @@ class DepartmentSuccessionDaoImpl implements DepartmentSuccessionDao {
                 r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getLong(6),
                 r.getObject(7, OffsetDateTime.class), r.getObject(8, Integer.class), r.getObject(9, Integer.class), r.getString(10));
     }
+
+    @Override
+    public java.util.Optional<UUID> departmentPrincipal(UUID organization, UUID department) {
+        return jdbc.sql("""
+                select id from iam.principals where organization_id = :org and kind = 'DEPARTMENT' and department_id = :dept
+                """).param("org", organization).param("dept", department).query(UUID.class).optional();
+    }
+
+    @Override
+    public UUID ensureDepartmentPrincipal(UUID organization, UUID department) {
+        return departmentPrincipal(organization, department).orElseGet(() -> jdbc.sql("""
+                insert into iam.principals (organization_id, kind, department_id) values (:org, 'DEPARTMENT', :dept)
+                returning id
+                """).param("org", organization).param("dept", department).query(UUID.class).single());
+    }
 }

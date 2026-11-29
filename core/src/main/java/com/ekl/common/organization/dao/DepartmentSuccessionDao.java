@@ -21,6 +21,8 @@ public interface DepartmentSuccessionDao {
     boolean inEffect(UUID event);
     void apply(SessionContext session, DepartmentSuccession.Event event);
     List<UUID> transferred(UUID event);
+    java.util.Optional<UUID> departmentPrincipal(UUID organization, UUID department);
+    UUID ensureDepartmentPrincipal(UUID organization, UUID department);
     List<DepartmentSuccession.Item> items(UUID organization, UUID event);
     void audit(SessionContext session, UUID id, String action);
 

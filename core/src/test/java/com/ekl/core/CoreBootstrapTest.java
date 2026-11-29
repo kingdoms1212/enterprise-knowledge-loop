@@ -825,6 +825,30 @@ class CoreBootstrapTest {
                 values (?, ?, ?, ?, 1, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', sha256('folder')),
                        (?, ?, ?, ?, 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', sha256('voice'))
                 """, folder, org, source, loginFixtureId(53), voice, org, source, loginFixtureId(53));
+        // A folder whose rule names the abolished department: the rule moves to the successor on apply.
+        var sourcePrincipal = UUID.randomUUID();
+        var sourceAcl = UUID.randomUUID();
+        var handedFolder = UUID.randomUUID();
+        jdbc.update("insert into iam.principals (id, organization_id, kind, department_id) values (?, ?, 'DEPARTMENT', ?)",
+                sourcePrincipal, org, source);
+        jdbc.update("""
+                insert into iam.acls (id, organization_id, canonical_hash, canonical_json, policy_version, created_by)
+                values (?, ?, sha256('succession source acl'), '{}', 1, ?)
+                """, sourceAcl, org, account);
+        jdbc.update("""
+                insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
+                values (?, ?, 'READ', 'ALLOW', now() - interval '1 second', ?)
+                """, sourceAcl, sourcePrincipal, account);
+        jdbc.update("insert into iam.secured_resources (id, organization_id, resource_type, owner_id) values (?, ?, 'FOLDER', ?)",
+                handedFolder, org, account);
+        jdbc.update("insert into intake.document_folders (id, organization_id, owner_department_id, name, created_by) values (?, ?, ?, 'Team folder', ?)",
+                handedFolder, org, source, account);
+        jdbc.update("""
+                insert into iam.resource_policies (resource_id, organization_id, owner_department_id, acl_id,
+                    classification_level, sharing_scope, department_scope_mode, customer_scope_mode, project_scope_mode,
+                    effective_policy_hash)
+                values (?, ?, ?, ?, 1, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE', 'NOT_APPLICABLE', sha256('handed'))
+                """, handedFolder, org, source, sourceAcl);
         var created = keyedRequest(client, "/api/v1/org-change-events", """
                 {"from_department_id":"%s","to_department_id":"%s","effective_at":"2026-01-01T00:00:00Z"}
                 """.formatted(source, successor), cookie, token, "succession-test");
@@ -833,7 +857,7 @@ class CoreBootstrapTest {
         var path = "/api/v1/org-change-events/" + id;
         var preview = authRequest(client, "POST", path + "/preview", "{\"expected_version\":0}", cookie, token);
         assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
-        assertThat(JSON.readTree(preview.body()).get("resources").asInt()).isEqualTo(2);
+        assertThat(JSON.readTree(preview.body()).get("resources").asInt()).isEqualTo(3);
         var sourceApproval = "{\"approval_kind\":\"SOURCE_OWNER\",\"expected_version\":1,\"comment\":\"Validated inventory\"}";
         assertThat(authRequest(client, "POST", path + "/approvals", sourceApproval, cookie, token).statusCode())
                 .isEqualTo(403);
@@ -855,6 +879,10 @@ class CoreBootstrapTest {
                 .isEqualTo(successor);
         assertThat(jdbc.queryForObject("select acl_id from iam.resource_policies where resource_id = ?", UUID.class, folder))
                 .isEqualTo(loginFixtureId(53));
+        assertThat(jdbc.queryForList("""
+                select a.principal_id from iam.resource_policies p join iam.aces a on a.acl_id = p.acl_id
+                 where p.resource_id = ? and a.action = 'READ'
+                """, UUID.class, handedFolder)).containsExactly(loginFixtureId(52));
         var items = authRequest(client, "GET", path + "/manual-items", null, cookie, null);
         assertThat(items.statusCode()).as(items.body()).isEqualTo(200);
         assertThat(items.body()).contains(folder.toString(), voice.toString(), "PENDING_REVIEW", "RESOLVED")

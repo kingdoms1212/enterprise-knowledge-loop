@@ -127,6 +127,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         dao.transition(session, id, "APPLIED", null, null, null);
         commands.bumpPolicyEpoch(session.organizationId());
         var transferred = dao.transferred(id);
+        handOverAccess(session, event, transferred);
         if (!transferred.isEmpty()) policy.syncIndexes(session.organizationId(), transferred);
         dao.audit(session, id, "ORG_SUCCESSION_APPLIED");
         return find(session, id);
@@ -150,6 +151,35 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         var event = find(session, id);
         if (!policyManager(session) && !auth.hasRole(session, "DOCUMENT_MANAGE", event.successor())) throw missing();
         return dao.items(session.organizationId(), id);
+    }
+
+    /**
+     * Design 7.8.3: rules that named the abolished department now name the successor, so transferred material keeps
+     * a reader once the abolished department's assignments end. The two approvals of this event cover the change;
+     * rules for other principals are kept as they are.
+     */
+    private void handOverAccess(SessionContext session, DepartmentSuccession.Event event, List<UUID> transferred) {
+        var from = dao.departmentPrincipal(session.organizationId(), event.source()).orElse(null);
+        if (from == null || transferred.isEmpty()) return;
+        var to = dao.ensureDepartmentPrincipal(session.organizationId(), event.successor());
+        var order = java.util.Comparator.comparing(com.ekl.common.acl.PolicyChange.Rule::principalId)
+                .thenComparing(com.ekl.common.acl.PolicyChange.Rule::action)
+                .thenComparing(com.ekl.common.acl.PolicyChange.Rule::effect)
+                .thenComparing(com.ekl.common.acl.PolicyChange.Rule::validFrom)
+                .thenComparing(com.ekl.common.acl.PolicyChange.Rule::expiresAt,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder()));
+        for (var id : transferred) {
+            var resource = policy.find(session.organizationId(), id).orElse(null);
+            if (resource == null) continue;
+            var rules = policy.rules(resource.acl());
+            if (rules.stream().noneMatch(rule -> from.equals(rule.principalId()))) continue;
+            var replaced = rules.stream().map(rule -> from.equals(rule.principalId())
+                    ? new com.ekl.common.acl.PolicyChange.Rule(to, rule.action(), rule.effect(), rule.validFrom(),
+                            rule.expiresAt()) : rule).distinct().sorted(order).toList();
+            var acl = policy.writeAcl(session, replaced);
+            policy.updatePolicy(resource, acl, resource.parent(), resource.origin(), resource.inherit(), resource.directAcl(),
+                    "OVERRIDE".equals(resource.origin()) ? "Department succession: access handed to successor" : null);
+        }
     }
 
     private DepartmentSuccession.Event locked(SessionContext session, UUID id, Long version) {
