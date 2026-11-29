@@ -1,31 +1,46 @@
-import { AlertCircle, CheckCircle2, Clock3, Info, Sparkles } from 'lucide-react'
 import type { ReactNode } from 'react'
-import styles from './Feedback.module.css'
 
+export type ChipTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'ai' | 'scope' | 'security'
+  | 'dup' | 'rel' | 'pre' | 'cause' | 'demo'
 type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger' | 'ai'
-const statusIcon = { neutral: Clock3, info: Info, success: CheckCircle2, warning: AlertCircle, danger: AlertCircle, ai: Sparkles }
 
-export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
-  const Icon = statusIcon[tone]
-  return <span className={styles.badge + ' ' + styles[tone]}><Icon size={14} aria-hidden="true" />{children}</span>
+const chipFor: Record<Tone, ChipTone> = {
+  neutral: 'neutral', info: 'primary', success: 'success', warning: 'warning', danger: 'danger', ai: 'ai',
 }
 
-export function Notice({ tone = 'info', title, children, announce = false }: {
-  tone?: Tone; title?: string; children: ReactNode; announce?: boolean
+/** Status chip. Status is never color only: the label is always text. */
+export function Chip({ tone = 'neutral', children }: { tone?: ChipTone; children: ReactNode }) {
+  return <span className={'chip chip--' + tone}>{children}</span>
+}
+
+export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
+  return <Chip tone={chipFor[tone]}>{children}</Chip>
+}
+
+export function Notice({ tone = 'info', title, children, announce = false, action }: {
+  tone?: Tone; title?: string; children: ReactNode; announce?: boolean; action?: ReactNode
 }) {
+  const kind = tone === 'success' ? 'success' : tone === 'warning' ? 'warning' : tone === 'danger' ? 'danger' : 'neutral'
   return (
-    <div className={styles.notice + ' ' + styles[tone]} role={announce ? (tone === 'danger' ? 'alert' : 'status') : undefined}>
-      {title && <strong>{title}</strong>}
-      <p>{children}</p>
+    <div className={'callout callout--' + kind} role={announce ? (tone === 'danger' ? 'alert' : 'status') : undefined}>
+      <span>{title && <strong>{title} </strong>}{children}</span>
+      {action}
     </div>
   )
 }
 
 export function EmptyState({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
-  return <div className={styles.empty}><strong>{title}</strong><p>{description}</p>{action}</div>
+  return <div className="empty-state">
+    <strong className="empty-state__title">{title}</strong>
+    <p className="empty-state__desc">{description}</p>
+    {action}
+  </div>
 }
 
 export function LoadingState({ label }: { label: string }) {
-  return <div className={styles.skeleton} role="status"><div className="visually-hidden">{label}</div>
-    <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /></div>
+  return <div className="skeleton-box" role="status" aria-label={label}>
+    <div className="skeleton-line" style={{ width: '45%' }} />
+    <div className="skeleton-line" style={{ width: '85%' }} />
+    <div className="skeleton-line" style={{ width: '65%' }} />
+  </div>
 }

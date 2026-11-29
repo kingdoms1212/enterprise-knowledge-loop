@@ -1,47 +1,76 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { apiErrorMessage } from '../../common/api/client'
 import { Button } from '../../common/components/Button'
-import { Badge, LoadingState, Notice } from '../../common/components/Feedback'
-import { WorkQueue } from '../../common/components/WorkQueue'
-import styles from '../../common/components/Workspace.module.css'
+import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { departmentInboxApi, type DepartmentInboxItem } from '../../features/knowledge/api/departmentInboxApi'
 import { knowledgeWorkspaceApi } from '../../features/knowledge/api/knowledgeWorkspaceApi'
 import type { Session } from '../../features/session/api/sessionApi'
-import { useSession, workspaceKey } from '../../features/session/model/session'
+import { useAssignments, useSession, workspaceKey } from '../../features/session/model/session'
 
 export function DepartmentInboxPage() {
   const { data: session } = useSession()
   return session ? <Inbox session={session} /> : null
 }
 
+/** S09 부서 지식함 (design 09): delivered knowledge on the left, preview and explicit read confirmation on the right. */
 function Inbox({ session }: { session: Session }) {
   const [params, setParams] = useSearchParams()
-  const id = params.get('delivery') ?? ''
-  const queryKey = [...workspaceKey(session), 'department-inbox']
-  const query = useInfiniteQuery({ queryKey,
+  const [tab, setTab] = useState<'unread' | 'read'>('unread')
+  const assignments = useAssignments(session)
+  const department = assignments.data?.find(({ id }) => id === session.assignmentId)?.departmentName
+  const query = useInfiniteQuery({ queryKey: [...workspaceKey(session), 'department-inbox'],
     queryFn: ({ pageParam, signal }) => departmentInboxApi.list(pageParam, signal), initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
   })
   const items = query.data?.pages.flatMap((page) => page.items) ?? []
-  const selected = query.isError ? undefined : items.find((item) => item.id === id)
+  const requested = params.get('item') ?? params.get('delivery')
+  const version = params.get('version')
+  const selected = items.find((item) => item.id === requested || (version && item.versionId === version))
+  const unread = items.filter((item) => !item.acknowledgedAt)
+  const read = items.filter((item) => item.acknowledgedAt)
+  const visible = tab === 'unread' ? unread : read
 
-  return <div className={styles.page}>
-    <header className={styles.heading}><h1>부서 지식함</h1></header>
-    <div className={styles.columns}>
-      <section className={styles.panel} aria-labelledby="inbox-title">
-        <h2 className={styles.panelHeading} id="inbox-title">전달된 지식</h2>
-        <WorkQueue items={items.map((item) => ({ id: item.id, title: item.title,
-          metadata: 'v' + item.versionNumber + ' · ' + formatDateTime(item.deliveredAt),
-          status: <Badge tone={item.acknowledgedAt ? 'success' : 'neutral'}>{item.acknowledgedAt ? '확인 완료' : '미확인'}</Badge>,
-        }))} selected={id} noun="전달된 지식" loading={query.isPending} error={query.error} hasMore={query.hasNextPage}
-          loadingMore={query.isFetchingNextPage} onSelect={(delivery) => setParams({ delivery })}
-          onRetry={() => query.refetch()} onMore={() => query.fetchNextPage()} />
-      </section>
-      {selected && <KnowledgeReceipt key={selected.id} session={session} item={selected} />}
-    </div>
-  </div>
+  return <main className="master-detail">
+    <section className="master-pane" aria-label="배포된 지식 목록">
+      <div className="master-pane__head">
+        <div className="row-between">
+          <h1 className="card__title">부서 지식함</h1>
+          <span className="card__meta">{department ?? '현재 소속'} 수신</span>
+        </div>
+        <div className="seg-filters" role="group" aria-label="열람 확인 상태">
+          <button type="button" className={'seg-btn' + (tab === 'unread' ? ' is-active' : '')} aria-pressed={tab === 'unread'}
+            onClick={() => setTab('unread')}>미확인 ({unread.length})</button>
+          <button type="button" className={'seg-btn' + (tab === 'read' ? ' is-active' : '')} aria-pressed={tab === 'read'}
+            onClick={() => setTab('read')}>확인 완료 ({read.length})</button>
+        </div>
+      </div>
+      {query.isPending ? <div className="master-pane__head"><LoadingState label="전달된 지식 조회 중" /></div>
+        : query.isError ? <div className="master-pane__head"><Notice tone="danger" announce action={
+          <Button size="sm" onClick={() => void query.refetch()}>다시 조회</Button>}>{apiErrorMessage(query.error)}</Notice></div>
+        : !visible.length ? <EmptyState title={tab === 'unread' ? '확인할 지식이 없습니다.' : '확인한 지식이 없습니다.'}
+          description="승인된 지식이 부서로 배포되면 표시됩니다." />
+        : <ul className="master-list">{visible.map((item) => <li key={item.id}>
+          <button type="button" className={'master-row' + (selected?.id === item.id ? ' is-selected' : '')}
+            aria-current={selected?.id === item.id ? 'true' : undefined} onClick={() => setParams({ item: item.id })}>
+            <span className="row-between">
+              {item.acknowledgedAt ? <Chip tone="success">열람 확인됨</Chip> : <Chip tone="warning">열람 확인 필요</Chip>}
+              <span className="card__meta">{formatDateTime(item.deliveredAt)}</span>
+            </span>
+            <strong className="board-row__title">{item.title}</strong>
+            <span className="card__meta">v{item.versionNumber}{item.acknowledgedAt ? ' · 확인 ' + formatDateTime(item.acknowledgedAt) : ' · 검색 가능'}</span>
+          </button>
+        </li>)}</ul>}
+      {query.hasNextPage && <div className="master-pane__head"><Button size="sm" busy={query.isFetchingNextPage}
+        onClick={() => void query.fetchNextPage()}>더 보기</Button></div>}
+    </section>
+    <section className="detail-pane" aria-label="지식 미리보기">
+      {selected ? <KnowledgeReceipt key={selected.id} session={session} item={selected} />
+        : <EmptyState title="지식을 선택해 주세요." description="왼쪽 목록에서 전달된 지식을 고르면 본문과 열람 확인이 열립니다." />}
+    </section>
+  </main>
 }
 
 function KnowledgeReceipt({ session, item }: { session: Session; item: DepartmentInboxItem }) {
@@ -56,16 +85,42 @@ function KnowledgeReceipt({ session, item }: { session: Session; item: Departmen
   })
   if (detail.isPending) return <LoadingState label="지식 본문 조회 중" />
   if (detail.isError) return <Notice tone="danger" announce>{apiErrorMessage(detail.error)}</Notice>
+  const issue = detail.data.sources.find((source) => source.issueId)
+  const documents = detail.data.sources.filter((source) => source.documentId)
 
-  return <section className={styles.panel} aria-labelledby="receipt-title">
-    <div className={styles.body}>
-      <h2 id="receipt-title">{detail.data.version.title}</h2>
-      <p className={styles.text}>{detail.data.body}</p>
-      <div>
-        {item.acknowledgedAt ? <Badge tone="success">열람 확인 완료</Badge>
+  return <>
+    <div className="row-between">
+      <div className="issue-head-compact">
+        <div className="issue-breadcrumb">
+          <Chip tone="success">게시</Chip>
+          <Chip tone="primary">검색 가능</Chip>
+        </div>
+        <h2 className="page-h1">{detail.data.version.title} v{detail.data.version.versionNumber}</h2>
+      </div>
+      <span className="confirmed-stamp">배포 {formatDateTime(item.deliveredAt)}</span>
+    </div>
+    <section className="card" aria-label="배포된 지식 본문 미리보기">
+      <div className="card__head">
+        <span className="card__title">본문 미리보기</span>
+        {issue && <span className="card__meta">원본 이슈: <Link to={'/issues/' + issue.issueId}>{issue.title}</Link></span>}
+      </div>
+      <div className="card__body stack">
+        <p className="refined-voc__body raw-text">{detail.data.body}</p>
+        {documents.map((source) => <div key={source.documentId} className="inspector-item">
+          <span className="field-label">공식 근거</span>
+          <Link to={'/documents?document=' + encodeURIComponent(source.documentId ?? '')} className="inspector-item__title">
+            {source.title}{source.versionNumber ? ' v' + source.versionNumber : ''}{source.locator ? ' · ' + source.locator : ''}</Link>
+        </div>)}
+      </div>
+    </section>
+    <section className="decision-card" aria-label="열람 확인">
+      <div className="row-between">
+        <span className="card__meta">{item.acknowledgedAt ? formatDateTime(item.acknowledgedAt) + '에 열람 확인했습니다.'
+          : '단순히 열어 본 것과 달리, [열람 확인]을 눌러야 부서 지식 배포 확인 기록에 반영됩니다.'}</span>
+        {item.acknowledgedAt ? <Chip tone="success">열람 확인 완료</Chip>
           : <Button variant="primary" busy={acknowledge.isPending} onClick={() => acknowledge.mutate()}>열람 확인</Button>}
       </div>
       {acknowledge.isError && <Notice tone="danger" announce>{apiErrorMessage(acknowledge.error)}</Notice>}
-    </div>
-  </section>
+    </section>
+  </>
 }

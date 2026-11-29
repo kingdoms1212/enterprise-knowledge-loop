@@ -1,30 +1,36 @@
 import { useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiErrorMessage } from '../../common/api/client'
 import { Button } from '../../common/components/Button'
 import { Dialog } from '../../common/components/Dialog'
-import { LoadingState, Notice } from '../../common/components/Feedback'
+import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import { FormField, Select, Textarea, TextInput } from '../../common/components/Fields'
-import styles from '../../common/components/Workspace.module.css'
+import { Tabs } from '../../common/components/Tabs'
 import { formatDateTime, localDateTime } from '../../common/utils/dateTime'
 import { operationsApi, operationsCommand } from '../../features/operations/api/operationsApi'
-import type { EmergencyAccess, NoReaderItem, PipelineDashboard, Succession, SuccessionDashboard } from '../../features/operations/api/operationsApi'
+import type {
+  Distribution, EmergencyAccess, Job, NoReaderItem, PipelineDashboard, PolicyRequest, Succession, SuccessionDashboard,
+} from '../../features/operations/api/operationsApi'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
 type Confirm = { title: string; path: string; body: Record<string, unknown>; reasonKey?: string }
+type ConfirmFn = (value: Confirm) => void
 
 function visible(error: unknown) { return !(error instanceof ApiError && error.status === 403) }
 function errorText(error: unknown) {
   return apiErrorMessage(error, '현재 상태에서 적용할 수 없습니다. 권한, 승인과 최신 상태를 확인해 주세요.')
 }
+const levels = ['공개', '사내', '대외비', '제한']
+const level = (value: number | null) => value == null ? '미지정' : levels[value] ?? String(value)
 
 export function OperationsPage() {
   const session = useSession().data
   return session ? <Workspace session={session} /> : null
 }
 
+/** S11 운영 관리 (design 11): metadata only, never a document or VOC body. Tabs appear only for what this role may use. */
 function Workspace({ session }: { session: Session }) {
   const queryKey = [...workspaceKey(session), 'operations']
   const client = useQueryClient()
@@ -36,134 +42,184 @@ function Workspace({ session }: { session: Session }) {
   const noReaders = useQuery({ queryKey: [...queryKey, 'no-readers'], queryFn: ({ signal }) => operationsApi.noReaders(signal), retry: false })
   const [confirm, setConfirm] = useState<Confirm | null>(null)
   const [message, setMessage] = useState('')
+  const [tab, setTab] = useState('')
   const refresh = async () => {
     await client.invalidateQueries({ queryKey: workspaceKey(session) })
     setMessage('처리 결과를 갱신했습니다.')
   }
   const queries = [jobs, policies, succession, pipelines]
 
-  return <div className={styles.page}>
-    <header className={styles.heading}><h1>운영 관리</h1><Button onClick={() => void refresh()}>다시 조회</Button></header>
-    {queries.every((query) => query.isPending) && <LoadingState label="운영 정보 조회 중" />}
+  const tabs: { id: string; label: string; content: ReactNode }[] = []
+  if (pipelines.data) tabs.push({ id: 'pipeline', label: '파이프라인·평가 관문', content: <Pipelines value={pipelines.data} confirm={setConfirm} /> })
+  if (emergency.data) tabs.push({ id: 'emergency', label: '긴급 열람', content: <EmergencyRequests value={emergency.data} confirm={setConfirm} /> })
+  if (noReaders.data) tabs.push({ id: 'orphan', label: '볼 수 있는 사람이 없는 자료', content: <NoReaders value={noReaders.data} confirm={setConfirm} /> })
+  if (jobs.data?.canRetry) tabs.push({ id: 'retry', label: '실패 작업 재처리', content: <Jobs value={jobs.data.jobs} confirm={setConfirm} /> })
+  if (policies.data) tabs.push({ id: 'acl', label: '권한 변경 승인 대기', content: <Policies value={policies.data} confirm={setConfirm} /> })
+  if (jobs.data) tabs.push({ id: 'dist', label: '배포 현황', content: <Distributions value={jobs.data.distributions} confirm={setConfirm} /> })
+  if (succession.data) tabs.push({ id: 'org', label: '조직 승계', content:
+    <Successions session={session} value={succession.data} confirm={setConfirm} refresh={refresh} /> })
+  const selected = tabs.some((item) => item.id === tab) ? tab : tabs[0]?.id ?? ''
+
+  return <main className="studio-canvas">
+    <div className="row-between">
+      <div>
+        <div className="page-crumb">운영 / 정책 · 감사 · 파이프라인</div>
+        <h1 className="page-h1">운영 관리</h1>
+      </div>
+      <div className="row-inline">
+        <Chip tone="security">메타데이터 전용 · 문서·VOC 본문 비노출</Chip>
+        <Button size="sm" onClick={() => void refresh()}>다시 조회</Button>
+      </div>
+    </div>
+    {queries.some((query) => query.isPending) && !tabs.length && <LoadingState label="운영 정보 조회 중" />}
     {queries.every((query) => query.isError && !visible(query.error)) && <Notice>현재 소속에서 사용할 수 있는 운영 기능이 없습니다.</Notice>}
     {queries.map((query, index) => query.isError && visible(query.error)
       ? <Notice key={index} tone="danger">{errorText(query.error)}</Notice> : null)}
     {message && <Notice tone="success" announce>{message}</Notice>}
-    {jobs.data && <>
-      {jobs.data.canRetry && <section className={styles.panel}>
-        <h2 className={styles.panelHeading}>처리 작업</h2>
-        <div className={styles.body}>
-          {!jobs.data.jobs.length && <p>조회할 수 있는 작업이 없습니다.</p>}
-          {jobs.data.jobs.map((job) => <div key={job.id} className={styles.row}>
-            <div className={styles.text}><strong>{job.event} · {job.state}</strong>
-              <p>{job.id} · 시도 {job.attempts}회{job.error && ' · ' + job.error}</p>
-            </div>
-            {job.state === 'FAILED' && ['ParseRequested', 'IndexRequested', 'KnowledgeIndexRequested', 'PipelineDocumentReindex', 'PipelineKnowledgeReindex', 'VoiceIntakeRequested'].includes(job.event)
-              && job.error !== 'VOICE_REVIEW_REQUIRED' && <Button onClick={() => setConfirm({
-                title: '실패 작업 재처리', path: '/jobs/' + job.id + '/retry', body: {},
-              })}>재처리</Button>}
-          </div>)}
-        </div>
-      </section>}
-      <section className={styles.panel}>
-        <h2 className={styles.panelHeading}>배포 현황</h2>
-        <div className={styles.body}>
-          {!jobs.data.distributions.length && <p>조회할 수 있는 배포가 없습니다.</p>}
-          {jobs.data.distributions.map((row) => <div className={styles.row} key={row.id}>
-            <div className={styles.text}><strong>{row.state} · {row.trigger}</strong>
-              <p>{row.id} · 전달 {row.delivered} · 실패 {row.failed} · 확인 {row.acknowledged}</p>
-            </div>
-            {['FAILED', 'PARTIAL_FAILED'].includes(row.state) && <Button onClick={() => setConfirm({
-              title: '배포 실패 건 재전달', path: '/distributions/' + row.id + '/redeliver', body: {},
-            })}>재전달</Button>}
-          </div>)}
-        </div>
-      </section>
-    </>}
-    {policies.data && <section className={styles.panel}>
-      <h2 className={styles.panelHeading}>권한 변경 승인</h2>
-      <div className={styles.body}>
-        {!policies.data.length && <p>권한 변경 요청이 없습니다.</p>}
-        {policies.data.map((request) => <article className={styles.section} key={request.id}>
-          <strong>{request.type} · {request.state}</strong><p className={styles.text}>{request.resourceId} · {request.reason}</p>
-          {request.edit && <ul>
-            {request.edit.detach && <li>상속 해제</li>}
-            {request.edit.add?.map((rule, index) => <li className={styles.text} key={'add' + index}>추가 {rule.principalId} · {rule.action} · {rule.effect}</li>)}
-            {request.edit.remove?.map((rule, index) => <li className={styles.text} key={'remove' + index}>삭제 {rule.principalId} · {rule.action} · {rule.effect}</li>)}
-          </ul>}
-          {request.move && <p className={styles.text}>대상 폴더 {request.move.target_folder_id ?? '최상위'}</p>}
-          {request.state === 'PENDING' && <div className={styles.actions}>
-            {[['APPROVE', '승인'], ['REJECT', '반려']].map(([decision, label]) => <Button key={decision} onClick={() => setConfirm({
-              title: '권한 변경 ' + label, path: '/policy-change-requests/' + request.id + '/decision',
-              body: { decision, expected_version: request.version },
-            })}>{label}</Button>)}
-          </div>}
-        </article>)}
-      </div>
-    </section>}
-    {!!noReaders.data?.length && <NoReaders value={noReaders.data} confirm={setConfirm} />}
-    {!!emergency.data?.length && <EmergencyRequests value={emergency.data} confirm={setConfirm} />}
-    {succession.data && <Successions session={session} value={succession.data} confirm={setConfirm} refresh={refresh} />}
-    {pipelines.data && <Pipelines value={pipelines.data} confirm={setConfirm} />}
+    {tabs.length > 0 && <Tabs label="운영 관리 탭" tabs={tabs} selected={selected} onSelect={setTab} />}
     {confirm && <ConfirmOperation value={confirm} onClose={() => setConfirm(null)} onDone={async () => {
       setConfirm(null)
       await refresh()
     }} />}
-  </div>
+  </main>
+}
+
+function Card({ title, meta, children, action }: { title: string; meta?: string; children: ReactNode; action?: ReactNode }) {
+  return <section className="card">
+    <div className="card__head"><h2 className="card__title">{title}</h2>
+      {action ?? (meta && <span className="card__meta">{meta}</span>)}</div>
+    {children}
+  </section>
+}
+
+const retryable = ['ParseRequested', 'IndexRequested', 'KnowledgeIndexRequested', 'PipelineDocumentReindex', 'PipelineKnowledgeReindex',
+  'VoiceIntakeRequested']
+const jobStates: Record<string, 'danger' | 'success' | 'primary' | 'neutral'> = {
+  FAILED: 'danger', DONE: 'success', RUNNING: 'primary', PENDING: 'neutral',
+}
+
+function Jobs({ value, confirm }: { value: Job[]; confirm: ConfirmFn }) {
+  return <Card title="실패 작업 재처리" meta="파싱·색인·배포 작업의 오류 코드만 표시">
+    {!value.length ? <EmptyState title="조회할 수 있는 작업이 없습니다." description="실패한 작업이 생기면 표시됩니다." />
+      : <div className="table-scroll"><table className="ledger-table">
+        <caption className="sr-only">처리 작업</caption>
+        <thead><tr><th scope="col">작업</th><th scope="col">상태</th><th scope="col">시도</th><th scope="col">오류</th>
+          <th scope="col">등록 시각</th><th scope="col"><span className="sr-only">동작</span></th></tr></thead>
+        <tbody>{value.map((job) => <tr key={job.id}>
+          <td><strong>{job.event}</strong><div className="board-row__meta">{job.resourceType} · <span className="code-id">{job.resourceId}</span></div></td>
+          <td><Chip tone={jobStates[job.state] ?? 'neutral'}>{job.state}</Chip></td>
+          <td>{job.attempts}회</td>
+          <td>{job.error ?? '-'}</td>
+          <td>{formatDateTime(job.createdAt)}</td>
+          <td>{job.state === 'FAILED' && retryable.includes(job.event) && job.error !== 'VOICE_REVIEW_REQUIRED'
+            && <Button size="sm" onClick={() => confirm({ title: '실패 작업 재처리', path: '/jobs/' + job.id + '/retry', body: {} })}>재처리</Button>}</td>
+        </tr>)}</tbody>
+      </table></div>}
+  </Card>
+}
+
+function Distributions({ value, confirm }: { value: Distribution[]; confirm: ConfirmFn }) {
+  return <Card title="지식 배포 현황" meta="부서 지식함 전달·열람 확인 메타데이터">
+    {!value.length ? <EmptyState title="조회할 수 있는 배포가 없습니다." description="지식이 게시되면 배포 기록이 생깁니다." />
+      : <div className="table-scroll"><table className="ledger-table">
+        <caption className="sr-only">배포 현황</caption>
+        <thead><tr><th scope="col">배포</th><th scope="col">상태</th><th scope="col">전달</th><th scope="col">실패</th>
+          <th scope="col">열람 확인</th><th scope="col"><span className="sr-only">동작</span></th></tr></thead>
+        <tbody>{value.map((row) => <tr key={row.id}>
+          <td><strong>{row.trigger}</strong><div className="board-row__meta">{formatDateTime(row.createdAt)}</div></td>
+          <td><Chip tone={row.state.includes('FAILED') ? 'danger' : row.state === 'DELIVERED' ? 'success' : 'neutral'}>{row.state}</Chip></td>
+          <td>{row.delivered}</td><td>{row.failed}</td><td>{row.acknowledged}</td>
+          <td>{['FAILED', 'PARTIAL_FAILED'].includes(row.state) && <Button size="sm" onClick={() => confirm({
+            title: '배포 실패 건 재전달', path: '/distributions/' + row.id + '/redeliver', body: {},
+          })}>재전달</Button>}</td>
+        </tr>)}</tbody>
+      </table></div>}
+  </Card>
+}
+
+function Policies({ value, confirm }: { value: PolicyRequest[]; confirm: ConfirmFn }) {
+  return <Card title="권한 변경 승인 대기" meta="대상과 변경 방향만 표시">
+    {!value.length ? <EmptyState title="권한 변경 요청이 없습니다." description="승인이 필요한 권한 변경이 생기면 표시됩니다." />
+      : <ul className="flat-list">{value.map((request) => <li key={request.id} className="flat-list__item">
+        <div className="flat-list__main">
+          <span className="flat-list__title">{request.type} · <span className="code-id">{request.resourceId}</span></span>
+          <span className="flat-list__meta">{request.reason}</span>
+          {request.edit && <span className="flat-list__meta">
+            {request.edit.detach ? '상속 해제 · ' : ''}
+            {request.edit.add?.map((rule) => '추가 ' + rule.principalId + ' ' + rule.action + ' ' + rule.effect).join(', ')}
+            {request.edit.remove?.length ? ' · ' + request.edit.remove.map((rule) => '삭제 ' + rule.principalId + ' ' + rule.action).join(', ') : ''}
+          </span>}
+          {request.move && <span className="flat-list__meta">대상 폴더 {request.move.target_folder_id ?? '최상위'}</span>}
+        </div>
+        {request.state === 'PENDING' ? <div className="row-inline">
+          <Button size="sm" variant="primary" onClick={() => confirm({ title: '권한 변경 승인',
+            path: '/policy-change-requests/' + request.id + '/decision', body: { decision: 'APPROVE', expected_version: request.version } })}>승인</Button>
+          <Button size="sm" variant="danger" onClick={() => confirm({ title: '권한 변경 반려',
+            path: '/policy-change-requests/' + request.id + '/decision', body: { decision: 'REJECT', expected_version: request.version } })}>반려</Button>
+        </div> : <Chip tone="neutral">{request.state}</Chip>}
+      </li>)}</ul>}
+  </Card>
 }
 
 const resolutions = [['SUCCESSION', '승계 적용 기록'], ['POLICY_CHANGE', '권한 재설정 기록'], ['RETIRED', '폐기 기록']] as const
 
-function NoReaders({ value, confirm }: { value: NoReaderItem[]; confirm: (value: Confirm) => void }) {
-  return <section className={styles.panel}>
-    <h2 className={styles.panelHeading}>볼 수 있는 사람이 없는 자료</h2>
-    <div className={styles.body}>
-      <p>관리 정보만 보입니다. 승계·권한 재설정·폐기를 적용한 뒤 처리 결과를 기록하고, 본문 확인이 꼭 필요하면 긴급 열람을 신청합니다.</p>
-      {value.map((item) => <article className={styles.section} key={item.id}>
-        <strong>{item.title ?? item.resourceType + ' ' + item.resourceId}</strong>
-        <p className={styles.text}>소유 부서 {item.ownerDepartment ?? '-'} · 등급 {item.classification ?? '-'} · {item.detectedBy} · {formatDateTime(item.detectedAt)}</p>
-        <div className={styles.actions}>
-          {resolutions.map(([resolution, label]) => <Button key={resolution} onClick={() => confirm({
+function NoReaders({ value, confirm }: { value: NoReaderItem[]; confirm: ConfirmFn }) {
+  return <Card title="볼 수 있는 사람이 없는 자료" meta="열람 가능 권한자 0명 · 본문 비노출">
+    {!value.length ? <EmptyState title="해당 자료가 없습니다." description="부서 폐지나 발령 해제로 읽을 사람이 없어진 자료가 생기면 표시됩니다." />
+      : <ul className="flat-list">{value.map((item) => <li key={item.id} className="flat-list__item">
+        <div className="flat-list__main">
+          <span className="flat-list__title">{item.title ?? item.resourceType + ' ' + item.resourceId}</span>
+          <span className="flat-list__meta">소유 부서 {item.ownerDepartment ?? '-'} · 등급 {level(item.classification)} · {item.detectedBy} · {formatDateTime(item.detectedAt)}</span>
+        </div>
+        <div className="row-inline">
+          {resolutions.map(([resolution, label]) => <Button key={resolution} size="sm" onClick={() => confirm({
             title: label, path: '/admin/no-reader-items/' + item.id + '/resolve', body: { resolution }, reasonKey: 'note',
           })}>{label}</Button>)}
-          {item.canRequestEmergency && <Button onClick={() => confirm({
+          {item.canRequestEmergency && <Button size="sm" variant="ghost" onClick={() => confirm({
             title: '긴급 열람 신청(4시간, 보기만 가능)', path: '/emergency-access-requests',
             body: { resource_id: item.resourceId, minutes: 240 },
           })}>긴급 열람 신청</Button>}
         </div>
-      </article>)}
-    </div>
-  </section>
+      </li>)}</ul>}
+  </Card>
 }
 
-const emergencyStates: Record<string, string> = {
-  REQUESTED: '승인 대기', APPROVED: '열람 중', REJECTED: '반려', REVOKED: '회수', CANCELLED: '취소',
+const emergencyStates: Record<string, [string, 'warning' | 'primary' | 'danger' | 'neutral']> = {
+  REQUESTED: ['승인 대기', 'warning'], APPROVED: ['열람 중', 'primary'], REJECTED: ['반려', 'danger'],
+  REVOKED: ['회수', 'neutral'], CANCELLED: ['취소', 'neutral'],
 }
 
-function EmergencyRequests({ value, confirm }: { value: EmergencyAccess[]; confirm: (value: Confirm) => void }) {
-  return <section className={styles.panel}>
-    <h2 className={styles.panelHeading}>긴급 열람</h2>
-    <div className={styles.body}>
-      <p>승인되면 만료 시각까지 그 자료를 직접 열어 보기만 할 수 있습니다. 검색·AI 답변 근거·다운로드에는 쓰이지 않고 열 때마다 기록됩니다.</p>
-      {value.map((item) => <article className={styles.section} key={item.id}>
-        <strong>{item.expired ? '만료' : emergencyStates[item.state] ?? item.state} · {item.requester}</strong>
-        <p className={styles.text}>{item.resourceType} {item.resourceId} · 소유 부서 {item.ownerDepartment ?? '-'} · 등급 {item.classification ?? '-'}</p>
-        <p className={styles.text}>사유 {item.reason} · {item.minutes}분{item.expiresAt && ' · 만료 ' + formatDateTime(item.expiresAt)}</p>
-        <div className={styles.actions}>
-          {item.canDecide && [['APPROVE', '승인'], ['REJECT', '반려']].map(([decision, label]) => <Button key={decision} onClick={() => confirm({
-            title: '긴급 열람 ' + label, path: '/emergency-access-requests/' + item.id + '/decision',
-            body: { decision, expected_version: item.rowVersion },
-          })}>{label}</Button>)}
-          {item.canRevoke && <Button onClick={() => confirm({
-            title: '긴급 열람 회수', path: '/emergency-access-requests/' + item.id + '/revoke', body: { expected_version: item.rowVersion },
-          })}>회수</Button>}
-          {item.canCancel && <Button onClick={() => confirm({
-            title: '긴급 열람 신청 취소', path: '/emergency-access-requests/' + item.id + '/cancel', body: { expected_version: item.rowVersion },
-          })}>신청 취소</Button>}
-        </div>
-      </article>)}
-    </div>
-  </section>
+function EmergencyRequests({ value, confirm }: { value: EmergencyAccess[]; confirm: ConfirmFn }) {
+  return <Card title="긴급 열람 (신청·승인·회수)" meta="본문 미노출 · 사유/기한 필수">
+    <div className="card__body"><p className="card__meta">관리자라도 역할만으로 본문을 볼 수 없습니다. 승인되면 만료 시각까지 그 자료를 직접 열어 보기만
+      할 수 있고, 검색·AI 답변 근거·다운로드에는 쓰이지 않으며 열 때마다 기록됩니다.</p></div>
+    {!value.length ? <EmptyState title="긴급 열람 기록이 없습니다." description="긴급 열람을 신청하면 표시됩니다." />
+      : <ul className="flat-list">{value.map((item) => {
+        const [label, tone] = item.expired ? ['만료', 'neutral' as const] : emergencyStates[item.state] ?? [item.state, 'neutral' as const]
+        return <li key={item.id} className="flat-list__item">
+          <div className="flat-list__main">
+            <span className="flat-list__title">대상 ID: <span className="code-id">{item.resourceId}</span> · {item.reason}</span>
+            <span className="flat-list__meta">신청 {item.requester} · {item.resourceType} · 소유 부서 {item.ownerDepartment ?? '-'} · 등급 {level(item.classification)}
+              {' · '}{item.minutes}분{item.expiresAt ? ' · 만료 ' + formatDateTime(item.expiresAt) : ''}</span>
+          </div>
+          <div className="row-inline">
+            <Chip tone={tone}>{label}</Chip>
+            {item.canDecide && <>
+              <Button size="sm" onClick={() => confirm({ title: '긴급 열람 승인', path: '/emergency-access-requests/' + item.id + '/decision',
+                body: { decision: 'APPROVE', expected_version: item.rowVersion } })}>승인</Button>
+              <Button size="sm" variant="danger" onClick={() => confirm({ title: '긴급 열람 반려', path: '/emergency-access-requests/' + item.id + '/decision',
+                body: { decision: 'REJECT', expected_version: item.rowVersion } })}>반려</Button>
+            </>}
+            {item.canRevoke && <Button size="sm" variant="danger" onClick={() => confirm({
+              title: '긴급 열람 회수', path: '/emergency-access-requests/' + item.id + '/revoke', body: { expected_version: item.rowVersion },
+            })}>회수</Button>}
+            {item.canCancel && <Button size="sm" variant="ghost" onClick={() => confirm({
+              title: '긴급 열람 신청 취소', path: '/emergency-access-requests/' + item.id + '/cancel', body: { expected_version: item.rowVersion },
+            })}>신청 취소</Button>}
+          </div>
+        </li>
+      })}</ul>}
+  </Card>
 }
 
 function ConfirmOperation({ value, onClose, onDone }: { value: Confirm; onClose: () => void; onDone: () => Promise<void> }) {
@@ -181,19 +237,19 @@ function ConfirmOperation({ value, onClose, onDone }: { value: Confirm; onClose:
     catch (problem) { setError(errorText(problem)) }
   }
   return <Dialog open title={value.title} onClose={() => { if (!mutation.isPending) onClose() }}>
-    <form className={styles.form} onSubmit={(event) => void submit(event)}>
+    <form className="form-stack" onSubmit={(event) => void submit(event)}>
       <FormField id="operation-reason" label="사유" required>
         {(props) => <Textarea {...props} name="reason" required maxLength={1000} />}
       </FormField>
       {error && <Notice tone="danger" announce>{error}</Notice>}
-      <div className={styles.formActions}><Button onClick={onClose} disabled={mutation.isPending}>닫기</Button>
+      <div className="form-actions"><Button onClick={onClose} disabled={mutation.isPending}>닫기</Button>
         <Button type="submit" variant="primary" busy={mutation.isPending}>확인</Button></div>
     </form>
   </Dialog>
 }
 
 function Successions({ session, value, confirm, refresh }: {
-  session: Session; value: SuccessionDashboard; confirm: (value: Confirm) => void; refresh: () => Promise<void>
+  session: Session; value: SuccessionDashboard; confirm: ConfirmFn; refresh: () => Promise<void>
 }) {
   const [selected, select] = useState('')
   const [error, setError] = useState('')
@@ -223,88 +279,110 @@ function Successions({ session, value, confirm, refresh }: {
     finally { setCreating(false) }
   }
 
-  return <section className={styles.panel}>
-    <h2 className={styles.panelHeading}>폐지 부서 승계</h2>
-    <div className={styles.body}>
-      {value.canManage && <form className={styles.form} onSubmit={(event) => void submit(event)}>
-        {([['source', '폐지 부서'], ['successor', '승계 부서']] as const).map(([id, label]) =>
-          <FormField key={id} id={'succession-' + id} label={label} required>
-            {(props) => <Select {...props} name={id} required defaultValue="">
-              <option value="" disabled>부서 선택</option>
-              {value.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </Select>}
-          </FormField>)}
+  return <div className="stack">
+    {value.canManage && <Card title="승계 요청 등록" meta="폴더·지식·진행 중 VOC 이슈의 담당 부서 승계">
+      <form className="card__body form-stack" onSubmit={(event) => void submit(event)}>
+        <div className="split-2">
+          {([['source', '폐지 부서'], ['successor', '승계 부서']] as const).map(([id, label]) =>
+            <FormField key={id} id={'succession-' + id} label={label} required>
+              {(props) => <Select {...props} name={id} required defaultValue="">
+                <option value="" disabled>부서 선택</option>
+                {value.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </Select>}
+            </FormField>)}
+        </div>
         <FormField id="succession-date" label="적용 시각" required>
           {(props) => <TextInput {...props} name="effective" type="datetime-local" defaultValue={localDateTime()} required />}
         </FormField>
-        <div><Button type="submit" busy={creating}>승계 요청 등록</Button></div>
         {error && <Notice tone="danger" announce>{error}</Notice>}
-      </form>}
-      {value.events.map((event) => <article key={event.id} className={styles.section}>
-        <strong className={styles.text}>{name(event.source)} → {name(event.successor)} · {event.state}</strong>
-        <p>{formatDateTime(event.effectiveAt)}{event.resources != null && ' · 관리 대상 ' + event.resources + '건 · 제한 검토 ' + event.highClass + '건'}</p>
-        <div className={styles.actions}>
-          {event.state === 'DRAFT' && value.canManage && <Button onClick={() => move(event, 'preview', '승계 영향 미리보기')}>영향 미리보기</Button>}
-          {event.state === 'PREVIEWED' && <>
-            <Button onClick={() => move(event, 'approvals', '소유 부서 승인', 'SOURCE_OWNER')}>소유 부서 승인</Button>
-            {value.canApprovePolicy && <Button onClick={() => move(event, 'approvals', '정책 승인', 'POLICY')}>정책 승인</Button>}
-          </>}
-          {event.state === 'APPROVED' && value.canManage && <Button onClick={() => move(event, 'apply', '승계 적용')}>적용</Button>}
-          {event.state === 'APPLIED' && <Button onClick={() => select(selected === event.id ? '' : event.id)}>관리 대상 확인</Button>}
-          {value.canManage && ['DRAFT', 'PREVIEWED', 'APPROVED'].includes(event.state)
-            && <Button onClick={() => move(event, 'cancel', '승계 요청 취소')}>요청 취소</Button>}
-        </div>
-      </article>)}
-      {selected && <div>{entries.isPending && <LoadingState label="관리 대상 조회 중" />}
+        <div className="form-actions"><Button type="submit" variant="primary" busy={creating}>승계 요청 등록</Button></div>
+      </form>
+    </Card>}
+    <Card title="조직 승계 진행">
+      {!value.events.length ? <EmptyState title="승계 요청이 없습니다." description="부서가 폐지되면 승계 요청을 등록해 주세요." />
+        : <ul className="flat-list">{value.events.map((event) => <li key={event.id} className="flat-list__item">
+          <div className="flat-list__main">
+            <span className="flat-list__title">{name(event.source)} → {name(event.successor)}</span>
+            <span className="flat-list__meta">{formatDateTime(event.effectiveAt)}{event.resources != null
+              && ' · 관리 대상 ' + event.resources + '건 · 제한 검토 ' + event.highClass + '건'}</span>
+          </div>
+          <div className="row-inline">
+            <Chip tone={event.state === 'APPLIED' ? 'success' : event.state === 'CANCELLED' ? 'neutral' : 'warning'}>{event.state}</Chip>
+            {event.state === 'DRAFT' && value.canManage && <Button size="sm" onClick={() => move(event, 'preview', '승계 영향 미리보기')}>영향 미리보기</Button>}
+            {event.state === 'PREVIEWED' && <>
+              <Button size="sm" onClick={() => move(event, 'approvals', '소유 부서 승인', 'SOURCE_OWNER')}>소유 부서 승인</Button>
+              {value.canApprovePolicy && <Button size="sm" onClick={() => move(event, 'approvals', '정책 승인', 'POLICY')}>정책 승인</Button>}
+            </>}
+            {event.state === 'APPROVED' && value.canManage && <Button size="sm" variant="primary" onClick={() => move(event, 'apply', '승계 적용')}>적용</Button>}
+            {event.state === 'APPLIED' && <Button size="sm" onClick={() => select(selected === event.id ? '' : event.id)}>관리 대상 확인</Button>}
+            {value.canManage && ['DRAFT', 'PREVIEWED', 'APPROVED'].includes(event.state)
+              && <Button size="sm" variant="ghost" onClick={() => move(event, 'cancel', '승계 요청 취소')}>요청 취소</Button>}
+          </div>
+        </li>)}</ul>}
+      {selected && <div className="card__body stack">
+        {entries.isPending && <LoadingState label="관리 대상 조회 중" />}
         {entries.isError && <Notice tone="danger">{errorText(entries.error)}</Notice>}
-        {entries.data?.map((item) => <p key={item.resourceId} className={styles.text}>
-          {item.resourceType} · {item.resourceId} · 등급 {item.classificationLevel ?? '미지정'} · {item.state}
-        </p>)}
+        {entries.data?.map((item) => <span key={item.resourceId} className="card__meta">
+          {item.resourceType} · <span className="code-id">{item.resourceId}</span> · 등급 {level(item.classificationLevel)} · {item.state}
+        </span>)}
       </div>}
-    </div>
-  </section>
+    </Card>
+  </div>
 }
 
-function Pipelines({ value, confirm }: { value: PipelineDashboard; confirm: (value: Confirm) => void }) {
+function Pipelines({ value, confirm }: { value: PipelineDashboard; confirm: ConfirmFn }) {
   const [selected, setSelected] = useState('')
   const [run, setRun] = useState('')
-  const active = value.pipelines.find((pipeline) => pipeline.id === value.active)?.code ?? value.active
+  const code = (id: string | null) => value.pipelines.find((pipeline) => pipeline.id === id)?.code ?? id ?? '미설정'
   const eligible = value.runs.filter((item) => item.pipeline === selected && item.verdict === 'PASS'
     && item.split === 'HOLDOUT' && item.securityPassed && item.leaks === 0)
   const rollback = value.history.some((item) => item.version === selected && item.kind === 'ACTIVATE')
-  return <section className={styles.panel}>
-    <h2 className={styles.panelHeading}>검색 파이프라인과 평가</h2>
-    <div className={styles.body}>
-      <p>활성 버전 {active ?? '미설정'}</p>
-      <FormField id="pipeline-version" label="파이프라인">
-        {(props) => <Select {...props} value={selected} onChange={(event) => { setSelected(event.target.value); setRun('') }}>
-          <option value="">버전 선택</option>
-          {value.pipelines.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.backend}</option>)}
-        </Select>}
-      </FormField>
-      {selected && selected !== value.active && <>
-        <FormField id="pipeline-run" label="통과한 검증 실행">
-          {(props) => <Select {...props} value={run} onChange={(event) => setRun(event.target.value)}>
-            <option value="">평가 선택</option>
-            {eligible.map((item) => <option key={item.id} value={item.id}>{item.task} · {item.id}</option>)}
-          </Select>}
-        </FormField>
-        <div className={styles.actions}>
-          <Button disabled={!run} onClick={() => confirm({ title: '검색 파이프라인 활성화',
-            path: '/pipelines/' + selected + '/activate', body: { expected_active_version: value.active, gate_eval_run_id: run } })}>활성화</Button>
-          <Button disabled={!rollback} onClick={() => confirm({ title: '검색 파이프라인 롤백',
-            path: '/pipelines/' + selected + '/rollback', body: { expected_active_version: value.active } })}>롤백</Button>
+  return <>
+    <Card title="내부 AI 파이프라인 구성 · 평가 관문" meta={'현재 활성 ' + code(value.active)}>
+      <div className="card__body form-stack">
+        <div className="split-2">
+          <FormField id="pipeline-version" label="구성 버전">
+            {(props) => <Select {...props} value={selected} onChange={(event) => { setSelected(event.target.value); setRun('') }}>
+              <option value="">버전 선택</option>
+              {value.pipelines.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.backend}{item.id === value.active ? ' (활성)' : ''}</option>)}
+            </Select>}
+          </FormField>
+          {selected && selected !== value.active && <FormField id="pipeline-run" label="통과한 검증 실행 (HOLDOUT · 권한 누출 0건)">
+            {(props) => <Select {...props} value={run} onChange={(event) => setRun(event.target.value)}>
+              <option value="">평가 선택</option>
+              {eligible.map((item) => <option key={item.id} value={item.id}>{item.task} · {item.id}</option>)}
+            </Select>}
+          </FormField>}
         </div>
-      </>}
-      {value.runs.filter((item) => !selected || item.pipeline === selected).map((item) => <details key={item.id} className={styles.section}>
-        <summary>{item.task} · {item.split} · {item.verdict}</summary>
-        <p className={styles.text}>{item.id} · ACL 누출 {item.leaks ?? '미측정'} · 보안 {item.securityPassed === null ? '미측정' : item.securityPassed ? '통과' : '실패'}</p>
-        {item.metrics && <p className={styles.text}>지표 {item.metrics}</p>}
-        {item.criteria && <p className={styles.text}>평가 기준 {item.criteria}</p>}
-      </details>)}
-      {value.history.map((item) => <p key={item.id} className={styles.text}>
-        {item.kind} · {formatDateTime(item.time)} · {value.pipelines.find((pipeline) => pipeline.id === item.version)?.code ?? item.version} · {item.reason}
-      </p>)}
-    </div>
-  </section>
+        {selected && selected !== value.active && <div className="form-actions">
+          <Button size="sm" disabled={!rollback} onClick={() => confirm({ title: '검색 파이프라인 롤백',
+            path: '/pipelines/' + selected + '/rollback', body: { expected_active_version: value.active } })}>롤백</Button>
+          <Button size="sm" variant="primary" disabled={!run} onClick={() => confirm({ title: '검색 파이프라인 활성화',
+            path: '/pipelines/' + selected + '/activate', body: { expected_active_version: value.active, gate_eval_run_id: run } })}>
+            {run ? code(selected) + ' 활성화' : '활성화 불가 (통과한 평가 없음)'}</Button>
+        </div>}
+      </div>
+      {value.runs.length > 0 && <div className="table-scroll"><table className="ledger-table">
+        <caption className="sr-only">평가 실행</caption>
+        <thead><tr><th scope="col">구성 버전</th><th scope="col">평가</th><th scope="col">평가 관문</th>
+          <th scope="col">권한 누출 검사</th><th scope="col">보안</th></tr></thead>
+        <tbody>{value.runs.filter((item) => !selected || item.pipeline === selected).map((item) => <tr key={item.id}
+          className={item.pipeline === value.active ? 'is-selected' : undefined}>
+          <td><span className="code-id">{code(item.pipeline)}</span>{item.pipeline === value.active && <> <Chip tone="primary">활성 사용 중</Chip></>}</td>
+          <td><strong>{item.task}</strong><div className="board-row__meta">{item.split}{item.metrics ? ' · ' + item.metrics : ''}</div></td>
+          <td><Chip tone={item.verdict === 'PASS' ? 'success' : item.verdict === 'FAIL' ? 'danger' : 'neutral'}>{item.verdict}</Chip></td>
+          <td>{item.leaks == null ? '미측정' : item.leaks === 0 ? '권한 누출 0건' : <strong>권한 누출 {item.leaks}건 검출</strong>}</td>
+          <td>{item.securityPassed === null ? '미측정' : item.securityPassed ? '통과' : '실패'}</td>
+        </tr>)}</tbody>
+      </table></div>}
+    </Card>
+    {value.history.length > 0 && <Card title="활성화 이력">
+      <ul className="flat-list">{value.history.map((item) => <li key={item.id} className="flat-list__item">
+        <div className="flat-list__main">
+          <span className="flat-list__title">{item.kind} · {code(item.version)}</span>
+          <span className="flat-list__meta">{formatDateTime(item.time)} · {item.reason}</span>
+        </div>
+      </li>)}</ul>
+    </Card>}
+  </>
 }

@@ -9,7 +9,6 @@ import type { Session } from '../../session/api/sessionApi'
 import type { DocumentCommand, DocumentSummary, DocumentVersion } from '../api/documentsApi'
 import { documentFile } from '../model/documentFile'
 import { useDocumentCommand } from '../model/documents'
-import styles from './Documents.module.css'
 
 export type DocumentAction = ({ type: 'version' | 'retire' } | { type: 'publish' | 'unpublish'; version: DocumentVersion })
   & { revision: number }
@@ -71,8 +70,8 @@ function ActionForm({ session, document, action, onClose, onDone, onRefresh, onB
     }
   }
 
-  return <form className={styles.form} noValidate onSubmit={(event) => { event.preventDefault(); void submit() }}>
-    <p className={styles.title}>{document.title}{'version' in action && ' · v' + action.version.versionNumber}</p>
+  return <form className="form-stack" noValidate onSubmit={(event) => { event.preventDefault(); void submit() }}>
+    <p className="board-row__title">{document.title}{'version' in action && ' · v' + action.version.versionNumber}</p>
     {action.type === 'version' && <FormField id="new-version-file" label="파일" required error={fieldError} hint="PDF, DOCX, TXT · 최대 10 MiB">
       {(props) => <TextInput {...props} type="file" accept=".pdf,.docx,.txt" disabled={pending} required
         onChange={(event) => { key.current = undefined; setFile(event.target.files?.[0]); setFieldError('') }} />}
@@ -90,7 +89,7 @@ function ActionForm({ session, document, action, onClose, onDone, onRefresh, onB
       <Notice tone="danger" announce>{requestError}</Notice>
       <Button onClick={onRefresh}>상세 다시 조회</Button>
     </>}
-    <div className={styles.actions}>
+    <div className="form-actions">
       <Button disabled={pending} onClick={onClose}>취소</Button>
       <Button type="submit" variant={action.type === 'retire' ? 'danger' : 'primary'} busy={pending}>
         {labels[action.type]}

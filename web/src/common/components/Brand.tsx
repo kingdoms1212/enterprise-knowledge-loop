@@ -1,10 +1,12 @@
-import { Cloud, Repeat2 } from 'lucide-react'
-import styles from './Brand.module.css'
+import { Link } from 'react-router-dom'
 
+/** Rail brand from the final design: mark, name and the "내부 AI" badge. */
 export function Brand() {
-  return <div className={styles.brand}>
-    <span className={styles.brandMark} aria-hidden="true"><Cloud size={25} /><Repeat2 size={13} /></span>
-    <span><small className={styles.enterprise}>ENTERPRISE</small>Knowledge<br />Loop
-      <small className={styles.workspace}>AI WORKSPACE</small></span>
+  return <div className="rail-brand">
+    <Link to="/" className="rail-brand__left">
+      <span className="rail-brand__mark" aria-hidden="true">E</span>
+      <span className="rail-brand__name">EKL</span>
+    </Link>
+    <span className="rail-ai-badge"><span className="rail-ai-dot" aria-hidden="true" />내부 AI</span>
   </div>
 }

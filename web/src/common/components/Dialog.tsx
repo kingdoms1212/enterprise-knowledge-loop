@@ -1,11 +1,9 @@
-import { X } from 'lucide-react'
 import { useEffect, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Button } from './Button'
-import styles from './Surfaces.module.css'
 
-export function Dialog({ open, title, onClose, children }: {
-  open: boolean; title: string; onClose: () => void; children: ReactNode
+/** Native modal dialog styled like the design sheet's dialog (head · body). Focus returns to the trigger on close. */
+export function Dialog({ open, title, onClose, children, badge }: {
+  open: boolean; title: string; onClose: () => void; children: ReactNode; badge?: ReactNode
 }) {
   const element = useRef<HTMLDialogElement>(null)
   const titleId = useId()
@@ -19,15 +17,16 @@ export function Dialog({ open, title, onClose, children }: {
       if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus()
     }
   }, [open])
-
   return (
-    <dialog ref={element} aria-labelledby={titleId} className={styles.dialog}
+    <dialog ref={element} aria-labelledby={titleId} className="ekl-modal"
       onCancel={(event) => { event.preventDefault(); onClose() }}>
-      <header className={styles.head}>
-        <h2 id={titleId}>{title}</h2>
-        <Button aria-label="닫기" onClick={onClose}><X size={16} aria-hidden="true" /></Button>
-      </header>
-      <div className={styles.body}>{open ? children : null}</div>
+      <div className="dialog-preview__head">
+        <strong id={titleId}>{title}</strong>
+        <span className="row-inline">{badge}
+          <button type="button" className="btn btn--ghost btn--sm" aria-label="닫기" onClick={onClose}>×</button>
+        </span>
+      </div>
+      <div className="dialog-preview__body">{open ? children : null}</div>
     </dialog>
   )
 }

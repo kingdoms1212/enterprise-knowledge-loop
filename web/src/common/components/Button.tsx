@@ -1,20 +1,27 @@
 import type { ButtonHTMLAttributes } from 'react'
-import styles from './Controls.module.css'
+
+export type ButtonVariant = 'primary' | 'secondary' | 'ai' | 'danger' | 'danger-solid' | 'ghost' | 'link'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: 'primary' | 'secondary' | 'danger'
+  variant?: ButtonVariant
+  size?: 'sm'
   busy?: boolean
   busyLabel?: string
 }
 
+/** Design system button (final-ekl components.css `.btn`). One primary per screen. */
 export function Button({
-  variant = 'secondary', type = 'button', busy = false, busyLabel = '처리 중',
+  variant = 'secondary', size, type = 'button', busy = false, busyLabel = '처리 중…',
   disabled, children, className = '', ...props
 }: ButtonProps) {
+  const classes = ['btn', 'btn--' + variant, size ? 'btn--' + size : '', className].filter(Boolean).join(' ')
   return (
-    <button {...props} type={type} disabled={disabled || busy} aria-busy={busy || undefined}
-      className={[styles.button, variant === 'secondary' ? '' : styles[variant], className].join(' ')}>
+    <button {...props} type={type} disabled={disabled || busy} aria-busy={busy || undefined} className={classes}>
       {busy ? busyLabel : children}
     </button>
   )
+}
+
+export function buttonClass(variant: ButtonVariant = 'secondary', size?: 'sm') {
+  return ['btn', 'btn--' + variant, size ? 'btn--' + size : ''].filter(Boolean).join(' ')
 }

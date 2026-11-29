@@ -2,7 +2,7 @@ import { apiRequest } from '../../../common/api/client'
 
 export type KnowledgeCandidate = {
   id: string; signal: 'NO_EVIDENCE_REPEAT' | 'MULTI_DEPT' | 'IMPROVEMENT_FEEDBACK'
-  cases: { id: string; title: string }[]; createdAt: string; rowVersion: number; canPromote: boolean
+  issues: { id: string; title: string }[]; createdAt: string; rowVersion: number; canPromote: boolean
 }
 export type ReviewDue = {
   knowledgeId: string; versionId: string; title: string; versionNumber: number; reviewDueAt: string; rowVersion: number
@@ -10,9 +10,9 @@ export type ReviewDue = {
 
 export const knowledgeFollowUpApi = {
   candidates: (signal?: AbortSignal) => apiRequest<KnowledgeCandidate[]>('/knowledge-candidates', { signal }),
-  promote: (candidate: KnowledgeCandidate, caseId: string) =>
-    apiRequest<{ case_id: string }>('/knowledge-candidates/' + encodeURIComponent(candidate.id) + '/promote', {
-      method: 'POST', body: { case_id: caseId, expected_version: candidate.rowVersion },
+  promote: (candidate: KnowledgeCandidate, issueId: string) =>
+    apiRequest<{ issue_id: string }>('/knowledge-candidates/' + encodeURIComponent(candidate.id) + '/promote', {
+      method: 'POST', body: { issue_id: issueId, expected_version: candidate.rowVersion },
     }),
   dismiss: (candidate: KnowledgeCandidate, reason: string) =>
     apiRequest('/knowledge-candidates/' + encodeURIComponent(candidate.id) + '/dismiss', {

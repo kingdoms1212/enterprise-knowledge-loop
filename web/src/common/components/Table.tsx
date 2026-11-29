@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react'
-import styles from './Surfaces.module.css'
 
-export function Table<Row>({ label, rows, columns, rowKey }: {
+/** Ledger table from the design sheet; rows become cards under 760px (components.css). */
+export function Table<Row>({ label, rows, columns, rowKey, selected }: {
   label: string
   rows: readonly Row[]
   columns: readonly { key: string; heading: string; cell: (row: Row) => ReactNode }[]
   rowKey: (row: Row) => string
+  selected?: (row: Row) => boolean
 }) {
-  return <table className={styles.table}>
-    <caption className="visually-hidden">{label}</caption>
+  return <div className="table-scroll"><table className="ledger-table">
+    <caption className="sr-only">{label}</caption>
     <thead><tr>{columns.map((column) => <th key={column.key} scope="col">{column.heading}</th>)}</tr></thead>
-    <tbody>{rows.map((row) => <tr key={rowKey(row)}>
+    <tbody>{rows.map((row) => <tr key={rowKey(row)} className={selected?.(row) ? 'is-selected' : undefined}>
       {columns.map((column) => <td key={column.key}>{column.cell(row)}</td>)}
     </tr>)}</tbody>
-  </table>
+  </table></div>
 }

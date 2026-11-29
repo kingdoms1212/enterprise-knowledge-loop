@@ -10,7 +10,6 @@ import { FormField, Select, TextInput } from '../../../common/components/Fields'
 import type { Session } from '../../session/api/sessionApi'
 import { documentFile } from '../model/documentFile'
 import { usePolicyPreview, useUploadDocument } from '../model/documents'
-import styles from './Documents.module.css'
 
 const uploadSchema = z.object({
   title: z.string().trim().min(1, '문서 제목을 입력해 주세요.').max(255, '제목은 255자까지 입력할 수 있습니다.'),
@@ -61,7 +60,7 @@ function UploadForm({ session, department, folder, onClose, onUploaded }: Upload
     }
   }
 
-  return <form className={styles.form} noValidate onSubmit={handleSubmit(upload)}>
+  return <form className="form-stack" noValidate onSubmit={handleSubmit(upload)}>
     <FormField label="파일" id="document-file" required hint="PDF, DOCX, TXT · 최대 10 MiB" error={errors.files?.message}>
       {(props) => <TextInput {...props} {...register('files')} type="file" accept=".pdf,.docx,.txt" required />}
     </FormField>
@@ -77,7 +76,7 @@ function UploadForm({ session, department, folder, onClose, onUploaded }: Upload
         <option value="2">2 · 대외비</option><option value="3">3 · 제한</option>
       </Select>}
     </FormField>
-    <section aria-labelledby="upload-preview-title" className={styles.preview}>
+    <section aria-labelledby="upload-preview-title" className="callout callout--neutral">
       <h3 id="upload-preview-title">적용될 권한 미리보기</h3>
       {preview.isFetching && <p role="status">적용될 권한을 확인하는 중입니다.</p>}
       {preview.isError && <>
@@ -97,7 +96,7 @@ function UploadForm({ session, department, folder, onClose, onUploaded }: Upload
     </section>
     <Notice>등록한 문서는 파싱 대기 상태로 표시됩니다.</Notice>
     {errors.root?.message && <Notice tone="danger" announce>{errors.root.message}</Notice>}
-    <div className={styles.actions}>
+    <div className="form-actions">
       <Button onClick={onClose} disabled={isSubmitting}>취소</Button>
       <Button variant="primary" type="submit" disabled={!ready} busy={isSubmitting} busyLabel="등록 중"
         aria-describedby={!ready ? 'upload-preview-title' : undefined}>등록</Button>

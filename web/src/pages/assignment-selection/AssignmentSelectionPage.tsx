@@ -1,12 +1,11 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { apiErrorMessage, isAuthenticationError } from '../../common/api/client'
-import { Brand } from '../../common/components/Brand'
 import { Button } from '../../common/components/Button'
-import { EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
+import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/Feedback'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession, useSessionActions } from '../../features/session/model/session'
-import styles from '../AuthPages.module.css'
+import { AuthShell } from '../auth/AuthShell'
 
 export function AssignmentSelectionPage() {
   const { data: session } = useSession()
@@ -14,6 +13,7 @@ export function AssignmentSelectionPage() {
   return <AssignmentSelection key={session.contextRevision} session={session} />
 }
 
+/** Step 2 of design 01: the work assignment decides which documents, issues and approvals are visible. */
 function AssignmentSelection({ session }: { session: Session }) {
   const assignments = useAssignments(session)
   const actions = useSessionActions()
@@ -28,9 +28,9 @@ function AssignmentSelection({ session }: { session: Session }) {
     setError('')
     try {
       await actions.selectAssignment(selected, session)
-      navigate('/work', { replace: true })
-    } catch (error) {
-      setError(apiErrorMessage(error, '업무 소속이 먼저 변경되었습니다. 현재 소속을 다시 확인해 주세요.'))
+      navigate('/', { replace: true })
+    } catch (failure) {
+      setError(apiErrorMessage(failure, '업무 소속이 먼저 변경되었습니다. 현재 소속을 다시 확인해 주세요.'))
     } finally {
       setOperation(null)
     }
@@ -42,40 +42,48 @@ function AssignmentSelection({ session }: { session: Session }) {
     try {
       await actions.logout()
       navigate('/login', { replace: true })
-    } catch (error) {
-      setError(apiErrorMessage(error))
+    } catch (failure) {
+      setError(apiErrorMessage(failure))
     } finally {
       setOperation(null)
     }
   }
 
-  return <main className={styles.screen}>
-    <section className={styles.assignment} aria-labelledby="assignment-title">
-      <Brand />
-      <header><h1 id="assignment-title">업무 소속 선택</h1><p className={styles.description}>{session.displayName} 님이 이번 세션에서 사용할 소속을 선택해 주세요.</p></header>
-      {assignments.isPending && <LoadingState label="업무 소속 조회 중" />}
-      {assignments.isError && <Notice tone="danger" announce>{apiErrorMessage(assignments.error)}</Notice>}
-      {assignments.isError && <Button onClick={() => isAuthenticationError(assignments.error) ? actions.refresh() : assignments.refetch()}>다시 조회</Button>}
-      {assignments.isSuccess && assignments.data.length === 0 && <EmptyState title="선택할 수 있는 업무 소속이 없습니다." description="발령 상태를 조직 관리자에게 확인해 주세요." />}
-      {!!assignments.data?.length && <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void select() }}>
-        <fieldset className={styles.options} disabled={operation !== null}>
-          <legend>유효한 발령</legend>
-          {assignments.data.map((assignment) => <label className={styles.option} key={assignment.id}>
-            <input type="radio" name="assignment" value={assignment.id} checked={selected === assignment.id} onChange={() => setSelected(assignment.id)} required />
-            <span>{assignment.departmentName}</span><small>{assignment.assignmentType === 'PRIMARY' ? '본직' : '겸직'}</small>
-          </label>)}
-        </fieldset>
-        <div className={styles.actions}>
-          <Button type="submit" variant="primary" disabled={!selected || operation !== null} busy={operation === 'select'}
-            busyLabel="소속 확인 중" aria-describedby={!selected ? 'assignment-note' : undefined}>선택한 소속으로 시작</Button>
-          {!selected && <small id="assignment-note">유효한 발령을 선택해 주세요.</small>}
-        </div>
-      </form>}
+  return <AuthShell title="업무 소속 선택" step="assign">
+    <p className="card__meta">{session.displayName} 님으로 인증되었습니다. 지금 일할 업무 소속을 선택하세요.
+      로그인 후 상단 헤더에서도 언제든 전환할 수 있습니다.</p>
+    {assignments.isPending && <LoadingState label="업무 소속 조회 중" />}
+    {assignments.isError && <Notice tone="danger" announce action={<Button size="sm"
+      onClick={() => isAuthenticationError(assignments.error) ? actions.refresh() : assignments.refetch()}>다시 조회</Button>}>
+      {apiErrorMessage(assignments.error)}</Notice>}
+    {assignments.isSuccess && assignments.data.length === 0 && <EmptyState title="선택할 수 있는 업무 소속이 없습니다."
+      description="발령 상태를 조직 관리자에게 확인해 주세요." />}
+    {!!assignments.data?.length && <form className="stack" onSubmit={(event) => { event.preventDefault(); void select() }}>
+      <fieldset className="stack" disabled={operation !== null} style={{ border: 0, padding: 0, margin: 0 }}>
+        <legend className="sr-only">유효한 발령</legend>
+        {assignments.data.map((assignment) => <label key={assignment.id}
+          className={'assign-card' + (selected === assignment.id ? ' is-selected' : '')}>
+          <span className="row-inline">
+            <input type="radio" name="assignment" value={assignment.id} checked={selected === assignment.id}
+              onChange={() => setSelected(assignment.id)} required />
+            <span className="flat-list__main">
+              <span className="row-inline"><strong>{assignment.departmentName}</strong>
+                <Chip tone={assignment.assignmentType === 'PRIMARY' ? 'primary' : 'neutral'}>
+                  {assignment.assignmentType === 'PRIMARY' ? '본직' : '겸직'}</Chip></span>
+            </span>
+          </span>
+          {assignment.id === session.assignmentId && <Chip tone="neutral">현재</Chip>}
+        </label>)}
+      </fieldset>
       {error && <Notice tone="danger" announce>{error}</Notice>}
-      <div className={styles.actions}>
-        {session.assignmentId && <Button disabled={operation !== null} onClick={() => navigate('/work')}>업무로 돌아가기</Button>}
-        <Button busy={operation === 'logout'} disabled={operation !== null} onClick={logout}>로그아웃</Button>
+      <div className="row-between">
+        <span className="row-inline">
+          {session.assignmentId && <Button size="sm" variant="ghost" disabled={operation !== null} onClick={() => navigate('/')}>업무로 돌아가기</Button>}
+          <Button size="sm" variant="ghost" busy={operation === 'logout'} disabled={operation !== null} onClick={logout}>로그아웃</Button>
+        </span>
+        <Button type="submit" variant="primary" disabled={!selected || operation !== null} busy={operation === 'select'}
+          busyLabel="소속 확인 중">이 소속으로 시작</Button>
       </div>
-    </section>
-  </main>
+    </form>}
+  </AuthShell>
 }

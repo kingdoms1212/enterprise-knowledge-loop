@@ -1,35 +1,38 @@
-import { ArrowDownLeft, ArrowUpRight, Diamond, Files, Gauge, LibraryBig, Menu, Search, X } from 'lucide-react'
+import { BookMarked, CircleCheckBig, Clock3, FolderClosed, Gauge, House, Inbox, LayoutGrid, Search } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import type { FormEvent } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { apiErrorMessage } from '../../common/api/client'
 import { Brand } from '../../common/components/Brand'
 import { Button } from '../../common/components/Button'
-import { Badge, Notice } from '../../common/components/Feedback'
+import { Notice } from '../../common/components/Feedback'
+import { useOperationsCapabilities } from '../../features/operations/model/operations'
 import { useAssignments, useSession, useSessionActions } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
-import { useOperationsCapabilities } from '../../features/operations/model/operations'
 import { useWorkTabs } from '../../features/work-tabs/model/workTabs'
-import styles from './Layout.module.css'
 
-const navigation = [
+type NavItem = { path: string | null; label: string; icon: LucideIcon; end?: boolean }
+
+const navigation: { title: string; items: NavItem[] }[] = [
   { title: '업무', items: [
-    { path: '/work', label: '내 VOC 업무', icon: Gauge },
-    { path: '/voices', label: 'VOC 수신함', icon: ArrowDownLeft },
+    { path: '/', label: '업무 현황', icon: House, end: true },
+    { path: '/work', label: '내 업무', icon: LayoutGrid },
+    { path: '/issues', label: 'VOC 이슈', icon: Clock3 },
   ] },
   { title: '지식', items: [
-    { path: '/knowledge', label: '지식 작성·결재', icon: Diamond },
-    { path: '/department-inbox', label: '부서 지식함', icon: ArrowUpRight },
-    { path: '/query', label: '문서·지식 질의(AI)', icon: Search },
-    { path: '/documents', label: '문서함', icon: Files },
-    { path: null, label: '지식·문서 자산', icon: LibraryBig },
+    { path: '/query', label: '문서·지식 질의', icon: Search },
+    { path: '/documents', label: '문서함', icon: FolderClosed },
+    { path: '/knowledge', label: '지식 승인', icon: CircleCheckBig },
+    { path: '/department-inbox', label: '부서 지식함', icon: Inbox },
+    { path: null, label: '지식·문서 자산', icon: BookMarked },
   ] },
 ]
 
-const workTabs = [
-  ...navigation.flatMap(({ items }) => items).filter(({ path }) => path !== null),
-  { path: '/cases', label: 'VOC 처리' },
-  { path: '/operations', label: '운영 관리' },
-]
+const pageTabs: Record<string, string> = {
+  '/': '업무 현황', '/work': '내 업무', '/issues': 'VOC 이슈', '/query': '문서·지식 질의', '/documents': '문서함',
+  '/knowledge': '지식 승인', '/department-inbox': '부서 지식함', '/operations': '운영 관리',
+}
 
 export function AppLayout() {
   const { data: session } = useSession()
@@ -45,93 +48,124 @@ function Workspace({ session }: { session: Session }) {
   const actions = useSessionActions()
   const assignments = useAssignments(session)
   const canOperate = useOperationsCapabilities(session).data?.operations
-  const department = assignments.data?.find(({ id }) => id === session.assignmentId)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [loggingOut, setLoggingOut] = useState(false)
-  const [logoutError, setLogoutError] = useState('')
-  const activePage = workTabs.find((tab) => tab.path === location.pathname)
+  const current = assignments.data?.find(({ id }) => id === session.assignmentId)
+  const [error, setError] = useState('')
+  const [switching, setSwitching] = useState(false)
 
   useEffect(() => {
-    const match = workTabs.find((tab) => tab.path === location.pathname)
-    if (match?.path) useWorkTabs.getState().open({ path: match.path, label: match.label })
+    const label = pageTabs[location.pathname]
+    if (label) useWorkTabs.getState().open({ path: location.pathname, label })
   }, [location.pathname])
 
   async function logout() {
-    setLoggingOut(true)
-    setLogoutError('')
+    setError('')
     try {
       await actions.logout()
       navigate('/login', { replace: true })
-    } catch (error) {
-      setLogoutError(apiErrorMessage(error))
-    } finally {
-      setLoggingOut(false)
+    } catch (failure) {
+      setError(apiErrorMessage(failure))
     }
+  }
+
+  async function switchAssignment(id: string) {
+    if (id === session.assignmentId) return
+    setSwitching(true)
+    setError('')
+    // Leave the current screen first: it belongs to the old assignment and must not reopen as a tab afterwards.
+    navigate('/', { replace: true })
+    try {
+      await actions.selectAssignment(id, session)
+    } catch (failure) {
+      setError(apiErrorMessage(failure))
+    } finally {
+      setSwitching(false)
+    }
+  }
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const question = String(new FormData(event.currentTarget).get('q') ?? '').trim()
+    navigate(question ? '/query?q=' + encodeURIComponent(question) : '/query')
   }
 
   function closeTab(path: string) {
     useWorkTabs.getState().close(path)
-    if (location.pathname === path) {
-      const next = useWorkTabs.getState().tabs.at(-1)?.path ?? '/work'
-      navigate(next === path ? '/' : next)
+    if (location.pathname + location.search === path || location.pathname === path) {
+      navigate(useWorkTabs.getState().tabs.at(-1)?.path ?? '/')
     }
   }
 
-  return <div className={styles.shell}>
-    <a href="#main-content" className={styles.skip}>본문으로 건너뛰기</a>
-    <aside id="workspace-menu" className={styles.sidebar} data-open={menuOpen}>
+  const currentPath = location.pathname + location.search
+  return <div className="studio-shell">
+    <a href="#main-content" className="skip-link">본문으로 건너뛰기</a>
+    <aside className="studio-rail" aria-label="주 메뉴">
       <Brand />
-      <nav aria-label="업무 메뉴">
-        {navigation.map(({ title, items }) => <section className={styles.navGroup} key={title} aria-label={title}>
-          <p className={styles.navLabel}>{title}</p>
-          {items.map(({ path, label, icon: Icon }) => path
-            ? <NavLink className={styles.navLink} key={label} to={path} end onClick={() => setMenuOpen(false)}>
-              <Icon size={16} aria-hidden="true" />{label}
+      <nav className="rail-nav">
+        {navigation.map(({ title, items }) => <div className="rail-section" key={title}>
+          <p className="rail-section__label">{title}</p>
+          {items.map(({ path, label, icon: Icon, end }) => path
+            ? <NavLink key={label} to={path} end={end}
+              className={({ isActive }) => 'rail-item' + (isActive ? ' is-active' : '')}>
+              <Icon size={16} aria-hidden="true" /><span>{label}</span>
             </NavLink>
-            : <span className={styles.unavailable} key={label}>
-              <Icon size={16} aria-hidden="true" /><span>{label}<small>준비 중</small></span>
+            : <span key={label} className="rail-item" aria-disabled="true" title="준비 중">
+              <Icon size={16} aria-hidden="true" /><span>{label}</span>
             </span>)}
-        </section>)}
-        {canOperate && <section className={styles.navGroup} aria-label="관리">
-          <NavLink className={styles.navLink} to="/operations" onClick={() => setMenuOpen(false)}>
-            <Gauge size={16} aria-hidden="true" />운영 관리
+        </div>)}
+        {canOperate && <div className="rail-section">
+          <p className="rail-section__label">운영</p>
+          <NavLink to="/operations" className={({ isActive }) => 'rail-item' + (isActive ? ' is-active' : '')}>
+            <Gauge size={16} aria-hidden="true" /><span>운영 관리</span>
           </NavLink>
-        </section>}
+        </div>}
       </nav>
-      <div className={styles.sidebarFoot}><Link to="/style-guide">UI 스타일 가이드</Link></div>
-    </aside>
-    <div>
-      <header className={styles.topbar}>
-        <div className={styles.context}>
-          <Button className={styles.mobileMenu} aria-expanded={menuOpen} aria-controls="workspace-menu" onClick={() => setMenuOpen(!menuOpen)}>
-            <Menu size={18} aria-hidden="true" />메뉴
-          </Button>
-          <span>워크스페이스 / {activePage?.label ?? '업무'}</span>
+      <div className="rail-bottom">
+        <div className="dept-card">
+          <span className="dept-card__label">현재 업무 소속</span>
+          <span className="dept-card__value">{current ? current.departmentName : '확인 중'}</span>
         </div>
-        <div className={styles.actions}>
-          <Badge tone="success">내부 AI 환경</Badge>
-          <Link className={styles.assignment} to="/assignments" aria-label="업무 소속 변경">
-            업무 소속 <strong>{department?.departmentName ?? '확인 중'}</strong>
-          </Link>
-          <span className={styles.user} title={session.displayName}>
-            <span aria-hidden="true">{session.displayName.trim().charAt(0)}</span>
-            <span className="visually-hidden">{session.displayName}</span>
-          </span>
-          <Button busy={loggingOut} onClick={logout}>로그아웃</Button>
+      </div>
+    </aside>
+    <div className="studio-main-col">
+      <header className="studio-header">
+        <nav className="header-tabs" aria-label="열린 작업 탭">
+          {tabs.map((tab) => {
+            const active = tab.path === currentPath || tab.path === location.pathname
+            return <span key={tab.path} className={'header-tab' + (active ? ' is-active' : '')}>
+              <NavLink to={tab.path} end aria-current={active ? 'page' : undefined}>
+                {tab.code && <span className="code-id">{tab.code}</span>} <span>{tab.label}</span>
+              </NavLink>
+              {tab.path !== '/' && <button type="button" className="header-tab__close" aria-label={tab.label + ' 탭 닫기'}
+                onClick={() => closeTab(tab.path)}>×</button>}
+            </span>
+          })}
+        </nav>
+        <div className="header-controls">
+          <form role="search" onSubmit={search}>
+            <label className="search-box">
+              <span className="sr-only">빠른 지식 검색</span>
+              <Search size={14} aria-hidden="true" />
+              <input type="search" name="q" placeholder="빠른 지식·이슈 검색" />
+            </label>
+          </form>
+          <label htmlFor="header-assignment" className="sr-only">업무 소속 선택</label>
+          <select id="header-assignment" className="dept-select" value={session.assignmentId ?? ''} disabled={switching}
+            onChange={(event) => void switchAssignment(event.target.value)}>
+            {(assignments.data ?? []).map((assignment) => <option key={assignment.id} value={assignment.id}>
+              {assignment.departmentName} ({assignment.assignmentType === 'PRIMARY' ? '본직' : '겸직'})
+            </option>)}
+          </select>
+          <div className="profile-pill">
+            <span className="profile-pill__avatar" aria-hidden="true">{session.displayName.trim().charAt(0)}</span>
+            <span>{session.displayName}</span>
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => void logout()}>로그아웃</Button>
         </div>
       </header>
-      {tabs.some((tab) => tab.path !== '/work') && <nav aria-label="열린 작업 탭" className={styles.tabs}>
-        {tabs.map((tab) => <span className={styles.tab} key={tab.path}>
-          <NavLink to={tab.path} end>{tab.label}</NavLink>
-          {tab.path !== '/work' && <button type="button" aria-label={tab.label + ' 탭 닫기'} onClick={() => closeTab(tab.path)}>
-            <X size={15} aria-hidden="true" />
-          </button>}
-        </span>)}
-      </nav>}
-      <main id="main-content" tabIndex={-1} className={styles.main}>
-        {logoutError && <Notice tone="danger" announce>{logoutError}</Notice>}
+      <div id="main-content" tabIndex={-1}>
+        {error && <div className="studio-canvas"><Notice tone="danger" announce>{error}</Notice></div>}
         <Outlet />
-      </main>
+      </div>
     </div>
   </div>
 }

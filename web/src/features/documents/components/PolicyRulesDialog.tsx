@@ -6,7 +6,6 @@ import { Button } from '../../../common/components/Button'
 import { Dialog } from '../../../common/components/Dialog'
 import { LoadingState, Notice } from '../../../common/components/Feedback'
 import { FormField, Select, Textarea } from '../../../common/components/Fields'
-import styles from '../../../common/components/Workspace.module.css'
 import type { Session } from '../../session/api/sessionApi'
 import { workspaceKey } from '../../session/model/session'
 import { policyApi } from '../api/policyApi'
@@ -75,11 +74,11 @@ export function PolicyRulesDialog({ session, kind, id, onClose, onDone }: {
   const data = query.data
   const name = (rule: PolicyRule) => data?.principals.find((principal) => principal.id === rule.principalId)?.label ?? rule.principalId
   return <Dialog open title="권한과 이동" onClose={() => { if (!save.isPending) onClose() }}>
-    <div className={styles.form}>
+    <div className="form-stack">
       {query.isPending && <LoadingState label="권한 조회 중" />}
       {query.isError && <Notice tone="danger">{apiErrorMessage(query.error)}</Notice>}
       {data && <>
-        <div className={styles.actions}>
+        <div className="form-actions">
           <Button aria-pressed={tab === 'rules'} onClick={() => setTab('rules')}>권한</Button>
           {data.destinations.length > 0 && <Button aria-pressed={tab === 'move'} onClick={() => setTab('move')}>이동</Button>}
         </div>
@@ -88,7 +87,7 @@ export function PolicyRulesDialog({ session, kind, id, onClose, onDone }: {
           {data.canEdit && <>
             {data.rules.map((rule, index) => {
               const removing = edit.remove.includes(rule)
-              return <div key={index} className={styles.row}>
+              return <div key={index} className="row-between">
                 <span>{name(rule)} · {actions[rule.action] ?? rule.action} · {rule.effect === 'ALLOW' ? '허용' : '제외'}</span>
                 <Button disabled={save.isPending} onClick={() => replaceEdit({ ...edit,
                   remove: removing ? edit.remove.filter((item) => item !== rule) : [...edit.remove, rule] })}>
@@ -96,11 +95,11 @@ export function PolicyRulesDialog({ session, kind, id, onClose, onDone }: {
                 </Button>
               </div>
             })}
-            {edit.add.map((rule, index) => <div key={index} className={styles.row}>
+            {edit.add.map((rule, index) => <div key={index} className="row-between">
               <span>{name(rule)} · {actions[rule.action]} · {rule.effect === 'ALLOW' ? '허용' : '제외'} 추가 예정</span>
               <Button disabled={save.isPending} onClick={() => replaceEdit({ ...edit, add: edit.add.filter((_, at) => at !== index) })}>추가 취소</Button>
             </div>)}
-            <form className={styles.actions} onSubmit={add}>
+            <form className="form-actions" onSubmit={add}>
               <FormField id="policy-principal" label="대상" required>
                 {(props) => <Select {...props} name="principal" required defaultValue="">
                   <option value="" disabled>대상 선택</option>
@@ -125,7 +124,7 @@ export function PolicyRulesDialog({ session, kind, id, onClose, onDone }: {
             {preview.data && <Notice>변경 판정 {directions[preview.data.direction]} · 하위 폴더 {preview.data.folders}개 · 문서 {preview.data.documents}개</Notice>}
           </>}
         </>}
-        {(tab === 'move' || preview.data) && <form className={styles.form} onSubmit={(event) => void submit(event)}>
+        {(tab === 'move' || preview.data) && <form className="form-stack" onSubmit={(event) => void submit(event)}>
           {tab === 'move' && <FormField id="policy-target" label="대상 폴더" required>
             {(props) => <Select {...props} name="folder" required defaultValue="">
               <option value="" disabled>이동할 폴더 선택</option>
@@ -136,12 +135,12 @@ export function PolicyRulesDialog({ session, kind, id, onClose, onDone }: {
             {(props) => <Textarea {...props} name="reason" required maxLength={2000} />}
           </FormField>
           {error && <Notice tone="danger" announce>{error}</Notice>}
-          <div className={styles.formActions}><Button variant="primary" type="submit" busy={save.isPending}>
+          <div className="form-actions"><Button variant="primary" type="submit" busy={save.isPending}>
             {tab === 'move' ? '이동 요청' : '변경 요청'}
           </Button></div>
         </form>}
       </>}
-      <div className={styles.formActions}><Button disabled={save.isPending} onClick={onClose}>닫기</Button></div>
+      <div className="form-actions"><Button disabled={save.isPending} onClick={onClose}>닫기</Button></div>
     </div>
   </Dialog>
 }

@@ -1,16 +1,71 @@
+/* Final design system (design/final-ekl): tokens + shared components, used as global classes. */
 @import './tokens.css';
+@import './components.css';
 
-*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; background: var(--color-bg); color: var(--color-ink); font: .875rem/1.65 var(--font-sans); }
+/* Aliases kept for feature styles written before the final design; values come from the final tokens only. */
+:root {
+  --color-bg: var(--color-canvas);
+  --color-line: var(--color-border);
+  --color-field-line: var(--color-border-strong);
+  --color-muted: var(--color-ink-muted);
+  --color-selected: var(--color-surface-selected);
+  --color-link: var(--color-primary);
+  --color-accent: var(--color-primary);
+  --color-danger: var(--color-danger-ink);
+  --color-warning: var(--color-warning-ink);
+  --color-success: var(--color-success-ink);
+  --color-ai: var(--color-ai-ink);
+  --text-small: var(--text-sm);
+  --radius-control: var(--radius-md);
+  --radius-panel: var(--radius-lg);
+}
+
 h1, h2, h3, p { margin: 0; }
-h1 { font-size: clamp(1.4375rem, 2.4vw, 1.625rem); line-height: 1.4; letter-spacing: -.035em; }
-h2 { font-size: 1.125rem; line-height: 1.4; letter-spacing: -.025em; }
-h3 { font-size: 1rem; line-height: 1.4; }
-button, input, select, textarea { font: inherit; }
-button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
-button:enabled { cursor: pointer; }
-button:disabled { cursor: not-allowed; }
-a { color: var(--color-link); text-underline-offset: .21em; }
-:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-[hidden] { display: none !important; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; clip-path: inset(50%); }
+
+.skip-link { position: absolute; left: var(--space-3); top: -48px; z-index: 10; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-primary); }
+.skip-link:focus { top: var(--space-3); }
+
+/* Modal dialog: the design sheet's dialog surface on a native <dialog>. */
+.ekl-modal { width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 0;
+  border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--color-surface);
+  color: var(--color-ink); box-shadow: var(--shadow-modal); overflow: auto; }
+.ekl-modal::backdrop { background: var(--color-backdrop); }
+.ekl-modal .dialog-preview__body { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* Screen-level helpers used across pages. */
+.form-stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.issue-detail-empty { display: grid; place-items: center; min-height: 320px; padding: var(--space-6); }
+.raw-text { white-space: pre-wrap; word-break: break-word; font-family: var(--font-sans); margin: 0; }
+.link-list-inline { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+
+/* Work tabs: a tab is a link plus an optional close button. */
+.header-tab > a { display: inline-flex; align-items: center; gap: 6px; color: inherit; min-height: calc(var(--control-height) - 2px); }
+.header-tab > a:hover { text-decoration: none; }
+.header-tab__close { background: none; border: 0; padding: 0 2px; cursor: pointer; }
+.rail-item[aria-disabled="true"] { opacity: .55; cursor: default; }
+.header-controls form { display: contents; }
+
+/* Auth pane text on the dark identity pane (design 01 inline styles). */
+.auth-brand-pane__title { color: var(--color-rail-ink); margin-top: var(--space-4); }
+.auth-brand-pane__desc { color: var(--color-rail-muted); margin: 0; }
+.auth-screen { min-height: 100vh; display: grid; place-items: center; gap: var(--space-3); padding: var(--space-4); }
+.query-sources { gap: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--color-border-subtle); }
+.docs-canvas { background-color: var(--color-surface); }
+.folder-node { gap: 2px; }
+.folder-node .folder-btn { flex: 1; min-width: 0; }
+.doc-title-btn { padding: 0; min-height: 0; text-align: left; color: var(--color-ink); }
+.version-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
+/* The design draws list rows as links; here they are buttons, so reset the native button box. */
+button.master-row {
+  width: 100%;
+  align-items: stretch;
+  text-align: left;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}

@@ -1,57 +1,121 @@
-import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { apiErrorMessage } from '../../common/api/client'
-import { Button } from '../../common/components/Button'
-import { Badge, Notice } from '../../common/components/Feedback'
-import { FormField, TextInput } from '../../common/components/Fields'
-import workspace from '../../common/components/Workspace.module.css'
+import { Chip, LoadingState, Notice } from '../../common/components/Feedback'
+import { formatDateTime } from '../../common/utils/dateTime'
 import { queryDocuments } from '../../features/retrieval/api/documentQueryApi'
-import styles from './DocumentQueryPage.module.css'
+import type { Session } from '../../features/session/api/sessionApi'
+import { useAssignments, useSession } from '../../features/session/model/session'
 
+/** S06 문서·지식 질의 (design 08 evidence / no evidence / ACL changed). `?q=` comes from the header and home AI band. */
 export function DocumentQueryPage() {
-  const [question, setQuestion] = useState('')
+  const { data: session } = useSession()
+  return session ? <Query session={session} /> : null
+}
+
+function Query({ session }: { session: Session }) {
+  const [search, setSearch] = useSearchParams()
+  const initial = search.get('q') ?? ''
+  const [question, setQuestion] = useState(initial)
+  const assignments = useAssignments(session)
+  const department = assignments.data?.find(({ id }) => id === session.assignmentId)?.departmentName
   const query = useMutation({ mutationFn: queryDocuments })
+  const asked = useRef('')
+  const [askedAt, setAskedAt] = useState<string | null>(null)
   const result = query.data
+
+  function ask(input: string) {
+    if (!input || query.isPending) return
+    asked.current = input
+    setAskedAt(new Date().toISOString())
+    query.mutate(input)
+  }
+
+  useEffect(() => {
+    if (initial && asked.current !== initial) { setQuestion(initial); ask(initial) }
+  }, [initial])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const input = question.trim()
-    if (input && !query.isPending) query.mutate(input)
+    if (!input) return
+    if (input !== initial) setSearch({ q: input })
+    else ask(input)
   }
 
-  return <div className={styles.page}>
-    <header>
-      <h1>문서·지식 질의(AI)</h1>
-      <p className={workspace.intro}>현재 권한으로 검색할 수 있는 게시 문서와 지식을 근거로 답합니다.</p>
-    </header>
-    <form className={styles.form} onSubmit={submit}>
-      <FormField id="document-question" label="질문" required>
-        {(props) => <TextInput {...props} value={question} maxLength={1000} required
-          placeholder="문서나 지식에서 확인하고 싶은 내용을 입력하세요" onChange={(event) => setQuestion(event.target.value)} />}
-      </FormField>
-      <Button variant="primary" type="submit" disabled={!question.trim()} busy={query.isPending}>질문하기</Button>
-    </form>
+  const aclChanged = result?.outcome_reason === 'ACL_CHANGED'
+  const answered = result?.status === 'ANSWERED' && !aclChanged
+  const noEvidence = result?.status === 'NO_EVIDENCE' && !aclChanged
+
+  return <main className="studio-canvas">
+    <section className="ai-band" aria-label="문서·지식 질의">
+      <form className="ai-band__row--simple" onSubmit={submit}>
+        <div>
+          <label htmlFor="q-input" className="sr-only">문서·지식 질문</label>
+          <input id="q-input" type="text" className="text-input" value={question} maxLength={1000}
+            placeholder="문서나 지식에서 확인하고 싶은 내용을 입력하세요" onChange={(event) => setQuestion(event.target.value)} />
+        </div>
+        <button type="submit" className="btn btn--primary" disabled={!question.trim() || query.isPending}
+          aria-busy={query.isPending || undefined}>{query.isPending ? '답변 준비 중' : '질문하기'}</button>
+      </form>
+      <div className="row-between">
+        <span className="card__meta">{department ?? '현재 소속'} 권한으로 읽을 수 있는 게시 문서와 승인된 공식 지식만 검색해 답변합니다.</span>
+        <Chip tone="ai">내부 AI · 외부 전송 없음</Chip>
+      </div>
+    </section>
+    {query.isPending && <section className="card"><div className="card__body"><LoadingState label="근거 검색 중" /></div></section>}
     {query.isError && <Notice tone="danger" announce>{apiErrorMessage(query.error)}</Notice>}
-    {result?.status === 'ANSWERED' && <section className={styles.answer} aria-labelledby="query-answer" aria-live="polite">
-      <h2 id="query-answer">내부 AI 답변</h2>
-      {result.generation_mode === 'DUMMY' && <div><Badge tone="ai">테스트 답변</Badge></div>}
-      {result.degraded && <p className={workspace.intro}>벡터 색인을 사용할 수 없는 근거에 키워드 검색을 적용했습니다.</p>}
-      <p>{result.answer}</p>
+    {answered && <section className="card" aria-labelledby="query-h1" aria-live="polite">
+      <div className="card__head">
+        <div className="row-inline">
+          <Chip tone="ai">내부 AI 답변</Chip>
+          {result.generation_mode === 'DUMMY' && <Chip tone="demo">테스트 답변</Chip>}
+          <h1 id="query-h1" className="card__title">{asked.current}</h1>
+        </div>
+        <span className="card__meta">근거 {result.sources.length}건 확인됨{askedAt ? ' · ' + formatDateTime(askedAt) : ''}</span>
+      </div>
+      <div className="card__body stack">
+        {result.degraded && <Notice tone="neutral">벡터 색인을 사용할 수 없는 근거에 키워드 검색을 적용했습니다.</Notice>}
+        <p className="refined-voc__body">{result.answer}</p>
+        {result.sources.length > 0 && <div className="stack query-sources">
+          <h2 className="field-label">근거 자료</h2>
+          <ul className="inspector-list">{result.sources.map((source, index) => <li key={source.citation_key} id={'ev-' + (index + 1)} className="inspector-item">
+            <div className="row-inline">
+              <span className="citation-ref" aria-hidden="true">[{index + 1}]</span>
+              <Link className="inspector-item__title" to={source.knowledge_version_id
+                ? '/department-inbox?version=' + encodeURIComponent(source.knowledge_version_id)
+                : '/documents?document=' + encodeURIComponent(source.document_id ?? '')}>{source.title}</Link>
+              {source.knowledge_version_id ? <Chip tone="success">공식 지식 · v{source.version_number}</Chip>
+                : <Chip tone="neutral">문서 · v{source.version_number}{source.page != null ? ' · ' + source.page + '쪽' : ''}</Chip>}
+            </div>
+            {source.paragraph != null && <span className="inspector-item__meta">문단 {source.paragraph}</span>}
+          </li>)}</ul>
+        </div>}
+      </div>
     </section>}
-    {result?.status === 'NO_EVIDENCE' && <Notice tone="neutral" announce>확인된 근거가 없습니다.</Notice>}
-    {result?.outcome_reason === 'ACL_CHANGED' && <Notice tone="warning" announce>검색 권한이 바뀌었습니다. 다시 질문해 주세요.</Notice>}
-    {result && result.status !== 'ANSWERED' && result.status !== 'NO_EVIDENCE' && result.outcome_reason !== 'ACL_CHANGED'
-      && <Notice tone="warning" announce>답변을 준비할 수 없습니다. 잠시 후 다시 질문해 주세요.</Notice>}
-    {result?.status === 'ANSWERED' && result.sources.length > 0 && <section className={styles.sources} aria-labelledby="query-sources">
-      <h2 id="query-sources">근거 자료</h2>
-      <ol>{result.sources.map((source) => <li key={source.citation_key}>
-        <Link to={source.knowledge_version_id
-          ? '/knowledge?version=' + encodeURIComponent(source.knowledge_version_id)
-          : '/documents?document=' + encodeURIComponent(source.document_id ?? '')}>{source.title}</Link>
-        <span>v{source.version_number}{source.page != null && ' · ' + source.page + '쪽'}
-          {source.paragraph != null && ' · 문단 ' + source.paragraph}</span>
-      </li>)}</ol>
+    {noEvidence && <section className="empty-state" aria-labelledby="no-ev-title">
+      <Chip tone="neutral">근거 없음</Chip>
+      <h1 id="no-ev-title" className="empty-state__title">확인된 근거가 없습니다.</h1>
+      <p className="empty-state__desc">현재 검색 가능한 게시 문서나 공식 지식에서 일치하는 근거를 찾지 못했습니다.
+        EKL 내부 AI는 근거가 확인되지 않은 내용을 추측해 답하지 않습니다.</p>
+      <div className="row-inline">
+        <Link to="/documents" className="btn btn--secondary">문서함에서 직접 찾기</Link>
+        <Link to="/department-inbox" className="btn btn--secondary">부서 지식함 보기</Link>
+      </div>
     </section>}
-  </div>
+    {aclChanged && <section className="callout callout--warning" role="alert" aria-labelledby="acl-changed-title">
+      <div className="stack">
+        <div className="row-inline">
+          <Chip tone="warning">권한 변경됨</Chip>
+          <h1 id="acl-changed-title" className="card__title">열람 권한이 변경되어 이전 결과를 표시할 수 없습니다.</h1>
+        </div>
+        <p className="refined-voc__body">업무 소속 또는 폴더 권한이 갱신되어 검색 범위가 달라졌습니다. 현재 권한 기준으로 다시 질문해 주세요.</p>
+      </div>
+      <button type="button" className="btn btn--primary" onClick={() => ask(asked.current)}>다시 질문하기</button>
+    </section>}
+    {result && !answered && !noEvidence && !aclChanged && <Notice tone="warning" announce>
+      답변을 준비할 수 없습니다. 잠시 후 다시 질문해 주세요.</Notice>}
+  </main>
 }

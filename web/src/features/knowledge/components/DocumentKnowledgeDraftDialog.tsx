@@ -8,7 +8,6 @@ import { Button } from '../../../common/components/Button'
 import { Dialog } from '../../../common/components/Dialog'
 import { Badge, Notice } from '../../../common/components/Feedback'
 import { FormField, Select, Textarea, TextInput } from '../../../common/components/Fields'
-import styles from '../../../common/components/Workspace.module.css'
 import type { DocumentVersion } from '../../documents/api/documentsApi'
 import { knowledgeDraftApi, type SavedDraft } from '../api/knowledgeDraftApi'
 
@@ -54,7 +53,7 @@ export function DocumentKnowledgeDraftDialog({ title, source, onClose }: {
   }
 
   return <Dialog open title="지식 초안 작성" onClose={() => { if (!isSubmitting) onClose() }}>
-    <form className={styles.form} noValidate onSubmit={handleSubmit(save)}>
+    <form className="form-stack" noValidate onSubmit={handleSubmit(save)}>
       <div>
         <Badge>주 근거</Badge> <strong>{title} · v{source.versionNumber}</strong>
       </div>
@@ -77,7 +76,7 @@ export function DocumentKnowledgeDraftDialog({ title, source, onClose }: {
       </FormField>
       {message && <Notice tone="success" announce>{message}</Notice>}
       {errors.root?.message && <Notice tone="danger" announce>{errors.root.message}</Notice>}
-      <div className={styles.formActions}>
+      <div className="form-actions">
         {draft && <Link to={'/knowledge?version=' + encodeURIComponent(draft.version_id)}>저장한 초안 열기</Link>}
         <Button disabled={isSubmitting} onClick={onClose}>{draft ? '닫기' : '취소'}</Button>
         <Button type="submit" variant="primary" busy={isSubmitting}>{draft ? '본문 저장' : '초안 저장'}</Button>
