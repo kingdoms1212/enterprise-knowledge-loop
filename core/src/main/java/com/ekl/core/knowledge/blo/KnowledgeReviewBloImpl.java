@@ -55,9 +55,9 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             throw failure;
         }
         var sources = sourceHash(session, version);
+        distribution.planAutomatic(session, version, row.department(), reason);
         var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row));
         requireAgreementReaders(session, step, version);
-        distribution.planAutomatic(session, version, row.department(), reason);
         return step;
     }
 
@@ -163,8 +163,9 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                 : CommandRules.digest(documents, dao.caseSourceHash(version));
     }
 
+    /** Design 6.3.1: the planned distribution targets are part of what the approver approves. */
     private byte[] targetHash(KnowledgeReview.Version row) {
-        return CommandRules.digest("READABLE_ONLY", row.department(), true);
+        return CommandRules.digest("READABLE_ONLY", row.department(), dao.plannedTargetsHash(row.id()));
     }
 
     private void requireRead(SessionContext session, UUID id, String type) {

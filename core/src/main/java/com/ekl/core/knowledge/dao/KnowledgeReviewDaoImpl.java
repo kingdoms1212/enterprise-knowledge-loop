@@ -294,4 +294,19 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
         return jdbc.sql("select strpos(body, :marker) > 0 from knowledge.knowledge_versions where id = :id")
                 .param("marker", marker).param("id", version).query(Boolean.class).single();
     }
+
+    @Override
+    public byte[] plannedTargetsHash(UUID version) {
+        var rows = jdbc.sql("""
+                select d.trigger, d.audience_policy, d.acknowledgement_required, t.department_id, t.active,
+                       t.excluded, t.include_descendants
+                  from distribution.distributions d
+                  join distribution.distribution_targets t on t.distribution_id = d.id
+                 where d.version_id = :version and d.state = 'PLANNED'
+                 order by d.trigger, t.department_id, t.include_descendants, t.excluded
+                """).param("version", version).query((r, i) -> CommandRules.digest(r.getString(1), r.getString(2),
+                        r.getBoolean(3), r.getObject(4, UUID.class), r.getBoolean(5), r.getBoolean(6), r.getBoolean(7)))
+                .list();
+        return CommandRules.digest(rows.toArray());
+    }
 }

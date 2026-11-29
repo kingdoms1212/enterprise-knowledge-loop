@@ -26,5 +26,7 @@ public interface KnowledgeReviewDao {
 
     boolean hasPlaceholder(UUID version, String marker);
 
+    byte[] plannedTargetsHash(UUID version);
+
     List<SessionContext> approvers(UUID organization, UUID department, UUID drafter);
 }

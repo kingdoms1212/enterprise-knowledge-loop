@@ -1682,6 +1682,16 @@ class CoreBootstrapTest {
         var step = JSON.readTree(resubmit.body()).get("step_id").asString();
         assertThat(step).isNotEqualTo(firstStep);
         var decisionPath = "/api/v1/approval-steps/" + step + "/decision";
+        jdbc.update("""
+                update distribution.distribution_targets t set include_descendants = true
+                  from distribution.distributions d where d.id = t.distribution_id and d.version_id = ? and d.state = 'PLANNED'
+                """, version);
+        assertThat(keyedRequest(client, decisionPath, decision, reviewCookie, reviewToken, "changed-targets").statusCode())
+                .as("targets changed after submission").isEqualTo(409);
+        jdbc.update("""
+                update distribution.distribution_targets t set include_descendants = false
+                  from distribution.distributions d where d.id = t.distribution_id and d.version_id = ? and d.state = 'PLANNED'
+                """, version);
         var approval = keyedRequest(client, decisionPath, decision, reviewCookie, reviewToken, "independent-approval");
         assertThat(approval.statusCode()).as(approval.body()).isEqualTo(202);
         assertThat(keyedRequest(client, decisionPath, decision, reviewCookie, reviewToken, "independent-approval").body())
