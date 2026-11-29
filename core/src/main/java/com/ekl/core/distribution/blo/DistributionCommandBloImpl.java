@@ -1,6 +1,9 @@
 package com.ekl.core.distribution.blo;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -12,6 +15,7 @@ import com.ekl.common.support.CommandResult;
 import com.ekl.common.support.CommandRules;
 import com.ekl.common.support.service.CommandService;
 import com.ekl.core.distribution.DistributionPlan;
+import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.dao.DistributionCommandDao;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -68,6 +72,61 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             var job = commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", actor.accountId(), input.version());
             return new CommandResult(id, job, 1L);
         });
+    }
+
+    /** Counts only (3.8.4): readable, outside the sharing scope, or below the classification. Grants nothing. */
+    @Override
+    public DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input) {
+        var session = login.current(actor);
+        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (input == null || input.version() == null || input.departments() == null || input.departments().isEmpty()
+                || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)
+                || (input.excluded() != null && (input.excluded().size() > 30
+                    || input.excluded().stream().anyMatch(Objects::isNull)))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        var level = dao.versionClassification(session.organizationId(), input.version()).orElse(null);
+        if (level == null || !auth.check(session, input.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        var departments = dao.expand(session.organizationId(), input.departments().stream().distinct().toList(),
+                input.includeDescendants(), input.excluded() == null ? List.of() : input.excluded());
+        if (departments.size() > 500) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        var members = departments.isEmpty() ? List.<DistributionCommandDao.Member>of()
+                : dao.members(session.organizationId(),
+                        departments.stream().map(DistributionCommandDao.TargetDepartment::id).toList());
+        var people = new HashSet<UUID>();
+        var readers = new HashSet<UUID>();
+        var belowLevel = new HashSet<UUID>();
+        var rows = new ArrayList<DistributionPreview.Department>();
+        for (var department : departments) {
+            int total = 0;
+            int readable = 0;
+            int outside = 0;
+            int clearance = 0;
+            for (var member : members) {
+                if (!member.departmentId().equals(department.id())) continue;
+                var user = member.context().accountId();
+                total++;
+                people.add(user);
+                var read = auth.checkRead(member.context(), input.version(), "KNOWLEDGE_VERSION");
+                if (read.allowed() && !read.emergency()) {
+                    readable++;
+                    readers.add(user);
+                } else if (member.clearance() == null || member.clearance() < level) {
+                    clearance++;
+                    belowLevel.add(user);
+                } else {
+                    outside++;
+                }
+            }
+            rows.add(new DistributionPreview.Department(department.id(), department.name(),
+                    dao.withinApprovedDepartment(session.organizationId(), input.version(), department.id()),
+                    total, readable, outside, clearance));
+        }
+        belowLevel.removeAll(readers);
+        int outOfScope = (int) people.stream().filter(user -> !readers.contains(user) && !belowLevel.contains(user)).count();
+        return new DistributionPreview.Result(rows, people.size(), readers.size(), outOfScope, belowLevel.size());
     }
 
     @Override

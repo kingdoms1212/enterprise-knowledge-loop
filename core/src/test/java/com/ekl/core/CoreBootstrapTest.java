@@ -1525,6 +1525,22 @@ class CoreBootstrapTest {
                 .statusCode()).isEqualTo(404);
         jdbc.update("update knowledge.knowledge_versions set state = 'PUBLISHED', published_at = now() where id = ?",
                 version);
+        var previewBody = """
+                {"version_id":"%s","department_ids":["%s","%s"],"include_descendants":true,"excluded_department_ids":%s}
+                """;
+        var preview = authRequest(client, "POST", distributionPath + "/preview",
+                previewBody.formatted(version, department, loginFixtureId(3), "[]"), cookie, token);
+        assertThat(preview.statusCode()).as(preview.body()).isEqualTo(200);
+        var counts = JSON.readTree(preview.body());
+        assertThat(counts.get("departments").size()).isEqualTo(2);
+        assertThat(counts.get("readable").asInt()).isPositive();
+        assertThat(counts.get("people").asInt()).isEqualTo(counts.get("readable").asInt()
+                + counts.get("outOfScope").asInt() + counts.get("clearanceShort").asInt());
+        assertThat(preview.body()).doesNotContain("Multi-assignment user", "Single-assignment user", "00042");
+        var narrowed = authRequest(client, "POST", distributionPath + "/preview",
+                previewBody.formatted(version, department, loginFixtureId(3), "[\"" + loginFixtureId(3) + "\"]"),
+                cookie, token);
+        assertThat(JSON.readTree(narrowed.body()).get("departments").size()).as(narrowed.body()).isEqualTo(1);
         var queued = keyedRequest(client, distributionPath, distributionBody, cookie, token, "distribution-1");
         assertThat(queued.statusCode()).as(queued.body()).isEqualTo(202);
         var distribution = UUID.fromString(JSON.readTree(queued.body()).get("distribution_id").asString());

@@ -7,6 +7,7 @@ import com.ekl.common.auth.RequestActor;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.CommandResult;
 import com.ekl.core.distribution.DistributionPlan;
+import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +18,12 @@ class DistributionCommandServiceImpl implements DistributionCommandService {
 
     DistributionCommandServiceImpl(DistributionCommandBlo blo) {
         this.blo = blo;
+    }
+
+    @Override
+    @Transactional
+    public DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input) {
+        return blo.preview(actor, input);
     }
 
     @Override

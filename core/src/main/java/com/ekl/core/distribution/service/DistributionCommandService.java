@@ -7,9 +7,11 @@ import com.ekl.common.auth.RequestActor;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.CommandResult;
 import com.ekl.core.distribution.DistributionPlan;
+import com.ekl.core.distribution.DistributionPreview;
 
 public interface DistributionCommandService {
     CommandResult create(RequestActor actor, String key, DistributionPlan input);
+    DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input);
     CommandResult redeliver(RequestActor actor, UUID id, String key);
 
     OffsetDateTime acknowledge(RequestActor actor, UUID id);

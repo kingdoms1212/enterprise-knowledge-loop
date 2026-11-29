@@ -1,6 +1,7 @@
 package com.ekl.core.distribution.dao;
 
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -190,5 +191,55 @@ class DistributionCommandDaoImpl implements DistributionCommandDao {
                  where t.distribution_id = d.id and d.version_id = v.id and v.knowledge_id = k.id
                    and v.id = :version and k.organization_id = :org and d.state in ('CANCELLED','WITHDRAWN')
                 """).param("version", version).param("org", organization).update();
+    }
+
+    @Override
+    public List<TargetDepartment> expand(UUID organization, List<UUID> roots, boolean descendants, List<UUID> excluded) {
+        return jdbc.sql("""
+                with recursive tree(id) as (
+                    select d.id from iam.departments d where d.organization_id = :org and d.id in (:roots)
+                    union
+                    select c.id from iam.departments c join tree on c.parent_id = tree.id
+                     where :descendants and c.organization_id = :org
+                ), removed(id) as (
+                    select d.id from iam.departments d where d.organization_id = :org and d.id in (:excluded)
+                    union
+                    select c.id from iam.departments c join removed on c.parent_id = removed.id where c.organization_id = :org
+                )
+                select d.id, d.name from iam.departments d
+                 where d.id in (select id from tree) and d.id not in (select id from removed)
+                   and d.active and d.valid_from <= now() and (d.valid_to is null or d.valid_to > now())
+                 order by d.name, d.id
+                """).param("org", organization).param("roots", roots).param("descendants", descendants)
+                .param("excluded", excluded.isEmpty() ? List.of(new UUID(0, 0)) : excluded)
+                .query((rs, i) -> new TargetDepartment(rs.getObject(1, UUID.class), rs.getString(2))).list();
+    }
+
+    @Override
+    public List<Member> members(UUID organization, List<UUID> departments) {
+        return jdbc.sql("""
+                select u.id, e.id, e.employee_no, u.display_name, a.id, a.department_id, e.clearance_level
+                  from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id and e.organization_id = a.organization_id
+                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
+                  join iam.persons p on p.id = e.person_id and p.status = 'ACTIVE'
+                 where a.organization_id = :org and a.department_id in (:departments)
+                   and u.active and u.deactivated_at is null and a.status = 'ACTIVE' and e.status = 'ACTIVE'
+                   and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
+                   and e.valid_from <= now() and (e.valid_to is null or e.valid_to > now())
+                 order by u.id, a.id
+                """).param("org", organization).param("departments", departments)
+                .query((r, i) -> new Member(new SessionContext(organization, r.getObject(1, UUID.class),
+                        r.getObject(2, UUID.class), r.getString(3), r.getString(4), r.getObject(5, UUID.class), 0),
+                        r.getObject(6, UUID.class), r.getObject(7, Integer.class))).list();
+    }
+
+    @Override
+    public Optional<Integer> versionClassification(UUID organization, UUID version) {
+        return jdbc.sql("""
+                select p.classification_level from iam.resource_policies p
+                  join knowledge.knowledge_versions v on v.id = p.resource_id
+                 where p.organization_id = :org and p.resource_id = :version and v.state = 'PUBLISHED'
+                """).param("org", organization).param("version", version).query(Integer.class).optional();
     }
 }

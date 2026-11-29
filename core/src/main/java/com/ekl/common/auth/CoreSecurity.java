@@ -74,7 +74,7 @@ class CoreSecurity {
                                 "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/review-complete",
                                 "/api/v1/knowledge-candidates/{id}/promote", "/api/v1/knowledge-candidates/{id}/dismiss",
                                 "/api/v1/emergency-access-requests", "/api/v1/emergency-access-requests/{id}/{command}", "/api/v1/admin/no-reader-items/{id}/resolve", "/api/v1/knowledge/{id}/versions/{version}/withdraw", "/api/v1/approval-steps/{step}/decision",
-                                "/api/v1/distributions", "/api/v1/distributions/{id}/acknowledgements",
+                                "/api/v1/distributions", "/api/v1/distributions/preview", "/api/v1/distributions/{id}/acknowledgements",
                                 "/api/v1/distributions/{id}/redeliver", "/api/v1/jobs/{id}/retry",
                                 "/api/v1/documents/{id}/move", "/api/v1/document-folders/{id}/move",
                                 "/api/v1/documents/{id}/policy-rules/preview", "/api/v1/document-folders/{id}/policy-rules/preview",

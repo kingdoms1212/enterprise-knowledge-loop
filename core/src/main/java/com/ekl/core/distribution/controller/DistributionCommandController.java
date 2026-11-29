@@ -5,6 +5,7 @@ import java.util.UUID;
 
 import com.ekl.common.auth.RequestActor;
 import com.ekl.core.distribution.DistributionPlan;
+import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.service.DistributionCommandService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -35,6 +36,13 @@ class DistributionCommandController {
                                       @RequestBody DistributionPlan input) {
         var result = distributions.create(RequestActor.from(request, auth), key, input);
         return Map.of("distribution_id", result.id(), "job_id", result.jobId(), "row_version", result.rowVersion());
+    }
+
+    @PostMapping("/preview")
+    @PreAuthorize("isAuthenticated()")
+    public DistributionPreview.Result preview(HttpServletRequest request, Authentication auth,
+                                              @RequestBody DistributionPreview.Request input) {
+        return distributions.preview(RequestActor.from(request, auth), input);
     }
 
     @PostMapping("/{id}/acknowledgements")
