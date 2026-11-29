@@ -30,6 +30,11 @@ class CommandServiceImpl implements CommandService {
     }
 
     @Override
+    public void lockWork(UUID organization) {
+        blo.lockWork(organization);
+    }
+
+    @Override
     public void bumpPolicyEpoch(UUID organization) {
         blo.bumpPolicyEpoch(organization);
     }

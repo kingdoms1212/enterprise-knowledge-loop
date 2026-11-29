@@ -54,7 +54,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         var sources = normalizeSources(input.sources());
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var sourcePolicies = new LinkedHashMap<NewKnowledge.Source, KnowledgeDraftDao.SourcePolicy>();
         var departments = new HashSet<UUID>();
         var highestClassification = 0;

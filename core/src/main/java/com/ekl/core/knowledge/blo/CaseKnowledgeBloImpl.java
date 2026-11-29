@@ -40,7 +40,7 @@ class CaseKnowledgeBloImpl implements CaseKnowledgeBlo {
     @Override
     public NewKnowledge.Created create(RequestActor actor, UUID id, String key, CaseKnowledge input) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var row = cases.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var access = authorization.checkRead(session, id, "CASE");

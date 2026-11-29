@@ -66,7 +66,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         var session = login.current(actor);
         var title = CommandRules.required(input.title(), 255);
         requireUploadTarget(session, input.department(), input.classification());
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         requireFolderWrite(session, input.folder());
         var file = validatedFile(input.file());
         return commands.once(session, "POST /documents", key,
@@ -83,7 +83,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     @Override
     public CommandResult addVersion(RequestActor actor, UUID id, String key, Long version, DocumentChange.File file) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var document = locked(session, id, "WRITE");
         requireUpload(session, document.department());
         var content = validatedFile(file);

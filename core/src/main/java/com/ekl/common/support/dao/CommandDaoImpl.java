@@ -1,9 +1,13 @@
 package com.ekl.common.support.dao;
 
+import java.sql.SQLException;
 import java.util.UUID;
 
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.CommandResult;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -12,21 +16,50 @@ import org.springframework.web.server.ResponseStatusException;
 @Repository
 class CommandDaoImpl implements CommandDao {
     private final JdbcClient jdbc;
+    private final String lockTimeout;
 
-    CommandDaoImpl(JdbcClient jdbc) {
+    CommandDaoImpl(JdbcClient jdbc, @Value("${ekl.gate.lock-timeout:5s}") String lockTimeout) {
         this.jdbc = jdbc;
+        this.lockTimeout = lockTimeout;
     }
 
+    /**
+     * Search-eligibility gate (design 6.4.8): exclusive for permission, publication and pipeline changes. Writers
+     * also take the work lock first so the lock order is always work then gate.
+     */
     @Override
     public void lockOrganization(UUID organization) {
-        jdbc.sql("select pg_advisory_xact_lock(hashtextextended(cast(:org as text), 0))")
-                .param("org", organization).query((row, index) -> true).single();
+        lockWork(organization);
+        acquire("select pg_advisory_xact_lock(hashtextextended(cast(:org as text), 0))", organization);
     }
 
     @Override
     public void lockOrganizationForQuery(UUID organization) {
-        jdbc.sql("select pg_advisory_xact_lock_shared(hashtextextended(cast(:org as text), 0))")
-                .param("org", organization).query((row, index) -> true).single();
+        acquire("select pg_advisory_xact_lock_shared(hashtextextended(cast(:org as text), 0))", organization);
+    }
+
+    @Override
+    public void lockWork(UUID organization) {
+        acquire("select pg_advisory_xact_lock(hashtextextended(cast(:org as text) || ':work', 0))", organization);
+    }
+
+    private void acquire(String sql, UUID organization) {
+        var previous = jdbc.sql("select current_setting('lock_timeout')").query(String.class).single();
+        jdbc.sql("select set_config('lock_timeout', :timeout, true)").param("timeout", lockTimeout)
+                .query(String.class).single();
+        try {
+            jdbc.sql(sql).param("org", organization).query((row, index) -> true).single();
+        } catch (DataAccessException error) {
+            if (!(NestedExceptionUtils.getMostSpecificCause(error) instanceof SQLException cause)
+                    || !"55P03".equals(cause.getSQLState())) {
+                throw error;
+            }
+            var failure = new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            failure.getBody().setProperty("code", "ORGANIZATION_BUSY");
+            throw failure;
+        }
+        jdbc.sql("select set_config('lock_timeout', :timeout, true)").param("timeout", previous)
+                .query(String.class).single();
     }
 
     @Override

@@ -45,7 +45,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
         }
         var reason = CommandRules.required(input.reason(), 2000);
         var departments = input.departments().stream().distinct().sorted().toList();
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         if (dao.lockPublishedVersion(session.organizationId(), input.version()).isEmpty()
                 || !auth.check(session, input.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -73,7 +73,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     @Override
     public CommandResult redeliver(RequestActor actor, UUID id, String key) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var distribution = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!auth.check(session, distribution.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
@@ -99,7 +99,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
         if (session.assignmentId() == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var version = dao.lockReceipt(session, id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var read = auth.checkRead(session, version, "KNOWLEDGE_VERSION");

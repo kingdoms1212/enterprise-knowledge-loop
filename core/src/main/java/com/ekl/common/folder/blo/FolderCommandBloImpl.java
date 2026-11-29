@@ -43,7 +43,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         requireManager(session, input.department());
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         if (input.parent() != null) {
             findManagedFolder(session, input.parent());
         }
@@ -64,7 +64,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
     @Override
     public CommandResult rename(RequestActor actor, UUID id, FolderChange.Rename input) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var folder = findManagedFolder(session, id);
         CommandRules.requireVersion(folder.version(), input.expectedVersion());
         try {

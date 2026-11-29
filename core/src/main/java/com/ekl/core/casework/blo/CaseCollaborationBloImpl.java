@@ -62,7 +62,7 @@ class CaseCollaborationBloImpl implements CaseCollaborationBlo {
     @Override
     public CommandResult request(RequestActor actor, UUID caseId, String key, CaseCollaboration.Request input) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var row = cases.lock(session.organizationId(), caseId).orElseThrow(this::notFound);
         requirePrimaryRead(session, caseId, row.department());
         if (!mayManage(session, caseId, row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -87,7 +87,7 @@ class CaseCollaborationBloImpl implements CaseCollaborationBlo {
     @Override
     public CommandResult transition(RequestActor actor, UUID taskId, String command, CaseCollaboration.Transition input) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
         var row = cases.lock(session.organizationId(), task.caseId()).orElseThrow(this::notFound);
         boolean fromPrimary = "cancel".equals(command) || "request".equals(command);
@@ -170,7 +170,7 @@ class CaseCollaborationBloImpl implements CaseCollaborationBlo {
 
     private Work writableTask(RequestActor actor, UUID taskId) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
         var row = cases.lock(session.organizationId(), task.caseId()).orElseThrow(this::notFound);
         requireTargetWrite(session, task);

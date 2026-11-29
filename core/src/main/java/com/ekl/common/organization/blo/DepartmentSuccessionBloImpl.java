@@ -59,7 +59,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         if (!manages(session)) throw forbidden();
         if (input.source() == null || input.successor() == null || input.effectiveAt() == null
                 || input.source().equals(input.successor())) throw invalid();
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         return commands.once(session, "POST /org-change-events", key,
                 CommandRules.digest(input.source(), input.successor(), input.effectiveAt().toInstant()), 201, () -> {
                     if (!dao.eligible(session.organizationId(), input.source(), input.successor())) throw conflict();
@@ -117,6 +117,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         var session = login.current(actor);
         if (!manages(session)) throw forbidden();
         var event = locked(session, id, input.version());
+        commands.lockOrganization(session.organizationId());
         if (!"APPROVED".equals(event.state()) || !dao.inEffect(id) || dao.approvals(id).size() != 2
                 || !dao.eligible(session.organizationId(), event.source(), event.successor())
                 || !event.impactHash().equals(hash(event, dao.resources(session.organizationId(), event.source())))) {
@@ -152,7 +153,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     private DepartmentSuccession.Event locked(SessionContext session, UUID id, Long version) {
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var event = find(session, id);
         CommandRules.requireVersion(event.version(), version);
         return event;

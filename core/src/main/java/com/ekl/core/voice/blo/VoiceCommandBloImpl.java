@@ -111,7 +111,7 @@ class VoiceCommandBloImpl implements VoiceCommandBlo {
         if (!auth.hasRole(session, role, null)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var department = requested == null ? dao.primaryDepartment(session)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT)) : requested;
         if (!auth.hasRole(session, role, department)) {

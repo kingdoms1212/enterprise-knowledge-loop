@@ -64,7 +64,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     public CommandResult retry(RequestActor actor, UUID id, String key, JobOperations.Retry request) {
         var session = requireRetryRole(actor);
         var reason = CommandRules.required(request.reason(), 1000);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var job = dao.find(session.organizationId(), id, false)
                 .filter(candidate -> authorized(session, candidate.resourceId(), candidate.resourceType(), "READ"))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

@@ -95,6 +95,7 @@ class CoreBootstrapTest {
         registry.add("spring.flyway.user", () -> "ekl_owner");
         registry.add("spring.flyway.password", () -> "test-owner");
         registry.add("ekl.blob-root", () -> blobRoot.toString());
+        registry.add("ekl.gate.lock-timeout", () -> "1s");
     }
 
     private static String jdbcUrl(String database) {
@@ -1186,6 +1187,34 @@ class CoreBootstrapTest {
                 quarantined)).isZero();
     }
 
+    /** Business writes no longer block RAG queries; a held search gate fails fast instead of waiting forever. */
+    private void exerciseOrganizationLocks(HttpClient client, String cookie, Csrf token, String query) throws Exception {
+        var organization = loginFixtureId(1).toString();
+        try (var holder = jdbc.getDataSource().getConnection()) {
+            try {
+                try (var lock = holder.prepareStatement(
+                        "select pg_advisory_lock(hashtextextended(cast(? as text) || ':work', 0))")) {
+                    lock.setString(1, organization);
+                    lock.execute();
+                }
+                var during = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
+                assertThat(during.statusCode()).as(during.body()).isEqualTo(200);
+                assertThat(JSON.readTree(during.body()).get("status").asString()).isEqualTo("ANSWERED");
+                try (var lock = holder.prepareStatement("select pg_advisory_lock(hashtextextended(cast(? as text), 0))")) {
+                    lock.setString(1, organization);
+                    lock.execute();
+                }
+                var busy = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
+                assertThat(busy.statusCode()).as(busy.body()).isEqualTo(503);
+                assertThat(busy.body()).contains("ORGANIZATION_BUSY");
+            } finally {
+                try (var unlock = holder.prepareStatement("select pg_advisory_unlock_all()")) {
+                    unlock.execute();
+                }
+            }
+        }
+    }
+
     private void exerciseDocumentQuery(HttpClient client, String cookie, Csrf token, UUID document, UUID folder,
                                        UUID version, UUID actor) throws Exception {
         var query = "{\"question\":\"contents canary\",\"top_k\":3}";
@@ -1213,6 +1242,7 @@ class CoreBootstrapTest {
         assertThat(body.get("degraded").asBoolean()).isTrue();
         assertThat(body.get("sources").get(0).get("document_version_id").asString()).isEqualTo(version.toString());
         assertThat(body.get("sources").get(0).get("paragraph").asInt()).isEqualTo(1);
+        exerciseOrganizationLocks(client, cookie, token, query);
         assertThat(answer.body()).doesNotContain("Document contents canary");
         var requestId = UUID.fromString(body.get("request_id").asString());
         assertThat(jdbc.queryForList("""

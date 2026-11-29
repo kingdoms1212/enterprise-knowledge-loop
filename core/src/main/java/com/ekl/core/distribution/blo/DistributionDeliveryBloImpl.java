@@ -23,7 +23,7 @@ class DistributionDeliveryBloImpl implements DistributionDeliveryBlo {
         if (work == null) {
             return false;
         }
-        commands.lockOrganization(work.organizationId());
+        commands.lockWork(work.organizationId());
         if (!dao.lockReady(work)) {
             return false;
         }

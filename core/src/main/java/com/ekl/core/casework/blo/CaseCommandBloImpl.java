@@ -217,7 +217,7 @@ class CaseCommandBloImpl implements CaseCommandBlo {
     }
 
     private CaseCommandDao.LockedCase locked(SessionContext session, UUID id) {
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         requireDecisionAccess(session, id, row.department());

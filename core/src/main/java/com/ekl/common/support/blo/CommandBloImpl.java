@@ -28,6 +28,11 @@ class CommandBloImpl implements CommandBlo {
     }
 
     @Override
+    public void lockWork(UUID organization) {
+        dao.lockWork(organization);
+    }
+
+    @Override
     public void bumpPolicyEpoch(UUID organization) {
         dao.bumpPolicyEpoch(organization);
     }

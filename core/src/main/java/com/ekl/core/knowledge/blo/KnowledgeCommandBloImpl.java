@@ -42,7 +42,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     @Override
     public CommandResult editDraft(RequestActor actor, UUID id, UUID version, KnowledgeDraftEdit input) {
         var session = login.current(actor);
-        commands.lockOrganization(session.organizationId());
+        commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!auth.check(session, version, "KNOWLEDGE_VERSION", "WRITE").allowed()) {
