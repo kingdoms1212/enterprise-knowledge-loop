@@ -8,6 +8,7 @@ import { Table } from '../../common/components/Table'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { CaseStatus } from '../../features/casework/components/CaseStatus'
 import { useCaseQueue } from '../../features/casework/model/casework'
+import { KnowledgeFollowUps } from '../../features/knowledge/components/KnowledgeFollowUps'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useSession } from '../../features/session/model/session'
 import { VoiceStatus } from '../../features/voice/components/VoiceStatus'
@@ -104,6 +105,7 @@ function WorkOverview({ session }: { session: Session }) {
       <aside className={styles.panel} aria-labelledby="work-knowledge">
         <header className={styles.panelHeading}><h2 id="work-knowledge">해결 경험을 지식으로</h2></header>
         <div className={styles.content}>
+          <KnowledgeFollowUps session={session} />
           <p>업무에 필요한 근거와 기존 자료는 문서함에서 확인할 수 있습니다.</p>
           <Link className={styles.outlineAction} to="/documents">문서함</Link>
         </div>

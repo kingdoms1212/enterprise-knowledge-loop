@@ -58,7 +58,7 @@ class CoreSecurity {
                                 "/api/v1/department-tasks/{id}/records").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}",
-                                "/api/v1/distributions/inbox", "/api/v1/operations", "/api/v1/operations/capabilities",
+                                "/api/v1/distributions/inbox", "/api/v1/knowledge-candidates", "/api/v1/knowledge/review-due", "/api/v1/operations", "/api/v1/operations/capabilities",
                                 "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
@@ -71,7 +71,8 @@ class CoreSecurity {
                                 "/api/v1/cases/{id}/close", "/api/v1/cases/{id}/knowledge-drafts", "/api/v1/cases/{id}/decisions",
                                 "/api/v1/cases/{id}/handler", "/api/v1/cases/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",
                                 "/api/v1/knowledge", "/api/v1/knowledge/{id}/versions/{version}/retire",
-                                "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/withdraw", "/api/v1/approval-steps/{step}/decision",
+                                "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/review-complete",
+                                "/api/v1/knowledge-candidates/{id}/promote", "/api/v1/knowledge-candidates/{id}/dismiss", "/api/v1/knowledge/{id}/versions/{version}/withdraw", "/api/v1/approval-steps/{step}/decision",
                                 "/api/v1/distributions", "/api/v1/distributions/{id}/acknowledgements",
                                 "/api/v1/distributions/{id}/redeliver", "/api/v1/jobs/{id}/retry",
                                 "/api/v1/documents/{id}/move", "/api/v1/document-folders/{id}/move",

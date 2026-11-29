@@ -69,7 +69,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
-        "ekl.knowledge-draft.enabled=false" })
+        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false" })
 @Import({CoreBootstrapTest.TransactionProbeService.class, CoreBootstrapTest.DummyGenerationConfiguration.class})
 class CoreBootstrapTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -167,6 +167,9 @@ class CoreBootstrapTest {
 
     @Autowired
     private com.ekl.core.knowledge.service.CaseKnowledgeService caseDrafts;
+
+    @Autowired
+    private com.ekl.core.knowledge.service.KnowledgeFollowUpService followUps;
 
     @Autowired
     private PasswordEncoder passwords;
@@ -981,6 +984,7 @@ class CoreBootstrapTest {
                 .isEqualTo("NO_REPLY_NEEDED");
         assertThat(jdbc.queryForObject("select count(*) from casework.outcomes where case_id = ?", Integer.class,
                 caseId)).isZero();
+        exerciseKnowledgeCandidate(client, cookie, token, caseId);
 
         var draftPath = "/api/v1/cases/" + caseId + "/knowledge-drafts";
         var draftInput = "{\"title\":\"Case knowledge\",\"applicability\":\"Duplicate issues\",\"expected_version\":4}";
@@ -1159,6 +1163,22 @@ class CoreBootstrapTest {
                 "{\"reason\":\"Review the FAQ\",\"expected_version\":0}", cookie, token);
         assertThat(submit.statusCode()).as(submit.body()).isEqualTo(422);
         assertThat(submit.body()).contains("DRAFT_PLACEHOLDER");
+    }
+
+    /** A collaborative Case closed without the AI knowledge setting becomes a candidate (design 3.6). */
+    private void exerciseKnowledgeCandidate(HttpClient client, String cookie, Csrf token, UUID caseId) throws Exception {
+        assertThat(followUps.detect()).isPositive();
+        var listed = authRequest(client, "GET", "/api/v1/knowledge-candidates", null, cookie, null);
+        assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+        var candidate = java.util.stream.StreamSupport.stream(JSON.readTree(listed.body()).spliterator(), false)
+                .filter(item -> item.get("cases").toString().contains(caseId.toString())).findFirst().orElseThrow();
+        assertThat(candidate.get("signal").asString()).isEqualTo("MULTI_DEPT");
+        assertThat(followUps.detect()).isZero();
+        var promoted = authRequest(client, "POST", "/api/v1/knowledge-candidates/" + candidate.get("id").asString()
+                + "/promote", "{\"case_id\":\"%s\",\"expected_version\":0}".formatted(caseId), cookie, token);
+        assertThat(promoted.statusCode()).as(promoted.body()).isEqualTo(200);
+        assertThat(authRequest(client, "GET", "/api/v1/knowledge-candidates", null, cookie, null).body())
+                .doesNotContain(candidate.get("id").asString());
     }
 
     private UUID crossDepartmentVoice(HttpClient client, String cookie, Csrf token, String key, String body) throws Exception {
@@ -1793,6 +1813,21 @@ class CoreBootstrapTest {
         assertThat(list.get(0).get("versionId").asString()).isEqualTo(version.toString());
         var receiptPath = "/api/v1/distributions/" + list.get(0).get("id").asString() + "/acknowledgements";
         assertThat(authRequest(client, "POST", receiptPath, null, reviewCookie, reviewToken).statusCode()).isEqualTo(200);
+
+        // Review due: the knowledge stays searchable and the owner department confirms it with a new date.
+        assertThat(jdbc.queryForObject("select review_due_at is not null from knowledge.knowledge_versions where id = ?",
+                Boolean.class, version)).isTrue();
+        jdbc.update("update knowledge.knowledge_versions set review_due_at = now() - interval '1 day' where id = ?", version);
+        var due = authRequest(client, "GET", "/api/v1/knowledge/review-due", null, reviewCookie, null);
+        assertThat(due.statusCode()).as(due.body()).isEqualTo(200);
+        assertThat(due.body()).contains(version.toString());
+        var dueVersion = JSON.readTree(due.body()).get(0).get("rowVersion").asLong();
+        var reviewed = authRequest(client, "POST", "/api/v1/knowledge/" + payload.get("knowledge_id").asString()
+                + "/versions/" + version + "/review-complete", "{\"expected_version\":%d}".formatted(dueVersion),
+                reviewCookie, reviewToken);
+        assertThat(reviewed.statusCode()).as(reviewed.body()).isEqualTo(200);
+        assertThat(authRequest(client, "GET", "/api/v1/knowledge/review-due", null, reviewCookie, null).body())
+                .doesNotContain(version.toString());
 
         // A withdrawn or replaced source marks the knowledge for review instead of hiding it from its readers.
         var document = jdbc.queryForObject("select document_id from intake.document_versions where id = ?", UUID.class, source);

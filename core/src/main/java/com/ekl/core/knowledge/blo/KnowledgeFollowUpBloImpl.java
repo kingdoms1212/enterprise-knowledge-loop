@@ -1,0 +1,157 @@
+package com.ekl.core.knowledge.blo;
+
+import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
+
+import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.support.CommandResult;
+import com.ekl.common.support.CommandRules;
+import com.ekl.common.support.service.CommandService;
+import com.ekl.core.knowledge.KnowledgeFollowUp;
+import com.ekl.core.knowledge.dao.KnowledgeFollowUpDao;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Design 3.6 and 4.4.1: knowledge candidates are found by a periodic job (never on screen open), shown only to people
+ * who can read every Case in the group, and never draft or publish anything by themselves. Review-due knowledge stays
+ * searchable; the owner department confirms it or creates a new version.
+ */
+@Component
+class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
+    private static final String TYPE = "KNOWLEDGE_VERSION";
+    private final LoginService login;
+    private final AuthorizationService auth;
+    private final CommandService commands;
+    private final KnowledgeFollowUpDao dao;
+    private final int windowDays;
+    private final int repeatThreshold;
+    private final int reviewDays;
+
+    KnowledgeFollowUpBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+                             KnowledgeFollowUpDao dao,
+                             @Value("${ekl.knowledge-candidates.window-days:30}") int windowDays,
+                             @Value("${ekl.knowledge-candidates.repeat-threshold:3}") int repeatThreshold,
+                             @Value("${ekl.knowledge.review-days:180}") int reviewDays) {
+        this.login = login;
+        this.auth = auth;
+        this.commands = commands;
+        this.dao = dao;
+        this.windowDays = windowDays;
+        this.repeatThreshold = repeatThreshold;
+        this.reviewDays = reviewDays;
+    }
+
+    @Override
+    public int detect() {
+        int created = 0;
+        for (var group : dao.repeatedWithoutEvidence(windowDays, repeatThreshold)) {
+            dao.createCandidate("NO_EVIDENCE_REPEAT", group);
+            created++;
+        }
+        for (var caseId : dao.collaborationWithoutKnowledge(windowDays)) {
+            dao.createCandidate("MULTI_DEPT", List.of(caseId));
+            created++;
+        }
+        return created;
+    }
+
+    @Override
+    public List<KnowledgeFollowUp.Candidate> candidates(RequestActor actor) {
+        var session = login.current(actor);
+        var department = department(session);
+        if (department == null) return List.of();
+        boolean mayPromote = auth.hasRole(session, "DECIDE", department) && auth.hasRole(session, "CREATE", department);
+        return dao.openCandidates(session.organizationId(), department).stream().map(row -> {
+            var cases = dao.candidateCases(row.id());
+            return cases.stream().allMatch(item -> readable(session, item.id(), "CASE"))
+                    ? new KnowledgeFollowUp.Candidate(row.id(), row.signal(), cases, row.createdAt(), row.rowVersion(),
+                            mayPromote)
+                    : null;
+        }).filter(java.util.Objects::nonNull).toList();
+    }
+
+    @Override
+    public CommandResult promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        var row = visibleCandidate(session, id);
+        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        if (!auth.hasRole(session, "DECIDE", row.department()) || !auth.hasRole(session, "CREATE", row.department())
+                || input.caseId() == null || !auth.check(session, input.caseId(), "CASE", "DECIDE").allowed()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        if (dao.candidateCases(id).stream().noneMatch(item -> item.id().equals(input.caseId()))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        dao.promote(id, row.rowVersion(), input.caseId());
+        return new CommandResult(input.caseId(), null, row.rowVersion() + 1);
+    }
+
+    @Override
+    public CommandResult dismiss(RequestActor actor, UUID id, KnowledgeFollowUp.Dismiss input) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        var row = visibleCandidate(session, id);
+        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        if (!auth.hasRole(session, "DECIDE", row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        dao.dismiss(id, row.rowVersion(), CommandRules.required(input.reason(), 2000));
+        return new CommandResult(id, null, row.rowVersion() + 1);
+    }
+
+    @Override
+    public List<KnowledgeFollowUp.ReviewDue> reviewDue(RequestActor actor) {
+        var session = login.current(actor);
+        var department = department(session);
+        if (department == null) return List.of();
+        return dao.reviewDue(session.organizationId(), department).stream()
+                .filter(item -> readable(session, item.versionId(), TYPE)).toList();
+    }
+
+    @Override
+    public CommandResult completeReview(RequestActor actor, UUID knowledge, UUID version,
+                                        KnowledgeFollowUp.ReviewComplete input) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        var row = dao.lockReviewDue(session.organizationId(), knowledge, version)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!readable(session, version, TYPE)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!auth.check(session, version, TYPE, "WRITE").allowed()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        var now = OffsetDateTime.now();
+        var next = input.nextReviewAt() == null ? now.plusDays(reviewDays) : input.nextReviewAt();
+        if (!next.isAfter(now) || next.isAfter(now.plus(3 * 365, ChronoUnit.DAYS))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
+        dao.completeReview(version, row.rowVersion(), next, session.accountId(), session.organizationId());
+        return new CommandResult(version, null, row.rowVersion() + 1);
+    }
+
+    private KnowledgeFollowUpDao.Row visibleCandidate(SessionContext session, UUID id) {
+        var row = dao.lockCandidate(session.organizationId(), id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!row.department().equals(department(session))
+                || dao.candidateCases(id).stream().anyMatch(item -> !readable(session, item.id(), "CASE"))) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        if (!"OPEN".equals(row.status())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return row;
+    }
+
+    private UUID department(SessionContext session) {
+        return session.assignmentId() == null ? null
+                : dao.assignmentDepartment(session.organizationId(), session.assignmentId()).orElse(null);
+    }
+
+    private boolean readable(SessionContext session, UUID id, String type) {
+        var access = auth.checkRead(session, id, type);
+        return access.allowed() && !access.emergency();
+    }
+}

@@ -250,6 +250,8 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 """).param("line", step.line()).update();
         jdbc.sql("APPROVE".equals(decision) ? """
                 update knowledge.knowledge_versions set state = 'PUBLISHED', published_at = now(),
+                    review_due_at = case when expires_at is null or expires_at > now() + make_interval(days => 180)
+                                         then now() + make_interval(days => 180) else expires_at end,
                     row_version = row_version + 1 where id = :id
                 """ : """
                 update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
