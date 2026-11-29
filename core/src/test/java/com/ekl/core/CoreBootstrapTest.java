@@ -897,9 +897,23 @@ class CoreBootstrapTest {
         var detail = authRequest(client, "GET", "/api/v1/knowledge/versions/" + version, null, drafter, null);
         assertThat(detail.statusCode()).as(detail.body()).isEqualTo(200);
         assertThat(JSON.readTree(detail.body()).get("canSubmit").asBoolean()).isTrue();
-        var submit = authRequest(client, "POST",
-                "/api/v1/knowledge/" + draft.get("knowledgeId").asString() + "/versions/" + version + "/submit",
-                "{\"reason\":\"Review the Case outcome\",\"expected_version\":0}", drafter, draftToken);
+        var submitPath = "/api/v1/knowledge/" + draft.get("knowledgeId").asString() + "/versions/" + version + "/submit";
+        var submitBody = "{\"reason\":\"Review the Case outcome\",\"expected_version\":0}";
+        var unreadable = authRequest(client, "POST", submitPath, submitBody, drafter, draftToken);
+        assertThat(unreadable.statusCode()).as(unreadable.body()).isEqualTo(409);
+        assertThat(unreadable.body()).contains("AGREEMENT_READER_REQUIRED");
+        assertThat(jdbc.queryForObject("select state from knowledge.knowledge_versions where id = ?", String.class, version))
+                .isEqualTo("DRAFT");
+        assertThat(jdbc.queryForObject("select count(*) from knowledge.approval_lines where version_id = ?",
+                Integer.class, version)).isZero();
+        jdbc.update("""
+                insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
+                select distinct p.acl_id, a.id, 'READ', 'ALLOW', now() - interval '1 second', ?
+                  from iam.resource_policies p join iam.principals a on a.department_id = ?
+                 where p.resource_id = ? or p.resource_id = ? or p.resource_id in
+                   (select voice_id from casework.case_voices where case_id = ?)
+                """, actor, loginFixtureId(3), caseId, version, caseId);
+        var submit = authRequest(client, "POST", submitPath, submitBody, drafter, draftToken);
         assertThat(submit.statusCode()).as(submit.body()).isEqualTo(200);
         var finalStep = "/api/v1/approval-steps/" + JSON.readTree(submit.body()).get("step_id").asString() + "/decision";
         var approve = "{\"decision\":\"APPROVE\",\"expected_version\":0}";
@@ -911,14 +925,6 @@ class CoreBootstrapTest {
         var agreementPath = "/api/v1/approval-steps/" + agreement + "/decision";
         var related = signInTestUser(client, "00043", "test-only-credential-canary");
         var relatedToken = csrf(client, related);
-        assertThat(keyedRequest(client, agreementPath, approve, related, relatedToken, "case-agree").statusCode()).isEqualTo(404);
-        jdbc.update("""
-                insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
-                select distinct p.acl_id, a.id, 'READ', 'ALLOW', now(), ?
-                  from iam.resource_policies p join iam.principals a on a.department_id = ?
-                 where p.resource_id = ? or p.resource_id = ? or p.resource_id in
-                   (select voice_id from casework.case_voices where case_id = ?)
-                """, actor, loginFixtureId(3), caseId, version, caseId);
         var agreed = keyedRequest(client, agreementPath, approve, related, relatedToken, "case-agree");
         assertThat(agreed.statusCode()).as(agreed.body()).isEqualTo(200);
         var finalApproval = keyedRequest(client, finalStep, approve.replace("0", "1"), cookie, token, "case-final");

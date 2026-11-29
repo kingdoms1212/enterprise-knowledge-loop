@@ -51,8 +51,29 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         var reason = CommandRules.required(input.reason(), 2000);
         var sources = sourceHash(session, version);
         var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row));
+        requireAgreementReaders(session, step, version);
         distribution.planAutomatic(session, version, row.department(), reason);
         return step;
+    }
+
+    /**
+     * Every agreement department needs at least one independent approver who can already read the version and its
+     * sources. Agreement never widens access, so a line without such a reader could never be decided.
+     */
+    private void requireAgreementReaders(SessionContext session, UUID finalStep, UUID version) {
+        for (var department : dao.agreementDepartments(finalStep)) {
+            boolean reader = dao.approvers(session.organizationId(), department, session.accountId()).stream()
+                    .anyMatch(approver -> {
+                        var access = auth.checkRead(approver, version, TYPE);
+                        return access.allowed() && !access.emergency();
+                    });
+            if (!reader) {
+                var failure = new ResponseStatusException(HttpStatus.CONFLICT);
+                failure.getBody().setProperty("code", "AGREEMENT_READER_REQUIRED");
+                failure.getBody().setProperty("department_id", department.toString());
+                throw failure;
+            }
+        }
     }
 
     @Override

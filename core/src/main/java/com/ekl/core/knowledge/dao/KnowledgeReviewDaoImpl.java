@@ -1,8 +1,10 @@
 package com.ekl.core.knowledge.dao;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.CommandRules;
 import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
@@ -253,5 +255,37 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
                     submitted_by = null, submitted_at = null, row_version = row_version + 1 where id = :id
                 """).param("id", version.id()).update();
+    }
+
+    @Override
+    public List<UUID> agreementDepartments(UUID finalStep) {
+        return jdbc.sql("""
+                select s.department_id from knowledge.approval_line_steps f
+                  join knowledge.approval_line_steps s on s.line_id = f.line_id and s.step_kind = 'AGREE'
+                 where f.id = :step order by s.department_id
+                """).param("step", finalStep).query(UUID.class).list();
+    }
+
+    @Override
+    public List<SessionContext> approvers(UUID organization, UUID department, UUID drafter) {
+        return jdbc.sql("""
+                select distinct u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id and e.organization_id = a.organization_id
+                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
+                  join iam.role_bindings rb on rb.assignment_id = a.id and rb.status = 'ACTIVE'
+                   and rb.valid_from <= statement_timestamp() and (rb.valid_to is null or rb.valid_to > statement_timestamp())
+                  join iam.role_permissions rp on rp.role_id = rb.role_id and rp.permission_code = 'APPROVE'
+                 where a.organization_id = :org and a.department_id = :dept and a.status = 'ACTIVE'
+                   and a.valid_from <= statement_timestamp() and (a.valid_to is null or a.valid_to > statement_timestamp())
+                   and e.status = 'ACTIVE' and e.valid_from <= statement_timestamp()
+                   and (e.valid_to is null or e.valid_to > statement_timestamp())
+                   and u.active and u.deactivated_at is null
+                   and not exists (select 1 from iam.users d where d.id = :drafter and d.person_id = u.person_id)
+                 order by u.id, a.id limit 50
+                """).param("org", organization).param("dept", department).param("drafter", drafter)
+                .query((row, index) -> new SessionContext(organization, row.getObject(1, UUID.class),
+                        row.getObject(2, UUID.class), row.getString(3), row.getString(4), row.getObject(5, UUID.class), 0))
+                .list();
     }
 }

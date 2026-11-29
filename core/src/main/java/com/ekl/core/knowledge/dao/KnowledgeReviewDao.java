@@ -1,8 +1,10 @@
 package com.ekl.core.knowledge.dao;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.common.auth.SessionContext;
 import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
 
@@ -20,4 +22,7 @@ public interface KnowledgeReviewDao {
     UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets);
     boolean matchesSubmission(Version version, byte[] sources, byte[] targets);
     void recordDecision(Version version, Pending step, UUID actor, String decision, String reason);
+    List<UUID> agreementDepartments(UUID finalStep);
+
+    List<SessionContext> approvers(UUID organization, UUID department, UUID drafter);
 }
