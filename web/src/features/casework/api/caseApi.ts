@@ -5,7 +5,7 @@ import type { CursorPage } from '../../../common/api/cursorPage'
 export type CaseRow = { id: string; title: string; state: string; closeType: string | null; createdAt: string }
 export type CaseDetail = {
   work: CaseRow; department: string; type: string | null; urgency: string | null; closeNote: string | null
-  rowVersion: number; canDecide: boolean; pendingTasks: boolean; canDraftKnowledge?: boolean
+  rowVersion: number; canDecide: boolean; pendingTasks: boolean; canDraftKnowledge?: boolean; knowledgeRequested?: boolean
   decision: { description: string; reason: string; decidedAt: string } | null
   outcome: { result: string; summary: string; state: string } | null
 }
@@ -33,6 +33,8 @@ export const caseApi = {
   detail: (id: string, signal?: AbortSignal) => apiRequest<CaseDetail>(path(id), { signal }),
   decide: (id: string, body: CaseDecisionInput) => apiRequest<{ decision_id: string; row_version: number }>(
     path(id) + '/decisions', { method: 'POST', body }),
+  setKnowledge: (id: string, body: { enabled: boolean; expected_version: number }) =>
+    apiRequest<{ case_id: string; row_version: number }>(path(id) + '/knowledge-setting', { method: 'PUT', body }),
   close: (id: string, body: CaseCloseInput, idempotencyKey: string) => apiRequest<{ case_id: string; row_version: number }>(
     path(id) + '/close', { method: 'POST', body, idempotencyKey }),
 }

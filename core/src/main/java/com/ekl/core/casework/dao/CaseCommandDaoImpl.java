@@ -95,6 +95,16 @@ class CaseCommandDaoImpl implements CaseCommandDao {
     }
 
     @Override
+    public void setKnowledge(UUID caseId, long version, boolean enabled, UUID actor) {
+        jdbc.sql("""
+                update casework.cases set knowledge_requested = :enabled,
+                    knowledge_requested_by = case when :enabled then cast(:actor as uuid) end,
+                    knowledge_requested_at = case when :enabled then now() end, row_version = row_version + 1
+                 where id = :id and row_version = :version
+                """).param("enabled", enabled).param("actor", actor).param("id", caseId).param("version", version).update();
+    }
+
+    @Override
     public void bumpVersion(UUID caseId) {
         jdbc.sql("update casework.cases set row_version = row_version + 1 where id = :id")
                 .param("id", caseId).update();

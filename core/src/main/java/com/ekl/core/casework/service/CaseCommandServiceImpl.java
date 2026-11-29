@@ -47,6 +47,12 @@ class CaseCommandServiceImpl implements CaseCommandService {
 
     @Override
     @Transactional
+    public CommandResult setKnowledge(RequestActor actor, UUID id, CaseChange.KnowledgeSetting input) {
+        return blo.setKnowledge(actor, id, input);
+    }
+
+    @Override
+    @Transactional
     public CommandResult decide(RequestActor actor, UUID id, CaseChange.Decide input) {
         return blo.decide(actor, id, input);
     }

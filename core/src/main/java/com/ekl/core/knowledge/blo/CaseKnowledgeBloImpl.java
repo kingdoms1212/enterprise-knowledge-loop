@@ -1,18 +1,22 @@
 package com.ekl.core.knowledge.blo;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.acl.service.PolicyRegistrationService;
 import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.CommandResult;
 import com.ekl.common.support.CommandRules;
 import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.knowledge.CaseKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.CaseKnowledgeDao;
+import com.ekl.core.knowledge.dao.CaseKnowledgeDao.ClosedCase;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -45,10 +49,7 @@ class CaseKnowledgeBloImpl implements CaseKnowledgeBlo {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var access = authorization.checkRead(session, id, "CASE");
         if (!access.allowed() || access.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (!session.accountId().equals(row.handler()) || !authorization.hasRole(session, "CREATE", row.department())
-                || !authorization.check(session, id, "CASE", "DECIDE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        }
+        if (!mayDraft(session, row)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         var title = CommandRules.required(input.title(), 255);
         var applicability = input.applicability() == null ? null : CommandRules.required(input.applicability(), 2000);
         var result = commands.once(session, "POST /cases/" + id + "/knowledge-drafts", key,
@@ -56,32 +57,79 @@ class CaseKnowledgeBloImpl implements CaseKnowledgeBlo {
                     var existing = cases.draft(id);
                     if (existing.isPresent()) return new CommandResult(existing.get().knowledgeId(), null, 0L);
                     CommandRules.requireVersion(row.revision(), input.expectedVersion());
-                    if (!"CLOSED".equals(row.state()) || row.classification() == null || row.decision() == null
-                            || (row.outcome() == null && !"NO_REPLY_NEEDED".equals(row.closeType()))) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
-                    }
                     var scope = row.applicability() == null ? applicability : row.applicability();
-                    boolean noAction = "NO_REPLY_NEEDED".equals(row.closeType());
-                    if (noAction) scope = CommandRules.required(scope, 2000);
-                    var summary = noAction ? row.note() : row.summary();
-                    var knowledge = UUID.randomUUID();
-                    var version = UUID.randomUUID();
-                    var outcome = row.outcome() == null ? cases.outcome(row, scope) : row.outcome();
-                    if (noAction) cases.requireApplicability(outcome, scope);
-                    var source = new NewKnowledge.Source("PRIMARY", null, id, outcome, "종결 결과");
-                    var body = "## 처리 결과\n" + summary + (scope == null ? "" : "\n\n## 적용 조건\n" + scope)
-                            + (row.limitations() == null ? "" : "\n\n## 한계\n" + row.limitations());
-                    policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), version,
-                            "KNOWLEDGE_VERSION", row.department(), row.classification(), null));
-                    drafts.insert(session, knowledge, version, new NewKnowledge(title,
-                            noAction ? "REFERENCE" : "FAIL".equals(row.result()) ? "LESSON" : "SOLUTION", body,
-                            List.of(source), row.classification(), null, null),
-                            com.ekl.common.support.service.LocalBlobStore.sha256(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-                    drafts.addSource(version, source, new KnowledgeDraftDao.SourcePolicy(id, "CASE", row.department(), row.classification()));
-                    cases.register(id, version);
-                    cases.requested(id, session.accountId());
-                    return new CommandResult(knowledge, null, 0L);
+                    if ("NO_REPLY_NEEDED".equals(row.closeType())) scope = CommandRules.required(scope, 2000);
+                    return new CommandResult(draft(session, row, title, scope), null, 0L);
                 });
         return new NewKnowledge.Created(result.id(), drafts.initialVersion(result.id()));
+    }
+
+    /**
+     * Creates the draft requested by the AI knowledge setting when the Case closed (design 3.3.5). The author is the
+     * Case handler at close time, so the usual drafter rules and independent approval still apply.
+     */
+    @Override
+    public java.util.Optional<CaseKnowledgeDao.RequestedDraft> nextRequested() {
+        return cases.claimRequested();
+    }
+
+    @Override
+    public void draftRequested(CaseKnowledgeDao.RequestedDraft request) {
+        var organization = cases.organization(request.caseId()).orElse(null);
+        if (organization == null) {
+            cases.finishRequested(request.event());
+            return;
+        }
+        commands.lockWork(organization);
+        var row = cases.lock(organization, request.caseId()).orElse(null);
+        if (row == null || cases.draft(row.id()).isPresent()) {
+            cases.finishRequested(request.event());
+            return;
+        }
+        var session = cases.handlerSession(organization, row.department(), row.handler())
+                .orElseThrow(() -> new IllegalStateException("HANDLER_UNAVAILABLE"));
+        var access = authorization.checkRead(session, row.id(), "CASE");
+        if (!access.allowed() || access.emergency() || !mayDraft(session, row)) throw new IllegalStateException("HANDLER_NOT_AUTHORIZED");
+        var title = row.title() == null || row.title().isBlank() ? "Case 처리 지식" : row.title().strip();
+        draft(session, row, title.length() > 255 ? title.substring(0, 255) : title, row.applicability());
+        cases.finishRequested(request.event());
+    }
+
+    @Override
+    public void failRequested(UUID event, String code) {
+        cases.failRequested(event, code);
+    }
+
+    private boolean mayDraft(SessionContext session, ClosedCase row) {
+        return session.accountId().equals(row.handler()) && authorization.hasRole(session, "CREATE", row.department())
+                && authorization.check(session, row.id(), "CASE", "DECIDE").allowed();
+    }
+
+    private UUID draft(SessionContext session, ClosedCase row, String title, String scope) {
+        if (!"CLOSED".equals(row.state()) || row.classification() == null || row.decision() == null
+                || (row.outcome() == null && !"NO_REPLY_NEEDED".equals(row.closeType()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        boolean noAction = "NO_REPLY_NEEDED".equals(row.closeType());
+        var summary = noAction ? row.note() : row.summary();
+        var knowledge = UUID.randomUUID();
+        var version = UUID.randomUUID();
+        var outcome = row.outcome() == null ? cases.outcome(row, scope) : row.outcome();
+        if (noAction && scope != null) cases.requireApplicability(outcome, scope);
+        var conditions = scope != null ? scope : noAction ? CaseKnowledge.PLACEHOLDER : null;
+        var source = new NewKnowledge.Source("PRIMARY", null, row.id(), outcome, "종결 결과");
+        var body = "## 처리 결과\n" + summary + (conditions == null ? "" : "\n\n## 적용 조건\n" + conditions)
+                + (row.limitations() == null ? "" : "\n\n## 한계\n" + row.limitations());
+        policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), version,
+                "KNOWLEDGE_VERSION", row.department(), row.classification(), null));
+        drafts.insert(session, knowledge, version, new NewKnowledge(title,
+                noAction ? "REFERENCE" : "FAIL".equals(row.result()) ? "LESSON" : "SOLUTION", body,
+                List.of(source), row.classification(), null, null),
+                LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
+        drafts.addSource(version, source, new KnowledgeDraftDao.SourcePolicy(row.id(), "CASE", row.department(),
+                row.classification()));
+        cases.register(row.id(), version);
+        cases.requested(row.id(), session.accountId());
+        return knowledge;
     }
 }

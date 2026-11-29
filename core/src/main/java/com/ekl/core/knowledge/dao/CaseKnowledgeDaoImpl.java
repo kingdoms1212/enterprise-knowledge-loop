@@ -2,6 +2,7 @@ package com.ekl.core.knowledge.dao;
 
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.common.auth.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -15,7 +16,7 @@ class CaseKnowledgeDaoImpl implements CaseKnowledgeDao {
     @Override
     public Optional<ClosedCase> lock(UUID organization, UUID id) {
         return jdbc.sql("""
-                select c.id, c.handler_id, c.department_id, p.classification_level, c.row_version, c.state,
+                select c.title, c.id, c.handler_id, c.department_id, p.classification_level, c.row_version, c.state,
                        c.close_type, c.close_note, c.current_decision_id, o.id, o.result, o.summary,
                        o.applicability, o.limitations
                   from casework.cases c join iam.resource_policies p on p.resource_id = c.id
@@ -26,10 +27,10 @@ class CaseKnowledgeDaoImpl implements CaseKnowledgeDao {
                   ) o on true
                  where c.organization_id = :org and c.id = :id and not p.blocked for update of c, p
                 """).param("org", organization).param("id", id).query((r, i) ->
-                new ClosedCase(r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
-                        r.getObject(4, Integer.class), r.getLong(5), r.getString(6), r.getString(7),
-                        r.getString(8), r.getObject(9, UUID.class), r.getObject(10, UUID.class), r.getString(11),
-                        r.getString(12), r.getString(13), r.getString(14))).optional();
+                new ClosedCase(r.getString(1), r.getObject(2, UUID.class), r.getObject(3, UUID.class),
+                        r.getObject(4, UUID.class), r.getObject(5, Integer.class), r.getLong(6), r.getString(7),
+                        r.getString(8), r.getString(9), r.getObject(10, UUID.class), r.getObject(11, UUID.class),
+                        r.getString(12), r.getString(13), r.getString(14), r.getString(15))).optional();
     }
 
     @Override
@@ -76,5 +77,58 @@ class CaseKnowledgeDaoImpl implements CaseKnowledgeDao {
                 values (:caseId, :decision, 'NO_ACTION', :summary, :applicability) returning id
                 """).param("caseId", source.id()).param("decision", source.decision())
                 .param("summary", source.note()).param("applicability", applicability).query(UUID.class).single();
+    }
+
+    @Override
+    public Optional<RequestedDraft> claimRequested() {
+        return jdbc.sql("""
+                select event_id, aggregate_id from ops.outbox
+                 where aggregate_type = 'CASE' and event_type = 'KnowledgeDraftRequested'
+                   and state in ('PENDING', 'RETRY_WAIT') and available_at <= now()
+                 order by available_at, created_at, event_id limit 1
+                """).query((r, i) -> new RequestedDraft(r.getObject(1, UUID.class), r.getObject(2, UUID.class))).optional();
+    }
+
+    @Override
+    public Optional<UUID> organization(UUID caseId) {
+        return jdbc.sql("select organization_id from casework.cases where id = :id").param("id", caseId)
+                .query(UUID.class).optional();
+    }
+
+    @Override
+    public Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler) {
+        return jdbc.sql("""
+                select u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.users u
+                  join iam.employments e on e.person_id = u.person_id and e.organization_id = u.organization_id
+                  join iam.assignments a on a.employment_id = e.id and a.organization_id = e.organization_id
+                 where u.id = :handler and u.organization_id = :org and u.active and u.deactivated_at is null
+                   and a.department_id = :dept and a.status = 'ACTIVE' and a.valid_from <= statement_timestamp()
+                   and (a.valid_to is null or a.valid_to > statement_timestamp()) and e.status = 'ACTIVE'
+                   and e.valid_from <= statement_timestamp() and (e.valid_to is null or e.valid_to > statement_timestamp())
+                 order by (a.assignment_type = 'PRIMARY') desc, a.id limit 1
+                """).param("handler", handler).param("org", organization).param("dept", department)
+                .query((row, index) -> new SessionContext(organization, row.getObject(1, UUID.class),
+                        row.getObject(2, UUID.class), row.getString(3), row.getString(4), row.getObject(5, UUID.class), 0))
+                .optional();
+    }
+
+    @Override
+    public void finishRequested(UUID event) {
+        jdbc.sql("""
+                update ops.outbox set state = 'SUCCEEDED', attempts = attempts + 1, finished_at = now(),
+                    last_error_code = null where event_id = :event and state in ('PENDING', 'RETRY_WAIT')
+                """).param("event", event).update();
+    }
+
+    @Override
+    public void failRequested(UUID event, String code) {
+        jdbc.sql("""
+                update ops.outbox set attempts = attempts + 1, last_error_code = :code,
+                    state = case when attempts + 1 >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
+                    finished_at = case when attempts + 1 >= max_attempts then now() end,
+                    available_at = now() + make_interval(secs => least(300, power(2, least(attempts + 1, 8))::int))
+                 where event_id = :event and state in ('PENDING', 'RETRY_WAIT')
+                """).param("event", event).param("code", code).update();
     }
 }

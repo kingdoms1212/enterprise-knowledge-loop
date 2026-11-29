@@ -45,7 +45,7 @@ class CaseWorkspaceDaoImpl implements CaseWorkspaceDao {
     public Optional<DetailRow> findDetail(ResourceReadScope scope) {
         return jdbc.sql("""
                 select c.id, c.title, c.state, c.close_type, c.created_at, c.type_final, c.urgency_final, c.close_note,
-                       c.handler_id, c.row_version, c.department_id, dept.name as department_name, d.decision, d.reason, d.decided_at,
+                       c.handler_id, c.row_version, c.knowledge_requested, c.department_id, dept.name as department_name, d.decision, d.reason, d.decided_at,
                        o.result, o.summary, o.state as outcome_state,
                        exists (select 1 from casework.case_department_tasks t where t.case_id = c.id and t.required
                                   and t.status not in ('COMPLETED','CANCELLED')) as pending_tasks
@@ -67,7 +67,8 @@ class CaseWorkspaceDaoImpl implements CaseWorkspaceDao {
                             rs.getString("outcome_state"));
                     return new DetailRow(row(rs), rs.getObject("department_id", UUID.class), rs.getString("department_name"),
                             rs.getString("type_final"), rs.getString("urgency_final"), rs.getString("close_note"),
-                            rs.getLong("row_version"), decision, outcome, rs.getBoolean("pending_tasks"), rs.getObject("handler_id", UUID.class));
+                            rs.getLong("row_version"), decision, outcome, rs.getBoolean("pending_tasks"), rs.getObject("handler_id", UUID.class),
+                            rs.getBoolean("knowledge_requested"));
                 }).optional();
     }
 

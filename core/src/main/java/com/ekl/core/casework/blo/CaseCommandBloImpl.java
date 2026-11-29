@@ -123,6 +123,18 @@ class CaseCommandBloImpl implements CaseCommandBlo {
     }
 
     @Override
+    public CommandResult setKnowledge(RequestActor actor, UUID id, CaseChange.KnowledgeSetting input) {
+        var session = login.current(actor);
+        var row = locked(session, id);
+        CommandRules.requireVersion(row.version(), input.expectedVersion());
+        if (input.enabled() == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (input.enabled() == row.knowledgeRequested()) return new CommandResult(id, null, row.version());
+        dao.setKnowledge(id, row.version(), input.enabled(), session.accountId());
+        return new CommandResult(id, null, row.version() + 1);
+    }
+
+    @Override
     public CommandResult decide(RequestActor actor, UUID id, CaseChange.Decide input) {
         var session = login.current(actor);
         var row = locked(session, id);

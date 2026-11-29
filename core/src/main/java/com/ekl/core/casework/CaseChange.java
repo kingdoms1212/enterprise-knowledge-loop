@@ -18,6 +18,9 @@ public final class CaseChange {
 
     public record HandlerOption(UUID id, String name) {}
 
+    /** AI knowledge setting while the Case is open (design 3.3.5). */
+    public record KnowledgeSetting(Boolean enabled, @JsonProperty("expected_version") Long expectedVersion) {}
+
     public record HandlerOptions(UUID current, List<HandlerOption> candidates) {}
 
     public record Close(@JsonProperty("close_type") String type, @JsonProperty("close_note") String note,

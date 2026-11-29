@@ -24,5 +24,7 @@ public interface KnowledgeReviewDao {
     void recordDecision(Version version, Pending step, UUID actor, String decision, String reason);
     List<UUID> agreementDepartments(UUID finalStep);
 
+    boolean hasPlaceholder(UUID version, String marker);
+
     List<SessionContext> approvers(UUID organization, UUID department, UUID drafter);
 }

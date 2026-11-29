@@ -83,7 +83,7 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/document-folders/{id}").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment", "/api/v1/cases/{id}/knowledge-setting").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/sessions/current").authenticated()
                         .anyRequest().denyAll())
                 .addFilterAfter(new SessionContextFilter(login), AuthorizationFilter.class)

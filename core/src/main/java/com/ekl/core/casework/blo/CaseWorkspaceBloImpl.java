@@ -44,7 +44,8 @@ class CaseWorkspaceBloImpl implements CaseWorkspaceBlo {
                         row.pendingTasks(), "CLOSED".equals(row.work().state()) && session.accountId().equals(row.handler())
                              && (row.outcome() != null || "NO_REPLY_NEEDED".equals(row.work().closeType()))
                              && authorization.hasRole(session, "CREATE", row.departmentId())
-                             && authorization.check(session, id, "CASE", "DECIDE").allowed()))
+                             && authorization.check(session, id, "CASE", "DECIDE").allowed(),
+                        row.knowledgeRequested()))
                 : Optional.<CaseWorkspace.Detail>empty();
         var reason = access.emergency() ? "EMERGENCY_CONTEXT_REQUIRED" : access.reasonCode();
         audit.recordAccess(new ResourceAccessAudit(session, access.personId(), id, "CASE", "READ",

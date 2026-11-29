@@ -5,7 +5,7 @@ import { LoadingState, Notice } from '../../../common/components/Feedback'
 import styles from '../../../common/components/Workspace.module.css'
 import { formatDateTime } from '../../../common/utils/dateTime'
 import type { Session } from '../../session/api/sessionApi'
-import { useCaseDetail } from '../model/casework'
+import { useCaseCommand, useCaseDetail } from '../model/casework'
 import { CaseCloseDialog } from './CaseCloseDialog'
 import { CaseDecisionDialog } from './CaseDecisionDialog'
 import { CaseKnowledgeDialog } from './CaseKnowledgeDialog'
@@ -19,6 +19,7 @@ const outcomes: Record<string, string> = { SUCCESS: '성공', PARTIAL: '부분 �
 
 export function CaseDetailPanel({ session, id }: { session: Session; id: string }) {
   const query = useCaseDetail(session, id)
+  const command = useCaseCommand(session, id)
   const [dialog, setDialog] = useState<'decide' | 'close' | 'handler' | null>(null)
   const [draft, setDraft] = useState(false)
   const [message, setMessage] = useState('')
@@ -60,6 +61,19 @@ export function CaseDetailPanel({ session, id }: { session: Session; id: string 
       <h3 id="case-outcome-heading">처리 결과</h3>
       {detail.outcome ? <><strong>{outcomes[detail.outcome.result] ?? detail.outcome.result}</strong>
         <p className={styles.text}>{detail.outcome.summary}</p></> : <p className={styles.intro}>기록된 처리 결과가 없습니다.</p>}
+    </section>
+    <section className={styles.section} aria-labelledby="case-knowledge-heading">
+      <h3 id="case-knowledge-heading">AI 지식화</h3>
+      {detail.canDecide ? <label>
+        <input type="checkbox" checked={Boolean(detail.knowledgeRequested)} disabled={command.isPending}
+          onChange={(event) => command.mutate({ kind: 'knowledge',
+            body: { enabled: event.target.checked, expected_version: detail.rowVersion } },
+          { onSuccess: () => setMessage(event.target.checked
+            ? '종결하면 지식 초안과 결재선이 자동으로 만들어집니다.' : 'AI 지식화 설정을 해제했습니다.') })} />
+        {' '}AI 지식화 대상으로 설정
+      </label> : <p className={styles.intro}>{detail.knowledgeRequested
+        ? '지식화 대상입니다. 종결 후 지식 초안이 만들어집니다.' : '지식화 대상으로 설정되지 않았습니다.'}</p>}
+      {command.isError && <Notice tone="danger" announce>{apiErrorMessage(command.error)}</Notice>}
     </section>
     {detail.canDraftKnowledge && <div><Button onClick={() => setDraft(true)}>Case 지식 초안</Button></div>}
     {draft && <CaseKnowledgeDialog session={session} detail={detail} close={() => setDraft(false)} />}

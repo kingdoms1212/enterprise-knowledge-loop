@@ -76,6 +76,11 @@ class JobOperationsDaoImpl implements JobOperationsDao {
                     select exists (select 1 from knowledge.knowledge_versions
                      where id = :resource and state = 'PUBLISHED')
                     """).param("resource", job.resourceId()).query(Boolean.class).single();
+            case "CASE/KnowledgeDraftRequested" -> jdbc.sql("""
+                    select exists (select 1 from casework.cases c where c.id = :resource and c.state = 'CLOSED'
+                       and c.knowledge_requested
+                       and not exists (select 1 from knowledge.case_draft_origins o where o.case_id = c.id))
+                    """).param("resource", job.resourceId()).query(Boolean.class).single();
             case "VOICE/VoiceIntakeRequested" -> jdbc.sql("""
                     update intake.voices set pii_status = 'PENDING', triage_status = 'RECEIVED',
                       row_version = row_version + 1 where id = :resource and triage_status = 'QUARANTINED'

@@ -17,6 +17,7 @@ public final class CaseWorkspace {
     }
 
     public record Detail(Row work, String department, String type, String urgency, String closeNote,
-                         long rowVersion, Decision decision, Outcome outcome, boolean canDecide, boolean pendingTasks, boolean canDraftKnowledge) {
+                         long rowVersion, Decision decision, Outcome outcome, boolean canDecide, boolean pendingTasks, boolean canDraftKnowledge,
+                         boolean knowledgeRequested) {
     }
 }

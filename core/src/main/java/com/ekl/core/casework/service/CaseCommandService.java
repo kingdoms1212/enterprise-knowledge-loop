@@ -15,6 +15,7 @@ public interface CaseCommandService {
 
     CaseChange.HandlerOptions handlerOptions(RequestActor actor, UUID id);
     CommandResult changeHandler(RequestActor actor, UUID id, CaseChange.Handler input);
+    CommandResult setKnowledge(RequestActor actor, UUID id, CaseChange.KnowledgeSetting input);
 
     CommandResult decide(RequestActor actor, UUID id, CaseChange.Decide input);
 

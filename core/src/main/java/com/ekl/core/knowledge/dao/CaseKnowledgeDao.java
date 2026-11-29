@@ -2,6 +2,7 @@ package com.ekl.core.knowledge.dao;
 
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.common.auth.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
 
 public interface CaseKnowledgeDao {
@@ -11,8 +12,15 @@ public interface CaseKnowledgeDao {
     void requested(UUID id, UUID actor);
     void requireApplicability(UUID outcome, String applicability);
     UUID outcome(ClosedCase source, String applicability);
+    Optional<RequestedDraft> claimRequested();
+    Optional<UUID> organization(UUID caseId);
+    Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler);
+    void finishRequested(UUID event);
+    void failRequested(UUID event, String code);
 
-    record ClosedCase(UUID id, UUID handler, UUID department, Integer classification, long revision, String state,
+    record RequestedDraft(UUID event, UUID caseId) {}
+
+    record ClosedCase(String title, UUID id, UUID handler, UUID department, Integer classification, long revision, String state,
                       String closeType, String note, UUID decision, UUID outcome, String result,
                       String summary, String applicability, String limitations) {}
 }

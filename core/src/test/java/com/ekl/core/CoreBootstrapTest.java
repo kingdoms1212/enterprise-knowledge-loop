@@ -26,6 +26,8 @@ import com.ekl.core.casework.service.CaseService;
 import com.ekl.core.distribution.service.DistributionService;
 import com.ekl.core.distribution.service.DistributionDeliveryService;
 import com.ekl.core.job.service.JobService;
+import com.ekl.core.knowledge.CaseKnowledge;
+import com.ekl.core.knowledge.CaseKnowledgeDraftScheduler;
 import com.ekl.core.job.service.DocumentParseJobService;
 import com.ekl.core.job.service.DocumentIndexService;
 import com.ekl.common.document.port.DocumentParsingPort.ParseStatus;
@@ -66,7 +68,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Testcontainers
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false" })
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
+        "ekl.knowledge-draft.enabled=false" })
 @Import({CoreBootstrapTest.TransactionProbeService.class, CoreBootstrapTest.DummyGenerationConfiguration.class})
 class CoreBootstrapTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -161,6 +164,9 @@ class CoreBootstrapTest {
 
     @Autowired
     private com.ekl.core.voice.service.VoiceIntakeJobService voiceJobs;
+
+    @Autowired
+    private com.ekl.core.knowledge.service.CaseKnowledgeService caseDrafts;
 
     @Autowired
     private PasswordEncoder passwords;
@@ -1017,6 +1023,7 @@ class CoreBootstrapTest {
         assertThat(JSON.readTree(opened.body()).get("canDecide").asBoolean()).isTrue();
         assertThat(authRequest(client, "GET", "/api/v1/voices/" + voice, null, supportCookie, null).statusCode())
                 .isEqualTo(200);
+        exerciseKnowledgeSetting(client, supportCookie, supportToken, caseId);
 
         jdbc.update("""
                 delete from iam.policy_template_entries where template_id = ? and subject_kind = 'PRIMARY_DEPARTMENT'
@@ -1029,6 +1036,60 @@ class CoreBootstrapTest {
                 .isNotEqualTo("TRIAGED");
         assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, supportCookie, supportToken)
                 .statusCode()).isEqualTo(204);
+    }
+
+    /** The AI knowledge setting chosen before closing creates the draft after close (design 3.3.5). */
+    private void exerciseKnowledgeSetting(HttpClient client, String cookie, Csrf token, UUID caseId) throws Exception {
+        var casePath = "/api/v1/cases/" + caseId;
+        var version = JSON.readTree(authRequest(client, "GET", casePath, null, cookie, null).body()).get("rowVersion").asLong();
+        var enabled = authRequest(client, "PUT", casePath + "/knowledge-setting",
+                "{\"enabled\":true,\"expected_version\":%d}".formatted(version), cookie, token);
+        assertThat(enabled.statusCode()).as(enabled.body()).isEqualTo(200);
+        var detail = JSON.readTree(authRequest(client, "GET", casePath, null, cookie, null).body());
+        assertThat(detail.get("knowledgeRequested").asBoolean()).isTrue();
+        var closed = keyedRequest(client, casePath + "/close", """
+                {"close_type":"NO_REPLY_NEEDED","close_note":"Handled as a known issue","expected_version":%d}
+                """.formatted(version + 1), cookie, token, "setting-close");
+        assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
+        assertThat(authRequest(client, "PUT", casePath + "/knowledge-setting",
+                "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 2), cookie, token).statusCode())
+                .isEqualTo(409);
+
+        assertThat(CaseKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select state || ':' || last_error_code from ops.outbox
+                 where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
+                """, String.class, caseId)).isEqualTo("RETRY_WAIT:HTTP_409");
+        var template = UUID.randomUUID();
+        jdbc.update("""
+                insert into iam.policy_templates (id, organization_id, department_id, resource_type, classification_level,
+                    sharing_scope, department_scope_mode, customer_scope_mode, project_scope_mode, inherit_acl, status,
+                    policy_change_id, created_by, activated_at)
+                values (?, ?, ?, 'KNOWLEDGE_VERSION', 3, 'DEPARTMENT', 'NOT_APPLICABLE', 'NOT_APPLICABLE',
+                    'NOT_APPLICABLE', true, 'ACTIVE', ?, ?, now())
+                """, template, loginFixtureId(1), loginFixtureId(3), loginFixtureId(59), loginFixtureId(21));
+        jdbc.update("""
+                insert into iam.policy_template_entries (template_id, subject_kind, action, effect)
+                select ?, 'OWNER_DEPARTMENT', a.action, 'ALLOW' from (values ('READ'), ('WRITE'), ('SUBMIT')) a(action)
+                """, template);
+        jdbc.update("""
+                update ops.outbox set available_at = now() where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
+                """, caseId);
+        assertThat(CaseKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(jdbc.queryForObject("""
+                select state from ops.outbox where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
+                """, String.class, caseId)).isEqualTo("SUCCEEDED");
+        var draft = jdbc.queryForMap("""
+                select v.id, v.knowledge_id, v.created_by, v.body from knowledge.case_draft_origins o
+                  join knowledge.knowledge_versions v on v.id = o.version_id where o.case_id = ?
+                """, caseId);
+        assertThat(draft.get("created_by")).isEqualTo(loginFixtureId(22));
+        assertThat((String) draft.get("body")).contains("Handled as a known issue", CaseKnowledge.PLACEHOLDER);
+        var submit = authRequest(client, "POST",
+                "/api/v1/knowledge/" + draft.get("knowledge_id") + "/versions/" + draft.get("id") + "/submit",
+                "{\"reason\":\"Review the FAQ\",\"expected_version\":0}", cookie, token);
+        assertThat(submit.statusCode()).as(submit.body()).isEqualTo(422);
+        assertThat(submit.body()).contains("DRAFT_PLACEHOLDER");
     }
 
     private UUID crossDepartmentVoice(HttpClient client, String cookie, Csrf token, String key, String body) throws Exception {

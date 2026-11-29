@@ -288,4 +288,10 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                         row.getObject(2, UUID.class), row.getString(3), row.getString(4), row.getObject(5, UUID.class), 0))
                 .list();
     }
+
+    @Override
+    public boolean hasPlaceholder(UUID version, String marker) {
+        return jdbc.sql("select strpos(body, :marker) > 0 from knowledge.knowledge_versions where id = :id")
+                .param("marker", marker).param("id", version).query(Boolean.class).single();
+    }
 }

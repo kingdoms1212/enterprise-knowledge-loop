@@ -20,6 +20,7 @@ export function useCaseDetail(session: Session, id: string) {
 }
 
 type CaseCommand = { kind: 'decide'; body: CaseDecisionInput } | { kind: 'close'; body: CaseCloseInput; key: string }
+  | { kind: 'knowledge'; body: { enabled: boolean; expected_version: number } }
 
 export function useCaseCommand(session: Session, id: string) {
   const queryClient = useQueryClient()
@@ -27,6 +28,7 @@ export function useCaseCommand(session: Session, id: string) {
     gcTime: 0,
     mutationFn: async (command: CaseCommand): Promise<void> => {
       if (command.kind === 'decide') await caseApi.decide(id, command.body)
+      else if (command.kind === 'knowledge') await caseApi.setKnowledge(id, command.body)
       else await caseApi.close(id, command.body, command.key)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [...workspaceKey(session), 'casework'] }),

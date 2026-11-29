@@ -49,6 +49,11 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var reason = CommandRules.required(input.reason(), 2000);
+        if (dao.hasPlaceholder(version, com.ekl.core.knowledge.CaseKnowledge.PLACEHOLDER)) {
+            var failure = new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            failure.getBody().setProperty("code", "DRAFT_PLACEHOLDER");
+            throw failure;
+        }
         var sources = sourceHash(session, version);
         var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row));
         requireAgreementReaders(session, step, version);
