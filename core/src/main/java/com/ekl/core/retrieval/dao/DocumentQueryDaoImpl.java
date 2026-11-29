@@ -23,6 +23,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 class DocumentQueryDaoImpl implements DocumentQueryDao {
     private static final byte[] FTS_CONFIG = LocalBlobStore.sha256("content-fts-v1:simple".getBytes(UTF_8));
     private static final byte[] HYBRID_CONFIG = LocalBlobStore.sha256("content-hybrid-v1:rrf60:coverage".getBytes(UTF_8));
+    /**
+     * Search candidates. During a pipeline switch the previous pipeline's index stays searchable until the reindex
+     * worker replaces the active index revision with one built by the new pipeline, so search never goes empty.
+     * The same allowed-pair filter applies to both.
+     */
     private static final String INDEXED = """
             select d.id as resource_id, 'DOCUMENT' as resource_type, v.id as version_id, v.version_no, d.title,
                    p.acl_id, p.policy_revision, i.id as revision_id, i.vector_state = 'READY' as vector_ready
@@ -31,8 +36,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
               join iam.resource_policies p on p.resource_id = d.id and not p.blocked
               join knowledge.index_revisions i on i.id = d.active_index_revision_id
                  and i.document_id = d.id and i.document_version_id = v.id
-              join ops.active_pipeline a on a.organization_id = p.organization_id and a.pipeline_version_id = i.pipeline_version_id
+              join ops.active_pipeline a on a.organization_id = p.organization_id
+              left join ops.pipeline_activations pa on pa.id = a.activation_id
              where p.organization_id = :org and d.disposed_at is null and i.keyword_state = 'READY'
+                and (i.pipeline_version_id = a.pipeline_version_id or i.pipeline_version_id = pa.previous_pipeline_version_id)
                 and i.superseded_at is null and i.policy_revision = p.policy_revision
             union all
             select v.id, 'KNOWLEDGE_VERSION', v.id, v.version_no, k.title, p.acl_id, p.policy_revision,
@@ -41,8 +48,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
               join knowledge.knowledge_versions v on v.id = k.active_version_id and v.state = 'PUBLISHED'
               join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id and not p.blocked
               join knowledge.index_revisions i on i.id = k.active_index_revision_id and i.version_id = v.id
-              join ops.active_pipeline a on a.organization_id = k.organization_id and a.pipeline_version_id = i.pipeline_version_id
+              join ops.active_pipeline a on a.organization_id = k.organization_id
+              left join ops.pipeline_activations pa on pa.id = a.activation_id
              where k.organization_id = :org and i.keyword_state = 'READY'
+                and (i.pipeline_version_id = a.pipeline_version_id or i.pipeline_version_id = pa.previous_pipeline_version_id)
                 and i.superseded_at is null and i.policy_revision = p.policy_revision
                 and (v.effective_from is null or v.effective_from <= statement_timestamp())
                 and (v.expires_at is null or v.expires_at > statement_timestamp())

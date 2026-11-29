@@ -740,6 +740,11 @@ class CoreBootstrapTest {
         assertThat(switched.statusCode()).as(switched.body()).isEqualTo(200);
         assertThat(keyedRequest(client, activation, activationBody.formatted(evaluation, oldPipeline),
                 cookie, token, "switch-pipeline").body()).isEqualTo(switched.body());
+        var duringSwitch = authRequest(client, "POST", "/api/v1/rag/queries",
+                "{\"question\":\"contents canary\",\"top_k\":1}", cookie, token);
+        assertThat(duringSwitch.statusCode()).as(duringSwitch.body()).isEqualTo(200);
+        assertThat(JSON.readTree(duringSwitch.body()).get("status").asString()).as(duringSwitch.body()).isEqualTo("ANSWERED");
+        assertThat(duringSwitch.body()).contains(publishedVersion.toString());
 
         var documentJob = indexJobs.claim("PipelineDocumentReindex").orElseThrow();
         indexJobs.handle(documentJob, "PipelineDocumentReindex");
