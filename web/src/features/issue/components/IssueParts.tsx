@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 import { Chip } from '../../../common/components/Feedback'
 import type { IssueRow, IssueState } from '../api/issueApi'
 import { issueStatus, stageIndex } from '../model/issue'

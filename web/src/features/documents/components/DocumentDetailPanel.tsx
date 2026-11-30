@@ -1,3 +1,9 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S002] 2026-11-26 VOC·Case 기능 구현
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 import { useState } from 'react'
 import { apiErrorMessage } from '../../../common/api/client'
 import { Button } from '../../../common/components/Button'

@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
 import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { apiErrorMessage } from '../../../common/api/client'

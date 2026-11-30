@@ -1,3 +1,9 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
+// [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
+// [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
+// [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'

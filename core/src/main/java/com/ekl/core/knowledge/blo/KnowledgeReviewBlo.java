@@ -1,3 +1,7 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S018] 2026-11-29 지식 상신 회수
+// [S035] 2026-11-30 결재선 합의 부서 수기 조정
 package com.ekl.core.knowledge.blo;
 
 import java.util.UUID;

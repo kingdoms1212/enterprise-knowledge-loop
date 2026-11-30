@@ -1,3 +1,6 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S019] 2026-11-29 조직 승계 시 폐지 부서 규칙을 승계 부서로 이관
 package com.ekl.common.organization.dao;
 
 import java.sql.ResultSet;

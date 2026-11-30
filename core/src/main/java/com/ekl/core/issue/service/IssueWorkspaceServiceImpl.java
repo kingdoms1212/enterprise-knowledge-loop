@@ -1,3 +1,9 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S002] 2026-11-26 VOC·Case 기능 구현
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 package com.ekl.core.issue.service;
 
 import java.util.List;

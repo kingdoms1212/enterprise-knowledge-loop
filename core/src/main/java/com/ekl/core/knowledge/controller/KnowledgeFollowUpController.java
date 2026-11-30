@@ -1,3 +1,7 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S020] 2026-11-29 지식화 후보 감지와 지식 재검토 기한
+// [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 package com.ekl.core.knowledge.controller;
 
 import java.util.List;

@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { FormEvent } from 'react'

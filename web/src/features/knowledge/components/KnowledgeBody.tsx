@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
 import type { ReactNode } from 'react'
 
 /**

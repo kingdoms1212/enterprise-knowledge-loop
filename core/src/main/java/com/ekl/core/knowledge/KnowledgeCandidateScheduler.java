@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S020] 2026-11-29 지식화 후보 감지와 지식 재검토 기한
 package com.ekl.core.knowledge;
 
 import com.ekl.core.knowledge.service.KnowledgeFollowUpService;

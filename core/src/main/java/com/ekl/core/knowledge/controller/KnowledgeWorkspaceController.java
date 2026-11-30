@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 package com.ekl.core.knowledge.controller;
 
 import java.util.UUID;

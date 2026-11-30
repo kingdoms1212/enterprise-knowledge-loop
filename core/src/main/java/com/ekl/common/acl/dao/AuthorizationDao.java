@@ -1,3 +1,7 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S037] 2026-11-30 허용 범위 일괄 계산
 package com.ekl.common.acl.dao;
 
 import java.util.List;

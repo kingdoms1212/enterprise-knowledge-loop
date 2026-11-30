@@ -1,3 +1,6 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
+// [S038] 2026-11-30 추가 배포 공유 범위 안내와 실제 연동 점검 확장
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'

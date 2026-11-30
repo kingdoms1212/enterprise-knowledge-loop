@@ -1,3 +1,8 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
+// [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
+// [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
+// [S033] 2026-11-30 종결 이슈에서 지식으로 다시 남기기
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'

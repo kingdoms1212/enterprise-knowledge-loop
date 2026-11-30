@@ -1,3 +1,7 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 package com.ekl.common.auth.controller;
 
 import java.util.List;

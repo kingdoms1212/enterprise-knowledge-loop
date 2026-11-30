@@ -1,3 +1,5 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 import { apiRequest } from '../../../common/api/client'
 
 export type TargetDepartment = { id: string; name: string; parentId: string | null }

@@ -1,3 +1,6 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S002] 2026-11-26 VOC·Case 기능 구현
+// [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Session } from '../../session/api/sessionApi'
 import { workspaceKey } from '../../session/model/session'
