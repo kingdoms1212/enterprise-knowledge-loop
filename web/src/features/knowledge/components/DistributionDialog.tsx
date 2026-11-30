@@ -27,6 +27,8 @@ export function DistributionDialog({ versionId, onClose, onDone }: { versionId: 
   const preview = useQuery({ queryKey: ['distribution-preview', rule], enabled: targets.length > 0,
     queryFn: ({ signal }) => distributionApi.preview(rule, signal) })
 
+  const outside = (preview.data?.departments ?? []).filter((item) => !item.withinScope && targets.includes(item.id))
+    .map((item) => item.name)
   const toggle = (list: string[], set: (next: string[]) => void, id: string, other: string[], setOther: (next: string[]) => void) => {
     set(list.includes(id) ? list.filter((item) => item !== id) : [...list, id])
     if (other.includes(id)) setOther(other.filter((item) => item !== id))
@@ -72,6 +74,8 @@ export function DistributionDialog({ versionId, onClose, onDone }: { versionId: 
         </div>
       </div>}
       {preview.isError && <Notice tone="danger">{apiErrorMessage(preview.error)}</Notice>}
+      {outside.length > 0 && <Notice tone="warning">승인된 공유 범위 밖 부서({outside.join(', ')})에는 배포할 수 없습니다.
+        공유 범위를 넓히려면 권한 변경 승인이 먼저 필요합니다.</Notice>}
       <div className="field-group">
         <label htmlFor="distribution-reason" className="field-label">배포 사유<span className="field-req" aria-hidden="true">*</span></label>
         <input id="distribution-reason" className="text-input" value={reason} maxLength={2000} onChange={(event) => setReason(event.target.value)} />
@@ -81,7 +85,7 @@ export function DistributionDialog({ versionId, onClose, onDone }: { versionId: 
       {error && <Notice tone="danger" announce>{error}</Notice>}
       <div className="form-actions">
         <Button onClick={onClose} disabled={pending}>취소</Button>
-        <Button type="submit" variant="primary" busy={pending}>배포</Button>
+        <Button type="submit" variant="primary" busy={pending} disabled={outside.length > 0}>배포</Button>
       </div>
     </form>
   </Dialog>

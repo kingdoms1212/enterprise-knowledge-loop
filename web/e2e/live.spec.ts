@@ -142,6 +142,7 @@ test('담당자: 처리 결과 기록 → 지식으로 남기기 종결 → 초�
   await shot(page, '07a-drafter')
   await page.getByRole('button', { name: '올리기', exact: true }).click()
   const submit = page.getByRole('dialog', { name: '지식 올리기' })
+  await expect(submit.getByText('개발팀 합의 (협업 완료 부서)')).toBeVisible()
   await submit.getByRole('textbox', { name: /^사유/ }).fill('처리 결과를 공식 지식으로 올립니다.')
   await submit.getByRole('button', { name: '지식 올리기' }).click()
   await expect(page.getByText('올렸습니다.', { exact: false })).toBeVisible()
@@ -188,6 +189,28 @@ test('부서 지식함: 배포된 지식 열람 확인과 보완 필요', async 
   await expect(page.getByText('피드백을 남겼습니다.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: '열람 확인', exact: true }).click()
   await expect(page.getByText('열람 확인 완료')).toBeVisible()
+  expect(seen.failures).toEqual([])
+})
+
+test('승인자: 게시 지식 추가 배포는 공유 범위 안에서만', async ({ browser }) => {
+  const { page, seen } = await signIn(browser, '00103', /고객지원팀/)
+  await rail(page).getByRole('link', { name: '부서 지식함' }).click()
+  const row = page.locator('.master-row', { hasText: stamp })
+  await expect(async () => {
+    await page.reload()
+    await expect(row.first()).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 90_000 })
+  await row.first().click()
+  await page.getByRole('link', { name: '지식 상세' }).click()
+  await page.getByRole('button', { name: '추가 배포' }).click()
+  const dialog = page.getByRole('dialog', { name: '추가 배포' })
+  await dialog.getByRole('checkbox', { name: '운영팀 대상' }).check()
+  await expect(dialog.getByText('승인된 공유 범위 밖 부서', { exact: false })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: '배포', exact: true })).toBeDisabled()
+  await shot(page, '07c-distribution')
+  // The demo knowledge is shared within its department only; widening the scope needs a policy approval first.
+  await dialog.getByRole('button', { name: '취소' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(seen.failures).toEqual([])
 })
 
