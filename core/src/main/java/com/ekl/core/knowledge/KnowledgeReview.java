@@ -8,7 +8,31 @@ public final class KnowledgeReview {
     private KnowledgeReview() {
     }
 
-    public record Submit(String reason, @JsonProperty("expected_version") Long expectedVersion) {
+    /**
+     * agreement_add and agreement_exclude adjust the automatic agreement steps before submission (design 6.3.4):
+     * add a department with a reason, or leave out an automatically composed one with a reason shown to the approver.
+     */
+    public record Submit(String reason, @JsonProperty("expected_version") Long expectedVersion,
+                         @JsonProperty("agreement_add") java.util.List<Adjustment> agreementAdd,
+                         @JsonProperty("agreement_exclude") java.util.List<Adjustment> agreementExclude) {
+        public java.util.List<Adjustment> adds() {
+            return agreementAdd == null ? java.util.List.of() : agreementAdd;
+        }
+
+        public java.util.List<Adjustment> excludes() {
+            return agreementExclude == null ? java.util.List.of() : agreementExclude;
+        }
+    }
+
+    public record Adjustment(@JsonProperty("department_id") UUID department, String reason) {
+    }
+
+    public record LineDepartment(UUID id, String name) {
+    }
+
+    /** The line that submission will compose, for the drafter to adjust before submitting. */
+    public record LinePreview(java.util.List<LineDepartment> agreements, LineDepartment finalDepartment,
+                              java.util.List<LineDepartment> departments) {
     }
 
     public record Decision(String decision, String reason, @JsonProperty("expected_version") Long expectedVersion) {

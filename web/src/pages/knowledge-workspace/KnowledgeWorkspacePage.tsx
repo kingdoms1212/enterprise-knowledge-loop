@@ -13,7 +13,7 @@ import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
 import { knowledgeDraftApi } from '../../features/knowledge/api/knowledgeDraftApi'
-import { knowledgeWorkspaceApi, type KnowledgeDraftDetail, type ReviewDecision } from '../../features/knowledge/api/knowledgeWorkspaceApi'
+import { knowledgeWorkspaceApi, type KnowledgeDraftDetail, type LineAdjustments, type ReviewDecision } from '../../features/knowledge/api/knowledgeWorkspaceApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 
@@ -261,12 +261,57 @@ function IssueResult({ session, id }: { session: Session; id: string }) {
   </section>
 }
 
+/** Design 6.3.4: before submission the drafter may add an agreement department or leave out an automatic one, with a reason. */
+function LineEditor({ detail, value, onChange }: { detail: KnowledgeDraftDetail; value: LineAdjustments
+  onChange: (next: LineAdjustments) => void }) {
+  const line = useQuery({ queryKey: ['approval-line', detail.version.id], queryFn: ({ signal }) => knowledgeWorkspaceApi.approvalLine(detail, signal) })
+  const [adding, setAdding] = useState('')
+  if (line.isPending) return <LoadingState label="결재선 구성 확인 중" />
+  if (line.isError) return <Notice tone="danger">{apiErrorMessage(line.error)}</Notice>
+  const auto = line.data.agreements
+  const excluded = new Set(value.exclude.map((item) => item.department_id))
+  const added = new Set(value.add.map((item) => item.department_id))
+  const candidates = line.data.departments.filter((item) => !added.has(item.id) && !auto.some((agree) => agree.id === item.id))
+  const name = (id: string) => line.data.departments.find((item) => item.id === id)?.name ?? id
+  return <fieldset className="stack line-editor">
+    <legend className="field-label">결재선 (합의 → {line.data.finalDepartment.name ?? '소유 부서'} 최종 승인)</legend>
+    {auto.length === 0 && value.add.length === 0 && <span className="card__meta">자동으로 붙는 합의 부서가 없습니다.</span>}
+    {auto.map((item) => <div key={item.id} className="inspector-item">
+      <label className="check-label"><input type="checkbox" checked={!excluded.has(item.id)}
+        onChange={(event) => onChange({ ...value, exclude: event.target.checked
+          ? value.exclude.filter((entry) => entry.department_id !== item.id)
+          : [...value.exclude, { department_id: item.id, reason: '' }] })} />
+        <span>{item.name} 합의 (협업 완료 부서)</span></label>
+      {excluded.has(item.id) && <input className="text-input" aria-label={item.name + ' 제외 사유'} placeholder="제외 사유 (최종 승인자에게 표시)"
+        value={value.exclude.find((entry) => entry.department_id === item.id)?.reason ?? ''}
+        onChange={(event) => onChange({ ...value, exclude: value.exclude.map((entry) => entry.department_id === item.id
+          ? { ...entry, reason: event.target.value } : entry) })} />}
+    </div>)}
+    {value.add.map((entry) => <div key={entry.department_id} className="inspector-item">
+      <div className="row-between"><span>{name(entry.department_id)} 합의 (추가)</span>
+        <Button size="sm" variant="ghost" onClick={() => onChange({ ...value, add: value.add.filter((item) => item.department_id !== entry.department_id) })}>빼기</Button></div>
+      <input className="text-input" aria-label={name(entry.department_id) + ' 추가 사유'} placeholder="추가 사유" value={entry.reason}
+        onChange={(event) => onChange({ ...value, add: value.add.map((item) => item.department_id === entry.department_id
+          ? { ...item, reason: event.target.value } : item) })} />
+    </div>)}
+    {candidates.length > 0 && <div className="row-inline">
+      <label htmlFor="line-add" className="sr-only">합의 부서 추가</label>
+      <select id="line-add" className="select-input" value={adding} onChange={(event) => setAdding(event.target.value)}>
+        <option value="">합의 부서 추가…</option>
+        {candidates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+      <Button size="sm" disabled={!adding} onClick={() => { onChange({ ...value, add: [...value.add, { department_id: adding, reason: '' }] }); setAdding('') }}>추가</Button>
+    </div>}
+  </fieldset>
+}
+
 function ReviewDialog({ detail, command, onClose, onDone }: {
   detail: KnowledgeDraftDetail; command: ReviewDecision | 'SUBMIT' | 'WITHDRAW'; onClose: () => void; onDone: (message: string, decided: boolean) => void
 }) {
   const [reason, setReason] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [adjustments, setAdjustments] = useState<LineAdjustments>({ add: [], exclude: [] })
   const attempt = useRef<{ reason: string; key: string } | null>(null)
   const label = command === 'WITHDRAW' ? '올림 회수' : command === 'SUBMIT' ? '지식 올리기'
     : command === 'APPROVE' && detail.approval?.kind === 'AGREE' ? '합의 승인' : decisionLabels[command]
@@ -278,7 +323,11 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
     setError('')
     try {
       if (command === 'SUBMIT') {
-        await knowledgeWorkspaceApi.submit(detail, text)
+        if ([...adjustments.add, ...adjustments.exclude].some((item) => !item.reason.trim())) {
+          setError('합의 부서를 더하거나 뺀 사유를 입력해 주세요.')
+          return
+        }
+        await knowledgeWorkspaceApi.submit(detail, text, adjustments)
         onDone('올렸습니다. 관련 부서 합의와 승인자 승인이 진행됩니다.', false)
       } else if (command === 'WITHDRAW') {
         await knowledgeWorkspaceApi.withdraw(detail, text)
@@ -300,6 +349,7 @@ function ReviewDialog({ detail, command, onClose, onDone }: {
     <form className="form-stack" onSubmit={(event) => { event.preventDefault(); void submit() }}>
       {command === 'SUBMIT' && <p className="card__meta">관련 부서 합의가 필요한 경우 합의를 거쳐 소유 부서가 최종 승인합니다.
         게시 후 현재 열람 권한이 있는 소유 부서 구성원이 배포 대상입니다.</p>}
+      {command === 'SUBMIT' && <LineEditor detail={detail} value={adjustments} onChange={setAdjustments} />}
       <FormField id="review-reason" label="사유" required={command !== 'APPROVE'}>
         {(props) => <Textarea {...props} value={reason} maxLength={2000} required={command !== 'APPROVE'}
           readOnly={pending} onChange={(event) => setReason(event.target.value)} />}

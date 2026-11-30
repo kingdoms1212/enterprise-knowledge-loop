@@ -19,7 +19,14 @@ public interface KnowledgeReviewDao {
     void verifyOutcome(UUID version, UUID actor);
     boolean samePerson(UUID first, UUID second);
     byte[] documentSourceHash(UUID version);
-    UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets);
+    UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets,
+                List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> adds,
+                List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> excludes);
+
+    /** Departments that would get an automatic agreement step (completed collaboration of the origin issue). */
+    List<com.ekl.core.knowledge.KnowledgeReview.LineDepartment> automaticAgreements(UUID version);
+
+    List<com.ekl.core.knowledge.KnowledgeReview.LineDepartment> activeDepartments(UUID organization);
     boolean matchesSubmission(Version version, byte[] sources, byte[] targets);
     void recordDecision(Version version, Pending step, UUID actor, String decision, String reason);
 

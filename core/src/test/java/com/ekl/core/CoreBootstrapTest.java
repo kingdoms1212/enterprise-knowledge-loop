@@ -1636,6 +1636,43 @@ class CoreBootstrapTest {
         var drafts = authRequest(client, "GET", "/api/v1/knowledge/drafts", null, cookie, null);
         assertThat(drafts.statusCode()).as(drafts.body()).isEqualTo(200);
         assertThat(drafts.body()).contains(version.toString()).doesNotContain("Updated draft");
+        // Manual adjustment of the agreement steps before submission (design 6.3.4).
+        var linePath = "/api/v1/knowledge/" + knowledgeId + "/versions/" + version;
+        var line = authRequest(client, "GET", linePath + "/approval-line", null, cookie, null);
+        assertThat(line.statusCode()).as(line.body()).isEqualTo(200);
+        var linePayload = JSON.readTree(line.body());
+        assertThat(linePayload.get("agreements").size()).isZero();
+        assertThat(linePayload.get("finalDepartment").get("id").asString()).isEqualTo(department.toString());
+        assertThat(linePayload.get("departments").toString()).contains(loginFixtureId(3).toString())
+                .doesNotContain("\"id\":\"" + department + "\"");
+        assertThat(authRequest(client, "POST", linePath + "/submit", """
+                {"reason":"Adjusted","expected_version":1,
+                 "agreement_exclude":[{"department_id":"%s","reason":"Not involved"}]}
+                """.formatted(loginFixtureId(3)), cookie, token).statusCode())
+                .as("only automatic agreement steps can be left out").isEqualTo(422);
+        assertThat(authRequest(client, "POST", linePath + "/submit", """
+                {"reason":"Adjusted","expected_version":1,
+                 "agreement_add":[{"department_id":"%s","reason":""}]}
+                """.formatted(loginFixtureId(3)), cookie, token).statusCode())
+                .as("an added department needs a reason").isEqualTo(422);
+        var adjusted = authRequest(client, "POST", linePath + "/submit", """
+                {"reason":"Adjusted","expected_version":1,
+                 "agreement_add":[{"department_id":"%s","reason":"Operations runs this procedure"}]}
+                """.formatted(loginFixtureId(3)), cookie, token);
+        if (adjusted.statusCode() == 200) {
+            assertThat(jdbc.queryForObject("""
+                    select s.origin || ':' || s.added_reason || ':' || f.state
+                      from knowledge.approval_line_steps s
+                      join knowledge.approval_line_steps f on f.line_id = s.line_id and f.step_kind = 'FINAL'
+                     where s.department_id = ? and s.step_kind = 'AGREE' and s.line_id =
+                           (select id from knowledge.approval_lines where version_id = ? order by line_no desc limit 1)
+                    """, String.class, loginFixtureId(3), version)).isEqualTo("ADDED:Operations runs this procedure:PENDING");
+            assertThat(authRequest(client, "POST", linePath + "/withdraw", """
+                    {"reason":"Back to draft","expected_version":2}
+                    """, cookie, token).statusCode()).isEqualTo(200);
+        } else {
+            assertThat(adjusted.body()).as("the added department has no independent reader").contains("AGREEMENT_READER_REQUIRED");
+        }
         exerciseKnowledgeApproval(client, cookie, token, source);
 
         var distributionBody = """

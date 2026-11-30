@@ -26,6 +26,12 @@ class KnowledgeReviewServiceImpl implements KnowledgeReviewService {
 
     @Override
     @Transactional
+    public KnowledgeReview.LinePreview linePreview(RequestActor actor, UUID knowledge, UUID version) {
+        return review.linePreview(login.current(actor), knowledge, version);
+    }
+
+    @Override
+    @Transactional
     public UUID submit(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
         return review.submit(lock(actor), knowledge, version, input);
     }

@@ -1,5 +1,6 @@
 package com.ekl.core.knowledge.blo;
 
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -59,11 +60,40 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             failure.getBody().setProperty("code", "KNOWLEDGE_REJECTED");
             throw failure;
         }
+        var adds = adjustments(input.adds(), row.department());
+        var excludes = adjustments(input.excludes(), row.department());
+        if (adds.stream().anyMatch(add -> excludes.stream().anyMatch(exclude -> exclude.department().equals(add.department())))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        }
         var sources = sourceHash(session, version);
         distribution.planAutomatic(session, version, row.department(), reason);
-        var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row));
+        var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row), adds, excludes);
         requireAgreementReaders(session, step, version);
         return step;
+    }
+
+    private List<KnowledgeReview.Adjustment> adjustments(List<KnowledgeReview.Adjustment> input, UUID owner) {
+        if (input.size() > 10) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        var seen = new java.util.HashSet<UUID>();
+        return input.stream().map(item -> {
+            if (item == null || item.department() == null || item.department().equals(owner) || !seen.add(item.department())) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            }
+            return new KnowledgeReview.Adjustment(item.department(), CommandRules.required(item.reason(), 2000));
+        }).toList();
+    }
+
+    @Override
+    public KnowledgeReview.LinePreview linePreview(SessionContext session, UUID knowledge, UUID version) {
+        var row = dao.lockVersion(session.organizationId(), knowledge, version)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        requireRead(session, version, TYPE);
+        if (!session.accountId().equals(row.author())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var departments = dao.activeDepartments(session.organizationId());
+        var owner = departments.stream().filter(item -> item.id().equals(row.department())).findFirst()
+                .orElse(new KnowledgeReview.LineDepartment(row.department(), null));
+        return new KnowledgeReview.LinePreview(dao.automaticAgreements(version), owner,
+                departments.stream().filter(item -> !item.id().equals(row.department())).toList());
     }
 
     /**

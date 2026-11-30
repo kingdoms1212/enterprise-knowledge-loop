@@ -166,7 +166,9 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
     }
 
     @Override
-    public UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets) {
+    public UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets,
+                       List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> adds,
+                       List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> excludes) {
         var submission = jdbc.sql("""
                 insert into knowledge.submissions (version_id, submission_no, submitted_by, content_hash, acl_hash,
                     effective_policy_hash, source_revisions_hash, distribution_targets_hash)
@@ -188,7 +190,7 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                 from knowledge.approval_lines where version_id = :version returning id
                 """).param("org", organization).param("version", version.id()).param("author", author)
                 .param("submission", submission).query(UUID.class).single();
-        var agreements = jdbc.sql("""
+        int agreements = jdbc.sql("""
                 insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
                     step_kind, department_id, state, task_id)
                 select distinct on (t.department_id) :org, :line, 1, 'AGREE', t.department_id, 'OPEN', t.id
@@ -197,12 +199,56 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
                  where a.version_id = :version and t.status = 'COMPLETED' and d.active
                  order by t.department_id, t.id
                 """).param("org", organization).param("line", line).param("version", version.id()).update();
+        for (var exclude : excludes) {
+            var excluded = jdbc.sql("""
+                    update knowledge.approval_line_steps set state = 'EXCLUDED', excluded_reason = :reason,
+                        excluded_by = :author, excluded_at = now()
+                     where line_id = :line and step_kind = 'AGREE' and origin = 'AUTO' and department_id = :department
+                    """).param("reason", exclude.reason()).param("author", author).param("line", line)
+                    .param("department", exclude.department()).update();
+            if (excluded == 0) throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT);
+            agreements -= excluded;
+        }
+        for (var add : adds) {
+            agreements += jdbc.sql("""
+                    insert into knowledge.approval_line_steps (organization_id, line_id, step_order, step_kind,
+                        department_id, state, origin, added_reason)
+                    select :org, :line, 1, 'AGREE', d.id, 'OPEN', 'ADDED', :reason from iam.departments d
+                     where d.id = :department and d.organization_id = :org and d.active
+                    on conflict (line_id, step_kind, department_id) do nothing
+                    """).param("org", organization).param("line", line).param("department", add.department())
+                    .param("reason", add.reason()).update();
+        }
         return jdbc.sql("""
                 insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
                     step_kind, department_id, state) values (:org, :line, 2, 'FINAL', :department, :state) returning id
                 """).param("org", organization).param("line", line).param("department", version.department())
                 .param("state", agreements == 0 ? "OPEN" : "PENDING")
                 .query(UUID.class).single();
+    }
+
+    @Override
+    public List<com.ekl.core.knowledge.KnowledgeReview.LineDepartment> automaticAgreements(UUID version) {
+        return jdbc.sql("""
+                select distinct d.id, d.name
+                  from knowledge.issue_draft_origins a join casework.issue_department_tasks t on t.issue_id = a.issue_id
+                  join iam.departments d on d.id = t.department_id and d.organization_id = t.organization_id
+                 where a.version_id = :version and t.status = 'COMPLETED' and d.active
+                 order by d.name, d.id
+                """).param("version", version).query((rs, i) -> new com.ekl.core.knowledge.KnowledgeReview.LineDepartment(
+                        rs.getObject(1, UUID.class), rs.getString(2))).list();
+    }
+
+    @Override
+    public List<com.ekl.core.knowledge.KnowledgeReview.LineDepartment> activeDepartments(UUID organization) {
+        return jdbc.sql("""
+                select d.id, d.name from iam.departments d
+                 where d.organization_id = :org and d.active and d.valid_from <= now()
+                   and (d.valid_to is null or d.valid_to > now())
+                 order by d.name, d.id
+                """).param("org", organization).query((rs, i) -> new com.ekl.core.knowledge.KnowledgeReview.LineDepartment(
+                        rs.getObject(1, UUID.class), rs.getString(2))).list();
     }
 
     @Override
@@ -292,7 +338,7 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
         return jdbc.sql("""
                 select s.department_id from knowledge.approval_line_steps f
                   join knowledge.approval_line_steps s on s.line_id = f.line_id and s.step_kind = 'AGREE'
-                 where f.id = :step order by s.department_id
+                 where f.id = :step and s.state <> 'EXCLUDED' order by s.department_id
                 """).param("step", finalStep).query(UUID.class).list();
     }
 

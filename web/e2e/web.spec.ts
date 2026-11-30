@@ -243,8 +243,14 @@ async function mockCore(page: Page) {
         sources: [{ documentId, issueId: null, title: document.title, versionNumber: 1, locator: '4쪽' }] } })
       return
     }
+    if (path === '/knowledge/' + draftId + '/versions/' + draftVersion + '/approval-line' && method === 'GET') {
+      await route.fulfill({ json: { agreements: [], finalDepartment: { id: 'd1', name: '운영팀' },
+        departments: [{ id: 'd2', name: '품질팀' }] } })
+      return
+    }
     if (path === '/knowledge/' + draftId + '/versions/' + draftVersion + '/submit' && method === 'POST' && savedDraft) {
-      expect(request.postDataJSON()).toEqual({ reason: '게시 근거 확인 요청', expected_version: 1 })
+      expect(request.postDataJSON()).toEqual({ reason: '게시 근거 확인 요청', expected_version: 1, agreement_add: [],
+        agreement_exclude: [] })
       savedDraft.state = 'REVIEW'
       savedDraft.revision += 1
       await route.fulfill({ json: { step_id: approvalStep } })

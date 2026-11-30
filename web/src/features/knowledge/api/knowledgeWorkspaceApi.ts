@@ -17,17 +17,24 @@ export type KnowledgeDraftDetail = {
 }
 
 export type ReviewDecision = 'APPROVE' | 'RETURN' | 'REJECT'
+export type LineDepartment = { id: string; name: string | null }
+export type ApprovalLinePreview = { agreements: LineDepartment[]; finalDepartment: LineDepartment; departments: LineDepartment[] }
+export type LineAdjustments = { add: { department_id: string; reason: string }[]; exclude: { department_id: string; reason: string }[] }
 
 export const knowledgeWorkspaceApi = {
   list: (view: 'drafts' | 'reviews', cursor: string | null, signal: AbortSignal) =>
     apiRequest<CursorPage<KnowledgeDraftRow>>(cursorPath('/knowledge/' + view, cursor), { signal }),
   detail: (version: string, signal: AbortSignal) =>
     apiRequest<KnowledgeDraftDetail>('/knowledge/versions/' + encodeURIComponent(version), { signal }),
-  submit: (detail: KnowledgeDraftDetail, reason: string) =>
+  submit: (detail: KnowledgeDraftDetail, reason: string, adjustments: LineAdjustments = { add: [], exclude: [] }) =>
     apiRequest<{ step_id: string }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
       + '/versions/' + encodeURIComponent(detail.version.id) + '/submit', {
-      method: 'POST', body: { reason, expected_version: detail.rowVersion },
+      method: 'POST', body: { reason, expected_version: detail.rowVersion,
+        agreement_add: adjustments.add, agreement_exclude: adjustments.exclude },
     }),
+  approvalLine: (detail: KnowledgeDraftDetail, signal?: AbortSignal) =>
+    apiRequest<ApprovalLinePreview>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
+      + '/versions/' + encodeURIComponent(detail.version.id) + '/approval-line', { signal }),
   withdraw: (detail: KnowledgeDraftDetail, reason: string) =>
     apiRequest<{ version_id: string; row_version: number }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
       + '/versions/' + encodeURIComponent(detail.version.id) + '/withdraw', {

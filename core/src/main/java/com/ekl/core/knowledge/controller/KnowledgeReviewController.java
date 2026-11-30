@@ -36,6 +36,12 @@ class KnowledgeReviewController {
         return Map.of("step_id", review.submit(RequestActor.from(request, authentication), knowledge, version, input));
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/knowledge/{knowledge}/versions/{version}/approval-line")
+    KnowledgeReview.LinePreview linePreview(HttpServletRequest request, Authentication authentication,
+                                            @PathVariable UUID knowledge, @PathVariable UUID version) {
+        return review.linePreview(RequestActor.from(request, authentication), knowledge, version);
+    }
+
     @PostMapping("/knowledge/{knowledge}/versions/{version}/withdraw")
     Map<String, Object> withdraw(HttpServletRequest request, Authentication authentication,
                                  @PathVariable UUID knowledge, @PathVariable UUID version,
