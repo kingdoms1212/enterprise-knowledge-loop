@@ -233,6 +233,45 @@ class CoreBootstrapTest {
     @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
     private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlerMapping;
 
+    @Autowired
+    private com.ekl.common.acl.service.AuthorizationService authorization;
+
+    /** Batch evaluation of searchable and readable resources decides exactly like single checks (review P2-7). */
+    @Test
+    void batchAuthorizationMatchesSingleChecks() {
+        var sessions = jdbc.query("""
+                select a.organization_id, u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id
+                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
+                 where a.status = 'ACTIVE'
+                """, (rs, i) -> new com.ekl.common.auth.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), 0));
+        assertThat(sessions).isNotEmpty();
+        int compared = 0;
+        for (var session : sessions) {
+            for (var type : List.of("DOCUMENT", "KNOWLEDGE_VERSION", "ISSUE")) {
+                var ids = jdbc.queryForList("""
+                        select p.resource_id from iam.resource_policies p join iam.secured_resources r on r.id = p.resource_id
+                         where p.organization_id = ? and r.resource_type = ? order by p.resource_id
+                        """, UUID.class, session.organizationId(), type);
+                var searchable = authorization.searchableScopes(session, ids, type).stream()
+                        .map(com.ekl.common.acl.ResourceSearchScope::resourceId).collect(java.util.stream.Collectors.toSet());
+                var readable = authorization.readableScopes(session, ids, type).keySet();
+                for (var id : ids) {
+                    var read = authorization.check(session, id, type, "READ");
+                    var search = authorization.check(session, id, type, "SEARCH");
+                    boolean single = read.allowed() && !read.emergency();
+                    assertThat(readable.contains(id)).as("READ %s %s for %s", type, id, session.accountId()).isEqualTo(single);
+                    assertThat(searchable.contains(id)).as("SEARCH %s %s for %s", type, id, session.accountId())
+                            .isEqualTo(single && search.allowed());
+                    compared++;
+                }
+            }
+        }
+        assertThat(compared).isPositive();
+    }
+
     /** Every API handler declares its access rule; only sign-in routes are public (review P3-5, D0-6). */
     @Test
     void everyApiHandlerDeclaresItsAccessRule() {

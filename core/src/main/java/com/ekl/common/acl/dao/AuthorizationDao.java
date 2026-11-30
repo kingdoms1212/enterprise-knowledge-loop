@@ -25,6 +25,16 @@ public interface AuthorizationDao {
 
     List<Dependency> loadDependencies(UUID resourceId);
 
+    /** Batch forms of the loads above for evaluating many resources at once (review P2-7). */
+    java.util.Map<UUID, Policy> loadPolicies(UUID organizationId, List<UUID> resourceIds);
+
+    /** Keyed by "aclId|action". */
+    java.util.Map<String, List<Rule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions);
+
+    java.util.Map<UUID, List<DimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds);
+
+    java.util.Map<UUID, List<Dependency>> loadDependenciesFor(List<UUID> resourceIds);
+
     record Subject(UUID personId, UUID departmentId, Integer clearance) {
     }
 

@@ -165,4 +165,95 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                 .query((row, index) -> new Dependency(row.getObject("depends_on_resource_id", UUID.class),
                         row.getString("required_action"))).list();
     }
+
+    @Override
+    public java.util.Map<UUID, Policy> loadPolicies(UUID organizationId, List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, Policy>();
+        for (var chunk : chunks(resourceIds)) {
+            jdbc.sql("""
+                    select rp.resource_id, rp.acl_id, rp.policy_revision, rp.classification_level, rp.blocked,
+                           rp.parent_resource_id, sr.resource_type, rp.department_scope_mode, rp.customer_scope_mode,
+                           rp.project_scope_mode
+                      from iam.resource_policies rp
+                      join iam.secured_resources sr on sr.id = rp.resource_id and sr.organization_id = rp.organization_id
+                      join iam.acls acl on acl.id = rp.acl_id and acl.organization_id = rp.organization_id
+                     where rp.organization_id = :orgId and rp.resource_id in (:ids)
+                       and not exists (select 1 from intake.documents d
+                                        where d.id = sr.id and d.disposed_at is not null)
+                       and not exists (select 1 from intake.document_folders f
+                                        where f.id = sr.id and f.archived_at is not null)
+                    """).param("orgId", organizationId).param("ids", chunk)
+                    .query((row, index) -> new Policy(row.getObject("resource_id", UUID.class),
+                            row.getObject("acl_id", UUID.class), row.getLong("policy_revision"),
+                            row.getObject("classification_level", Integer.class), row.getBoolean("blocked"),
+                            row.getObject("parent_resource_id", UUID.class), row.getString("resource_type"),
+                            row.getString("department_scope_mode"), row.getString("customer_scope_mode"),
+                            row.getString("project_scope_mode"))).list()
+                    .forEach(policy -> result.put(policy.resourceId(), policy));
+        }
+        return result;
+    }
+
+    @Override
+    public java.util.Map<String, List<Rule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions) {
+        var result = new java.util.HashMap<String, List<Rule>>();
+        for (var chunk : chunks(aclIds)) {
+            jdbc.sql("""
+                    select a.acl_id, a.action, a.principal_id, a.effect, a.emergency_grant_id, eg.resource_id, eg.requester_id
+                      from iam.aces a
+                      join iam.principals p on p.id = a.principal_id and p.organization_id = :orgId
+                      left join iam.emergency_access_grants eg on eg.id = a.emergency_grant_id
+                           and eg.organization_id = :orgId and eg.state = 'APPROVED'
+                           and eg.valid_from <= statement_timestamp() and eg.expires_at > statement_timestamp()
+                     where a.acl_id in (:acls) and a.action in (:actions) and a.valid_from <= statement_timestamp()
+                       and (a.expires_at is null or a.expires_at > statement_timestamp())
+                    """).param("orgId", organizationId).param("acls", chunk).param("actions", actions)
+                    .query((row, index) -> java.util.Map.entry(row.getObject("acl_id", UUID.class) + "|" + row.getString("action"),
+                            new Rule(row.getObject("principal_id", UUID.class), row.getString("effect"),
+                                    row.getObject("emergency_grant_id", UUID.class), row.getObject("resource_id", UUID.class),
+                                    row.getObject("requester_id", UUID.class)))).list()
+                    .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
+        }
+        return result;
+    }
+
+    @Override
+    public java.util.Map<UUID, List<DimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, List<DimensionValue>>();
+        for (var chunk : chunks(resourceIds)) {
+            jdbc.sql("""
+                    select resource_id, dimension, coalesce(department_id, customer_id, project_id) as value_id
+                      from iam.resource_scope_values where resource_id in (:ids)
+                    """).param("ids", chunk)
+                    .query((row, index) -> java.util.Map.entry(row.getObject("resource_id", UUID.class),
+                            new DimensionValue(row.getString("dimension"), row.getObject("value_id", UUID.class)))).list()
+                    .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
+        }
+        return result;
+    }
+
+    @Override
+    public java.util.Map<UUID, List<Dependency>> loadDependenciesFor(List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, List<Dependency>>();
+        for (var chunk : chunks(resourceIds)) {
+            jdbc.sql("""
+                    select resource_id, depends_on_resource_id, required_action
+                      from iam.resource_dependencies
+                     where resource_id in (:ids) and released_by_review_id is null
+                    """).param("ids", chunk)
+                    .query((row, index) -> java.util.Map.entry(row.getObject("resource_id", UUID.class),
+                            new Dependency(row.getObject("depends_on_resource_id", UUID.class),
+                                    row.getString("required_action")))).list()
+                    .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
+        }
+        return result;
+    }
+
+    private static <T> List<List<T>> chunks(List<T> values) {
+        var result = new java.util.ArrayList<List<T>>();
+        for (int i = 0; i < values.size(); i += 1000) {
+            result.add(values.subList(i, Math.min(values.size(), i + 1000)));
+        }
+        return result;
+    }
 }

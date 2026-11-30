@@ -43,7 +43,7 @@ class AuthorizationBloImpl implements AuthorizationBlo {
     public AccessDecision check(SessionContext session, UUID resourceId, String resourceType, String action) {
         var actor = loadActor(session);
         return actor == null ? new AccessDecision(null, "ASSIGNMENT_REQUIRED", null, false)
-                : check(actor, resourceId, resourceType, action);
+                : check(new Direct(dao), actor, resourceId, resourceType, action);
     }
 
     @Override
@@ -56,8 +56,9 @@ class AuthorizationBloImpl implements AuthorizationBlo {
             return Map.of();
         }
         Map<UUID, ResourceReadScope> readable = new HashMap<>();
+        var lookup = Batch.prefetch(dao, session.organizationId(), ids, List.of("READ"));
         for (var id : ids) {
-            var result = check(actor, id, type, "READ");
+            var result = check(lookup, actor, id, type, "READ");
             if (result.allowed() && !result.emergency()) {
                 readable.put(id, result.scope());
             }
@@ -72,13 +73,15 @@ class AuthorizationBloImpl implements AuthorizationBlo {
             return List.of();
         }
         var scopes = new ArrayList<ResourceSearchScope>();
+        // One query per kind of row for the whole candidate set instead of several per resource (review P2-7).
+        var lookup = Batch.prefetch(dao, session.organizationId(), ids, List.of("READ", "SEARCH"));
         for (UUID id : ids) {
-            var policy = dao.loadPolicy(session.organizationId(), id).orElse(null);
+            var policy = lookup.policy(session.organizationId(), id).orElse(null);
             if (policy == null || !type.equals(policy.resourceType())) {
                 continue;
             }
-            var read = evaluate(actor, policy, "READ", new HashSet<>());
-            if (read.allowed() && !read.emergency() && evaluate(actor, policy, "SEARCH", new HashSet<>()).allowed()) {
+            var read = evaluate(lookup, actor, policy, "READ", new HashSet<>());
+            if (read.allowed() && !read.emergency() && evaluate(lookup, actor, policy, "SEARCH", new HashSet<>()).allowed()) {
                 scopes.add(new ResourceSearchScope(session.organizationId(), id, policy.aclId(), policy.revision()));
             }
         }
@@ -99,7 +102,7 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         var required = dao.loadPolicyScopes(caseId);
         return dimensionMatches(actor.scopes(), required, "CUSTOMER", policy.customerMode())
                 && dimensionMatches(actor.scopes(), required, "PROJECT", policy.projectMode())
-                && pathDenial(actor, policy, action, matchingRules(actor, policy, action)) == null
+                && pathDenial(new Direct(dao), actor, policy, action, matchingRules(new Direct(dao), actor, policy, action)) == null
                 && dao.hasTaskGrant(session.organizationId(), caseId, taskId, actor.departmentId(), action);
     }
 
@@ -116,30 +119,30 @@ class AuthorizationBloImpl implements AuthorizationBlo {
                 Set.copyOf(dao.loadSubjectScopes(session)));
     }
 
-    private AccessDecision check(Actor actor, UUID resourceId, String resourceType, String action) {
-        var policy = dao.loadPolicy(actor.organizationId(), resourceId).orElse(null);
+    private AccessDecision check(Lookup lookup, Actor actor, UUID resourceId, String resourceType, String action) {
+        var policy = lookup.policy(actor.organizationId(), resourceId).orElse(null);
         if (policy == null || !policy.resourceType().equals(resourceType)) {
             return new AccessDecision(null, "RESOURCE_NOT_FOUND", actor.personId(), false);
         }
-        var result = evaluate(actor, policy, action, new HashSet<>());
+        var result = evaluate(lookup, actor, policy, action, new HashSet<>());
         var scope = result.allowed()
                 ? new ResourceReadScope(actor.organizationId(), resourceId, policy.aclId(), policy.revision())
                 : null;
         return new AccessDecision(scope, result.reason(), actor.personId(), result.emergency());
     }
 
-    private Outcome evaluate(Actor actor, Policy policy, String action, Set<UUID> visited) {
+    private Outcome evaluate(Lookup lookup, Actor actor, Policy policy, String action, Set<UUID> visited) {
         if (visited.size() >= MAX_POLICY_DEPTH || !visited.add(policy.resourceId())) {
             return Outcome.deny("INVALID_POLICY_PATH");
         }
         try {
-            return evaluatePolicy(actor, policy, action, visited);
+            return evaluatePolicy(lookup, actor, policy, action, visited);
         } finally {
             visited.remove(policy.resourceId());
         }
     }
 
-    private Outcome evaluatePolicy(Actor actor, Policy policy, String action, Set<UUID> visited) {
+    private Outcome evaluatePolicy(Lookup lookup, Actor actor, Policy policy, String action, Set<UUID> visited) {
         if (!actor.actions().contains(action)) {
             return Outcome.deny("ROLE_FORBIDDEN");
         }
@@ -151,8 +154,8 @@ class AuthorizationBloImpl implements AuthorizationBlo {
             return Outcome.deny("CLEARANCE_REQUIRED");
         }
 
-        var rules = matchingRules(actor, policy, action);
-        var denied = pathDenial(actor, policy, action, rules);
+        var rules = matchingRules(lookup, actor, policy, action);
+        var denied = pathDenial(lookup, actor, policy, action, rules);
         if (denied != null) {
             return Outcome.deny(denied);
         }
@@ -164,17 +167,17 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         if (!normalGrant && !emergencyGrant) {
             return Outcome.deny("ACL_ALLOW_REQUIRED");
         }
-        var inScope = normalGrant && scopesMatch(actor, policy);
+        var inScope = normalGrant && scopesMatch(lookup, actor, policy);
         if (!inScope && !emergencyGrant) {
             return Outcome.deny("OUT_OF_SCOPE");
         }
 
-        for (var dependency : dao.loadDependencies(policy.resourceId())) {
-            var source = dao.loadPolicy(actor.organizationId(), dependency.resourceId()).orElse(null);
+        for (var dependency : lookup.dependencies(policy.resourceId())) {
+            var source = lookup.policy(actor.organizationId(), dependency.resourceId()).orElse(null);
             if (source == null) {
                 return Outcome.deny("SOURCE_READ_REQUIRED");
             }
-            var sourceRead = evaluate(actor, source, dependency.action(), visited);
+            var sourceRead = evaluate(lookup, actor, source, dependency.action(), visited);
             if (!sourceRead.allowed() || sourceRead.emergency()) {
                 return Outcome.deny("SOURCE_READ_REQUIRED");
             }
@@ -182,13 +185,13 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         return new Outcome(true, inScope ? action + "_ALLOWED" : "EMERGENCY_READ_ALLOWED", !inScope);
     }
 
-    private List<Rule> matchingRules(Actor actor, Policy policy, String action) {
-        return dao.loadRules(actor.organizationId(), policy.aclId(), action).stream()
+    private List<Rule> matchingRules(Lookup lookup, Actor actor, Policy policy, String action) {
+        return lookup.rules(actor.organizationId(), policy.aclId(), action).stream()
                 .filter(rule -> actor.principals().contains(rule.principalId()))
                 .toList();
     }
 
-    private String pathDenial(Actor actor, Policy root, String action, List<Rule> rules) {
+    private String pathDenial(Lookup lookup, Actor actor, Policy root, String action, List<Rule> rules) {
         var current = root;
         var path = new HashSet<UUID>();
         while (true) {
@@ -201,16 +204,16 @@ class AuthorizationBloImpl implements AuthorizationBlo {
             if (current.parentId() == null) {
                 return null;
             }
-            current = dao.loadPolicy(actor.organizationId(), current.parentId()).orElse(null);
+            current = lookup.policy(actor.organizationId(), current.parentId()).orElse(null);
             if (current == null || current.blocked()) {
                 return "INVALID_POLICY_PATH";
             }
-            rules = matchingRules(actor, current, action);
+            rules = matchingRules(lookup, actor, current, action);
         }
     }
 
-    private boolean scopesMatch(Actor actor, Policy policy) {
-        var required = dao.loadPolicyScopes(policy.resourceId());
+    private boolean scopesMatch(Lookup lookup, Actor actor, Policy policy) {
+        var required = lookup.scopes(policy.resourceId());
         return dimensionMatches(actor.scopes(), required, "DEPARTMENT", policy.departmentMode())
                 && dimensionMatches(actor.scopes(), required, "CUSTOMER", policy.customerMode())
                 && dimensionMatches(actor.scopes(), required, "PROJECT", policy.projectMode());
@@ -223,6 +226,94 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         }
         return "RESTRICTED".equals(mode) && required.stream()
                 .anyMatch(value -> value.dimension().equals(dimension) && actorScopes.contains(value));
+    }
+
+    /** Where evaluation reads policies, rules, scopes and dependencies. */
+    private interface Lookup {
+        java.util.Optional<Policy> policy(UUID organization, UUID resource);
+
+        List<Rule> rules(UUID organization, UUID acl, String action);
+
+        List<DimensionValue> scopes(UUID resource);
+
+        List<AuthorizationDao.Dependency> dependencies(UUID resource);
+    }
+
+    /** One query per lookup: used for single checks. */
+    private record Direct(AuthorizationDao dao) implements Lookup {
+        public java.util.Optional<Policy> policy(UUID organization, UUID resource) {
+            return dao.loadPolicy(organization, resource);
+        }
+
+        public List<Rule> rules(UUID organization, UUID acl, String action) {
+            return dao.loadRules(organization, acl, action);
+        }
+
+        public List<DimensionValue> scopes(UUID resource) {
+            return dao.loadPolicyScopes(resource);
+        }
+
+        public List<AuthorizationDao.Dependency> dependencies(UUID resource) {
+            return dao.loadDependencies(resource);
+        }
+    }
+
+    /**
+     * Prefetched rows for a set of resources, filled lazily for parents and dependency sources. Rows are read in the
+     * same transaction as single checks, so the decisions are the same; only the number of queries changes.
+     */
+    private static final class Batch implements Lookup {
+        private final AuthorizationDao dao;
+        private final Map<UUID, java.util.Optional<Policy>> policies = new HashMap<>();
+        private final Map<String, List<Rule>> rules = new HashMap<>();
+        private final Map<UUID, List<DimensionValue>> scopes = new HashMap<>();
+        private final Map<UUID, List<AuthorizationDao.Dependency>> dependencies = new HashMap<>();
+
+        private Batch(AuthorizationDao dao) {
+            this.dao = dao;
+        }
+
+        static Batch prefetch(AuthorizationDao dao, UUID organization, List<UUID> ids, List<String> actions) {
+            var batch = new Batch(dao);
+            if (ids.isEmpty()) return batch;
+            var loaded = dao.loadPolicies(organization, ids);
+            ids.forEach(id -> batch.policies.put(id, java.util.Optional.ofNullable(loaded.get(id))));
+            var acls = loaded.values().stream().map(Policy::aclId).distinct().toList();
+            if (!acls.isEmpty()) {
+                var found = dao.loadRulesFor(organization, acls, actions);
+                for (var acl : acls) {
+                    for (var action : actions) {
+                        batch.rules.put(acl + "|" + action, found.getOrDefault(acl + "|" + action, List.of()));
+                    }
+                }
+            }
+            var resources = List.copyOf(loaded.keySet());
+            if (!resources.isEmpty()) {
+                var foundScopes = dao.loadPolicyScopesFor(resources);
+                var foundDependencies = dao.loadDependenciesFor(resources);
+                resources.forEach(id -> {
+                    batch.scopes.put(id, foundScopes.getOrDefault(id, List.of()));
+                    batch.dependencies.put(id, foundDependencies.getOrDefault(id, List.of()));
+                });
+            }
+            return batch;
+        }
+
+        public java.util.Optional<Policy> policy(UUID organization, UUID resource) {
+            return policies.computeIfAbsent(resource, id -> dao.loadPolicy(organization, id));
+        }
+
+        public List<Rule> rules(UUID organization, UUID acl, String action) {
+            return rules.computeIfAbsent(acl + "|" + action, key -> dao.loadRules(organization, acl, action));
+        }
+
+        public List<DimensionValue> scopes(UUID resource) {
+            return scopes.computeIfAbsent(resource, dao::loadPolicyScopes);
+        }
+
+        public List<AuthorizationDao.Dependency> dependencies(UUID resource) {
+            return dependencies.computeIfAbsent(resource, dao::loadDependencies);
+        }
     }
 
     private record Actor(UUID organizationId, UUID accountId, UUID personId, UUID departmentId, Integer clearance,
