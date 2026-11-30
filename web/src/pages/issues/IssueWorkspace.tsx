@@ -293,6 +293,17 @@ function ClosedSummary({ detail, onKnowledge }: { detail: IssueDetail; onKnowled
           : <Link to="/knowledge" className="btn btn--secondary">지식 승인에서 보기</Link>}
       </div>
     </section>}
+    {!detail.knowledgeRequested && detail.canDraftKnowledge && issue.closedReason !== 'DUPLICATE'
+      && <section className="decision-card" aria-labelledby="kn-again-heading">
+      <div className="row-between">
+        <h2 id="kn-again-heading" className="card__title">지식으로 남기기</h2>
+        <span className="card__meta">종결할 때 고르지 않았거나 반려된 지식화를 다시 요청합니다.</span>
+      </div>
+      <div className="row-between">
+        <span className="card__meta">초안을 확인해 올리면 관련 부서 합의와 승인자 승인이 다시 진행됩니다.</span>
+        <Button variant="primary" onClick={onKnowledge}>지식으로 남기기</Button>
+      </div>
+    </section>}
   </>
 }
 
