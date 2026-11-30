@@ -22,6 +22,12 @@ public interface KnowledgeReviewDao {
     UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets);
     boolean matchesSubmission(Version version, byte[] sources, byte[] targets);
     void recordDecision(Version version, Pending step, UUID actor, String decision, String reason);
+
+    /** A rejected issue draft turns the issue's knowledge setting off ("반려됨", design 6.3.3, review P3-4). */
+    void rejectIssueKnowledge(UUID organization, UUID version, UUID actor);
+
+    /** True when the version was drafted from an issue whose knowledge setting is off (rejected, not turned on again). */
+    boolean issueKnowledgeOff(UUID version);
     List<UUID> agreementDepartments(UUID finalStep);
 
     boolean hasPlaceholder(UUID version, String marker);

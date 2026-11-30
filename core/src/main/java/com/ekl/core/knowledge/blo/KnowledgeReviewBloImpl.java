@@ -54,6 +54,11 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             failure.getBody().setProperty("code", "DRAFT_PLACEHOLDER");
             throw failure;
         }
+        if (dao.issueKnowledgeOff(version)) {
+            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
+            failure.getBody().setProperty("code", "KNOWLEDGE_REJECTED");
+            throw failure;
+        }
         var sources = sourceHash(session, version);
         distribution.planAutomatic(session, version, row.department(), reason);
         var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row));
@@ -151,8 +156,13 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                         index = commands.enqueue(TYPE, row.id(), row.revision() + 1, "KnowledgeIndexRequested",
                                 session.accountId(), row.id());
                         distribution.queueAutomatic(session, row.id());
+                        // A newly published version changes what queries may cite (review P3-2).
+                        commands.bumpPolicyEpoch(session.organizationId());
                     } else {
                         distribution.withdrawVersion(session, row.id());
+                        if ("REJECT".equals(input.decision())) {
+                            dao.rejectIssueKnowledge(session.organizationId(), row.id(), session.accountId());
+                        }
                     }
                     return new CommandResult(row.id(), index, row.revision() + 1);
                 });

@@ -88,12 +88,13 @@ class DistributionCommandDaoImpl implements DistributionCommandDao {
 
     @Override
     public void enqueuePlan(UUID id, UUID actor) {
-        jdbc.sql("""
+        var updated = jdbc.sql("""
                 update distribution.distributions set state = 'QUEUED', approved_by = :actor, queued_at = now(),
                     state_changed_at = now(), row_version = row_version + 1
                  where id = :id and state = 'PLANNED' and row_version = 0
                 """).param("id", id).param("actor", actor).update();
-        transition(id, "PLANNED", "QUEUED", actor);
+        // Only a real transition is recorded (review P3-3).
+        if (updated > 0) transition(id, "PLANNED", "QUEUED", actor);
     }
 
     private void transition(UUID id, String previous, String next, UUID actor) {

@@ -17,6 +17,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,16 +42,19 @@ class SessionController {
     }
 
     @GetMapping("/authentication/providers")
+    @PreAuthorize("permitAll()")
     List<Provider> providers() {
         return List.of(new Provider("LOCAL"));
     }
 
     @GetMapping("/authentication/csrf")
+    @PreAuthorize("permitAll()")
     CsrfToken csrf(CsrfToken token) {
         return token;
     }
 
     @PostMapping("/sessions")
+    @PreAuthorize("permitAll()")
     SessionContext login(@RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
         var identity = service.authenticate(body.organizationId(), body.employeeNumber(), body.password());
         var previous = request.getSession(false);
@@ -73,17 +77,20 @@ class SessionController {
     }
 
     @GetMapping("/me")
+    @PreAuthorize("isAuthenticated()")
     SessionContext me(HttpServletRequest request, Authentication authentication) {
         var actor = RequestActor.from(request, authentication);
         return actor.context() == null ? service.current(actor.sessionId(), actor.accountId()) : actor.context();
     }
 
     @GetMapping("/me/assignments")
+    @PreAuthorize("isAuthenticated()")
     List<AssignmentSummary> assignments(HttpServletRequest request, Authentication authentication) {
         return service.assignments(sessionId(request), accountId(authentication));
     }
 
     @PutMapping("/sessions/current/assignment")
+    @PreAuthorize("isAuthenticated()")
     SessionContext selectAssignment(@RequestBody AssignmentRequest body, HttpServletRequest request,
                                     Authentication authentication) {
         return service.selectAssignment(sessionId(request), accountId(authentication),
@@ -91,6 +98,7 @@ class SessionController {
     }
 
     @DeleteMapping("/sessions/current")
+    @PreAuthorize("isAuthenticated()")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
         logoutHandler.logout(request, response, authentication);

@@ -229,6 +229,37 @@ class CoreBootstrapTest {
         return name;
     }
 
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("requestMappingHandlerMapping")
+    private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlerMapping;
+
+    /** Every API handler declares its access rule; only sign-in routes are public (review P3-5, D0-6). */
+    @Test
+    void everyApiHandlerDeclaresItsAccessRule() {
+        var publicRoutes = java.util.Set.of("GET /api/v1/authentication/providers", "GET /api/v1/authentication/csrf",
+                "POST /api/v1/sessions");
+        var missing = new java.util.ArrayList<String>();
+        var open = new java.util.ArrayList<String>();
+        handlerMapping.getHandlerMethods().forEach((info, handler) -> {
+            if (!handler.getBeanType().getPackageName().startsWith("com.ekl")) return;
+            var rule = java.util.Optional.ofNullable(handler.getMethodAnnotation(
+                            org.springframework.security.access.prepost.PreAuthorize.class))
+                    .or(() -> java.util.Optional.ofNullable(handler.getBeanType().getAnnotation(
+                            org.springframework.security.access.prepost.PreAuthorize.class)))
+                    .map(org.springframework.security.access.prepost.PreAuthorize::value).orElse(null);
+            for (var method : info.getMethodsCondition().getMethods()) {
+                for (var path : info.getPatternValues()) {
+                    var route = method.name() + " " + path;
+                    if (rule == null) missing.add(route);
+                    else if ("permitAll()".equals(rule) && !publicRoutes.contains(route)) open.add(route);
+                }
+            }
+        });
+        assertThat(missing).as("handlers without @PreAuthorize").isEmpty();
+        assertThat(open).as("public handlers outside sign-in").isEmpty();
+        assertThat(handlerMapping.getHandlerMethods().size()).isGreaterThan(50);
+    }
+
     @Test
     void healthIsAvailableAndBusinessRoutesAreClosedByDefault() throws Exception {
         var client = HttpClient.newHttpClient();
@@ -1071,6 +1102,19 @@ class CoreBootstrapTest {
         assertThat(jdbc.queryForObject("""
                 select count(*) from distribution.distributions where version_id = ? and state = 'PLANNED'
                 """, Integer.class, version)).isZero();
+        // After a rejection the issue's knowledge setting is off: the draft cannot be submitted until it is asked again.
+        jdbc.update("""
+                update casework.issues set knowledge_requested = false, knowledge_requested_by = null,
+                    knowledge_requested_at = null where id = ?
+                """, caseId);
+        var rejected = authRequest(client, "POST", submitPath, submitBody.replace(":0", ":2"), drafter, draftToken);
+        assertThat(rejected.statusCode()).as(rejected.body()).isEqualTo(409);
+        assertThat(rejected.body()).contains("KNOWLEDGE_REJECTED");
+        var askedAgain = keyedRequest(client, draftPath, draftInput, drafter, draftToken, "case-draft-again");
+        assertThat(askedAgain.statusCode()).as(askedAgain.body()).isEqualTo(201);
+        assertThat(JSON.readTree(askedAgain.body()).get("versionId").asString()).isEqualTo(version.toString());
+        assertThat(jdbc.queryForObject("select knowledge_requested from casework.issues where id = ?", Boolean.class,
+                caseId)).isTrue();
         var submit = authRequest(client, "POST", submitPath, submitBody.replace(":0", ":2"), drafter, draftToken);
         assertThat(submit.statusCode()).as(submit.body()).isEqualTo(200);
         var finalStep = "/api/v1/approval-steps/" + JSON.readTree(submit.body()).get("step_id").asString() + "/decision";

@@ -55,7 +55,11 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         var result = commands.once(session, "POST /issues/" + id + "/knowledge-drafts", key,
                 CommandRules.digest(title, applicability, input.expectedVersion()), 201, () -> {
                     var existing = cases.draft(id);
-                    if (existing.isPresent()) return new CommandResult(existing.get().knowledgeId(), null, 0L);
+                    if (existing.isPresent()) {
+                        // Asking again after a rejection turns the knowledge setting back on (design 6.3.3).
+                        cases.requested(id, session.accountId());
+                        return new CommandResult(existing.get().knowledgeId(), null, 0L);
+                    }
                     CommandRules.requireVersion(row.revision(), input.expectedVersion());
                     var scope = row.applicability() == null ? applicability : row.applicability();
                     if ("NO_REPLY_NEEDED".equals(row.closeType())) scope = CommandRules.required(scope, 2000);

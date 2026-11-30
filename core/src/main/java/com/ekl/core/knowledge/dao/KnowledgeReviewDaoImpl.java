@@ -260,6 +260,34 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
     }
 
     @Override
+    public void rejectIssueKnowledge(UUID organization, UUID version, UUID actor) {
+        var issues = jdbc.sql("""
+                update casework.issues c set knowledge_requested = false, knowledge_requested_by = null,
+                    knowledge_requested_at = null, row_version = c.row_version + 1
+                  from knowledge.issue_draft_origins o
+                 where o.version_id = :version and c.id = o.issue_id and c.knowledge_requested
+                returning c.id
+                """).param("version", version).query(UUID.class).list();
+        for (var issue : issues) {
+            jdbc.sql("""
+                    insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
+                        decision, reason_code, after_meta)
+                    values (:org, :actor, 'ISSUE_KNOWLEDGE_REJECTED', 'ISSUE', :issue, 'ALLOW', 'KNOWLEDGE_REJECTED',
+                        jsonb_build_object('version_id', cast(:version as text)))
+                    """).param("org", organization).param("actor", actor).param("issue", issue)
+                    .param("version", version).update();
+        }
+    }
+
+    @Override
+    public boolean issueKnowledgeOff(UUID version) {
+        return jdbc.sql("""
+                select exists (select 1 from knowledge.issue_draft_origins o join casework.issues c on c.id = o.issue_id
+                                where o.version_id = :version and not c.knowledge_requested)
+                """).param("version", version).query(Boolean.class).single();
+    }
+
+    @Override
     public List<UUID> agreementDepartments(UUID finalStep) {
         return jdbc.sql("""
                 select s.department_id from knowledge.approval_line_steps f
