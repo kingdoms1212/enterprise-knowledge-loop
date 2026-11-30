@@ -106,7 +106,7 @@ Core와 Web은 현재 작업 트리에서 검증했다. AI에는 이전 검증 �
 
 새 Web 시안은 실제 업무 흐름을 검토한 뒤 진행한다. Claude 리뷰에는 이 문서와 최신 코드·시험을 함께 제공한다.
 
-[공개 컨셉서](docs/Enterprise_Knowledge_Loop_Concept_and_Composition_v1.md) · [아키텍처 그림](architecture/architecture.svg) · [개발 이력](docs/development-history.md). 로컬 검토 환경에서는 `plan/`의 기획서·화면설계서·데이터권한설계서·검증계획서와 `core/PROMPT.md`·`web/PROMPT.md`를 함께 대조한다.
+[공개 컨셉서](docs/Enterprise_Knowledge_Loop_Concept_and_Composition_v1.md) · [아키텍처 그림](architecture/architecture.svg) · [개발 이력](review/retrospective/development-history.md). 로컬 검토 환경에서는 `plan/`의 기획서·화면설계서·데이터권한설계서·검증계획서와 `core/PROMPT.md`·`web/PROMPT.md`를 함께 대조한다.
 
 ### Case 기반 지식화
 
