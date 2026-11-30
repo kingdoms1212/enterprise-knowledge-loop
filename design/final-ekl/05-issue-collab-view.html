@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S02 VOC 이슈 (관련 부서 시점) — VOC-0241 — EKL</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="studio-rail" aria-label="주 메뉴">
+      <div class="rail-brand">
+        <a href="00-main.html" class="rail-brand__left">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+        </a>
+        <span class="rail-ai-badge"><span class="rail-ai-dot" aria-hidden="true"></span>내부 AI</span>
+      </div>
+
+      <nav class="rail-nav">
+        <div class="rail-section">
+          <p class="rail-section__label">업무</p>
+          <a href="00-main.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span>업무 현황</span>
+          </a>
+          <a href="02-work.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>내 업무</span>
+          </a>
+          <a href="05-issue-collab-view.html" class="rail-item is-active" aria-current="page">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+            <span>VOC 이슈</span>
+          </a>
+        </div>
+
+        <div class="rail-section">
+          <p class="rail-section__label">지식</p>
+          <a href="08-query-evidence.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>문서·지식 질의</span>
+          </a>
+          <a href="10-documents.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>문서함</span>
+          </a>
+          <a href="09-department-inbox.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+            <span>부서 지식함</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="rail-bottom">
+        <div class="dept-card">
+          <span class="dept-card__label">현재 업무 소속</span>
+          <span class="dept-card__value">개발팀 · 협업 담당</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="studio-main-col">
+      <header class="studio-header">
+        <nav class="header-tabs" aria-label="열린 작업 탭">
+          <a href="02-work.html" class="header-tab"><span>내 업무</span></a>
+          <a href="05-issue-collab-view.html" class="header-tab is-active" aria-current="page">
+            <span class="code-id">VOC-0241</span>
+            <span>협업 요청 (개발팀)</span>
+            <span class="header-tab__close" aria-hidden="true">×</span>
+          </a>
+        </nav>
+
+        <div class="header-controls">
+          <label class="search-box">
+            <span class="sr-only">빠른 지식 검색</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" placeholder="빠른 지식·이슈 검색" />
+          </label>
+          <label for="collab-dept" class="sr-only">업무 소속 선택</label>
+          <select id="collab-dept" class="dept-select">
+            <option selected>개발팀 (본직 · 협업 담당)</option>
+          </select>
+          <div class="profile-pill">
+            <span class="profile-pill__avatar" aria-hidden="true">박</span>
+            <span>박서준</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Same Issue Screen (/issues/VOC-0241) Viewed by Collaborating Department (NO Closure / NO Knowledge Toggle) -->
+      <main class="inspector-layout">
+        <section class="issue-stream" aria-labelledby="collab-issue-title">
+          <div class="issue-head-compact">
+            <div class="issue-breadcrumb">
+              <span>VOC 이슈</span>
+              <span aria-hidden="true">/</span>
+              <span class="code-id">VOC-0241</span>
+              <span class="chip chip--primary">관련 부서 협업 · 처리 중</span>
+            </div>
+            <h1 id="collab-issue-title" class="page-h1">업데이트 이후 문서 검색이 8초 이상 걸립니다.</h1>
+          </div>
+
+          <div class="stage-track" aria-label="이슈 진행 표시">
+            <div class="stage-nodes">
+              <span class="stage-pill stage-pill--done">✓ 접수·분류</span>
+              <span aria-hidden="true">→</span>
+              <span class="stage-pill stage-pill--active" aria-current="step">● 처리</span>
+              <span aria-hidden="true">→</span>
+              <span class="stage-pill">종결</span>
+            </div>
+            <div class="stage-subline">처리 › 개발팀 협업 요청 수행 중 · 관련 부서는 협업 완료·회신만 수행하며 이슈 종결 권한은 메인 부서(고객지원팀)에 있습니다.</div>
+          </div>
+
+          <div class="stream-tabs" role="tablist" aria-label="이슈 상세 탭">
+            <button type="button" class="stream-tab is-active" role="tab" aria-selected="true">협업 회신 (개발팀)</button>
+            <button type="button" class="stream-tab" role="tab" aria-selected="false">처리 기록</button>
+            <button type="button" class="stream-tab" role="tab" aria-selected="false">연결·근거</button>
+          </div>
+
+          <!-- Refined VOC (Permission-Scoped) -->
+          <div class="refined-voc">
+            <div class="refined-voc__meta">
+              <span class="chip chip--neutral">정제문 (협업 범위 제공 · 원문 비공개)</span>
+              <span class="confirmed-stamp">요청 부서: 고객지원팀 · 김지원 (11/29 09:30)</span>
+            </div>
+            <p class="refined-voc__body">
+              11월 정기 업데이트 이후 사내 문서함 검색 응답이 평균 8초 이상 지연됩니다. 검색 쿼리 또는 야간 색인 작업과의 경합 원인을 확인해 회신해 주세요.
+            </p>
+          </div>
+
+          <!-- Collaborator Action Panel (NO Closure, NO Knowledge Toggle) -->
+          <form class="decision-card" aria-labelledby="collab-work-heading">
+            <div class="row-between">
+              <h2 id="collab-work-heading" class="card__title">개발팀 협업 업무 처리</h2>
+              <div class="row-inline">
+                <button type="button" class="btn btn--secondary btn--sm" disabled>수락 완료</button>
+                <button type="button" class="btn btn--secondary btn--sm">처리 시작</button>
+                <button type="button" class="btn btn--danger btn--sm">반송</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="collab-reply" class="field-label">원인 분석 및 회신 내용<span class="field-req" aria-hidden="true">*</span></label>
+              <textarea id="collab-reply" class="textarea-input">야간 색인 배치 작업이 지연되면서 오전 9시~10시 검색 요청과 DB 락 경합이 발생했습니다. 원인 이슈 VOC-0236(운영팀)에서 색인 시간대를 분리하면 응답 시간이 2초 이내로 복구됩니다.</textarea>
+            </div>
+
+            <div class="field-group">
+              <label for="collab-ref" class="field-label">참고한 문서·근거 (선택)</label>
+              <input id="collab-ref" type="text" class="text-input" value="검색 운영 매뉴얼 v2 · 4쪽" />
+            </div>
+
+            <div class="row-between">
+              <span class="card__meta">협업 요청은 추가 열람 권한을 넓히지 않으며, 완료·회신 시 메인 부서에 즉시 전달됩니다.</span>
+              <button type="submit" class="btn btn--primary">완료·회신</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Right Properties Inspector (Collaborator Scope) -->
+        <aside class="properties-rail" aria-label="협업 속성 정보">
+          <section class="prop-section" aria-labelledby="c-prop-meta">
+            <h2 id="c-prop-meta" class="prop-section__title">이슈 속성</h2>
+            <dl class="prop-dl">
+              <dt>협업 상태</dt>
+              <dd><span class="chip chip--primary">처리 중</span></dd>
+              <dt>메인 부서</dt>
+              <dd>고객지원팀</dd>
+              <dt>요청 담당자</dt>
+              <dd>김지원</dd>
+              <dt>협업 담당</dt>
+              <dd>개발팀 · 박서준</dd>
+              <dt>공유 범위</dt>
+              <dd><span class="chip chip--scope">관계자</span></dd>
+              <dt>보안등급</dt>
+              <dd><span class="chip chip--security">사내</span></dd>
+            </dl>
+          </section>
+
+          <section class="prop-section" aria-labelledby="c-prop-links">
+            <div class="prop-section__head">
+              <h2 id="c-prop-links" class="prop-section__title">연결된 이슈</h2>
+              <button type="button" class="btn btn--secondary btn--sm">이슈 연결</button>
+            </div>
+            <ul class="inspector-list">
+              <li class="inspector-item">
+                <div class="inspector-item__head">
+                  <span class="chip chip--cause">원인</span>
+                  <span class="code-id">VOC-0236</span>
+                  <span class="chip chip--primary">처리 중</span>
+                </div>
+                <span class="inspector-item__title">야간 색인 작업 시간 변경 요청</span>
+                <span class="inspector-item__meta">운영팀</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="prop-section" aria-labelledby="c-prop-note">
+            <h2 id="c-prop-note" class="prop-section__title">권한 안내</h2>
+            <div class="callout callout--neutral" style="padding: var(--space-2) var(--space-3);">
+              <span class="card__meta">관련 부서 시점에서는 종결 및 지식으로 남기기 영역이 제공되지 않습니다. 메인 부서가 종결 시 지식으로 남기기를 선택하면 개발팀 합의 요청이 전달됩니다.</span>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

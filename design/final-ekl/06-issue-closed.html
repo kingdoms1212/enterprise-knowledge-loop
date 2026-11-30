@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S02 VOC 이슈 (종결 후) — VOC-0241 — EKL</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="studio-rail" aria-label="주 메뉴">
+      <div class="rail-brand">
+        <a href="00-main.html" class="rail-brand__left">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+        </a>
+        <span class="rail-ai-badge"><span class="rail-ai-dot" aria-hidden="true"></span>내부 AI</span>
+      </div>
+
+      <nav class="rail-nav">
+        <div class="rail-section">
+          <p class="rail-section__label">업무</p>
+          <a href="00-main.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span>업무 현황</span>
+          </a>
+          <a href="02-work.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>내 업무</span>
+            <span class="rail-item__count">3</span>
+          </a>
+          <a href="06-issue-closed.html" class="rail-item is-active" aria-current="page">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>
+            <span>VOC 이슈</span>
+          </a>
+        </div>
+
+        <div class="rail-section">
+          <p class="rail-section__label">지식</p>
+          <a href="08-query-evidence.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>문서·지식 질의</span>
+          </a>
+          <a href="10-documents.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>문서함</span>
+          </a>
+          <a href="07-knowledge-drafter.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span>지식 승인</span>
+            <span class="rail-item__count">1</span>
+          </a>
+          <a href="09-department-inbox.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>
+            <span>부서 지식함</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="rail-bottom">
+        <div class="dept-card">
+          <span class="dept-card__label">현재 업무 소속</span>
+          <span class="dept-card__value">고객지원팀 · 처리 담당</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="studio-main-col">
+      <header class="studio-header">
+        <nav class="header-tabs" aria-label="열린 작업 탭">
+          <a href="00-main.html" class="header-tab"><span>업무 현황</span></a>
+          <a href="02-work.html" class="header-tab"><span>내 업무</span></a>
+          <a href="06-issue-closed.html" class="header-tab is-active" aria-current="page">
+            <span class="code-id">VOC-0241</span>
+            <span>종결 · 지식화 진행</span>
+            <span class="header-tab__close" aria-hidden="true">×</span>
+          </a>
+        </nav>
+
+        <div class="header-controls">
+          <label class="search-box">
+            <span class="sr-only">빠른 지식 검색</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" placeholder="빠른 지식·이슈 검색" />
+          </label>
+          <label for="closed-dept" class="sr-only">업무 소속 선택</label>
+          <select id="closed-dept" class="dept-select">
+            <option selected>고객지원팀 (본직)</option>
+            <option>운영지원TF (겸직)</option>
+          </select>
+          <div class="profile-pill">
+            <span class="profile-pill__avatar" aria-hidden="true">김</span>
+            <span>김지원</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="inspector-layout">
+        <section class="issue-stream" aria-labelledby="closed-title">
+          <div class="issue-head-compact">
+            <div class="issue-breadcrumb">
+              <span>VOC 이슈</span>
+              <span aria-hidden="true">/</span>
+              <span class="code-id">VOC-0241</span>
+              <span class="chip chip--success">종결 (일반 종결)</span>
+              <span class="chip chip--ai">지식으로 남기기 켜짐</span>
+            </div>
+            <h1 id="closed-title" class="page-h1">업데이트 이후 문서 검색이 8초 이상 걸립니다.</h1>
+          </div>
+
+          <!-- Completed 3-Stage + Active Knowledge Tail -->
+          <div class="stage-track" aria-label="이슈 및 지식화 진행 표시">
+            <div class="stage-nodes">
+              <span class="stage-pill stage-pill--done">✓ 접수·분류</span>
+              <span aria-hidden="true">→</span>
+              <span class="stage-pill stage-pill--done">✓ 처리</span>
+              <span aria-hidden="true">→</span>
+              <span class="stage-pill stage-pill--done">✓ 종결</span>
+              <span aria-hidden="true">→</span>
+              <span class="stage-tail-pill stage-tail-pill--active" aria-current="step">● 지식화 (초안 → 합의 → 승인 → 공유)</span>
+            </div>
+            <div class="stage-subline">지식화 › AI 초안 생성 완료 · 담당자가 초안을 확인해 올리면 협업 부서 합의와 승인자 승인이 진행됩니다.</div>
+          </div>
+
+          <!-- Closure Result Summary (Human Confirmed) -->
+          <section class="card" aria-labelledby="result-summary-heading">
+            <div class="card__head">
+              <h2 id="result-summary-heading" class="card__title">확정된 종결 결과</h2>
+              <span class="confirmed-stamp">사람 확정 · 김지원 (11/29 14:25)</span>
+            </div>
+            <div class="card__body stack">
+              <div class="row-inline">
+                <span class="chip chip--neutral">종결 유형: 일반 종결</span>
+                <span class="chip chip--success">중복 이슈 VOC-0243 함께 종결</span>
+              </div>
+              <p class="refined-voc__body"><strong>처리 결과:</strong> 검색 시간이 8초에서 2초로 줄었습니다.</p>
+              <p class="card__meta" style="margin: 0;">야간 색인 작업 시간대를 오전 업무 시간과 분리 적용했으며, 개발팀 원인 회신 및 검색 운영 매뉴얼 v2(4쪽)를 공식 근거로 연결했습니다.</p>
+            </div>
+          </section>
+
+          <!-- Knowledge Tail Next Action Card (Single Clear Next Action) -->
+          <section class="decision-card" aria-labelledby="kn-tail-heading">
+            <div class="row-between">
+              <div class="row-inline">
+                <span class="chip chip--ai">AI 초안</span>
+                <h2 id="kn-tail-heading" class="card__title">문서 검색 지연 점검 절차 v1</h2>
+              </div>
+              <span class="chip chip--warning">초안 확인 대기</span>
+            </div>
+
+            <div class="approval-route" aria-label="지식 승인 경로">
+              <span class="route-node route-node--active">1. 올림 (김지원)</span>
+              <span aria-hidden="true">→</span>
+              <span class="route-parallel-group" aria-label="관련 부서 병렬 합의">
+                <span class="route-parallel-group__label">2. 합의 (0/2)</span>
+                <span class="chip chip--neutral">개발팀 대기</span>
+                <span class="chip chip--neutral">운영팀 대기</span>
+              </span>
+              <span aria-hidden="true">→</span>
+              <span class="route-node">3. 승인·게시 (이하늘)</span>
+              <span aria-hidden="true">→</span>
+              <span class="route-node">4. 공유 (색인 → 부서 지식함)</span>
+            </div>
+
+            <div class="refined-voc">
+              <div class="refined-voc__meta">
+                <span class="chip chip--ai">AI 초안 미리보기</span>
+                <span class="card__meta">적용 조건: 색인 작업과 검색 지연이 겹치는 경우</span>
+              </div>
+              <p class="refined-voc__body">1) 최근 야간 색인 작업 종료 시각을 확인합니다. 2) 오전 9~10시 검색 응답 시간과 겹치면 색인 스케줄을 분리 적용합니다.</p>
+            </div>
+
+            <div class="row-between">
+              <span class="card__meta">초안은 사람이 확인·편집해 올려야 승인 단계로 넘어갑니다.</span>
+              <a href="07-knowledge-drafter.html" class="btn btn--primary">초안 확인하고 올리기</a>
+            </div>
+          </section>
+        </section>
+
+        <!-- Right Properties Inspector (Closed + Linked Duplicate Issues) -->
+        <aside class="properties-rail" aria-label="종결 이슈 속성 및 연결">
+          <section class="prop-section" aria-labelledby="cl-meta">
+            <h2 id="cl-meta" class="prop-section__title">이슈 속성</h2>
+            <dl class="prop-dl">
+              <dt>상태</dt>
+              <dd><span class="chip chip--success">종결</span></dd>
+              <dt>종결 시각</dt>
+              <dd>11/29 14:25</dd>
+              <dt>메인 부서</dt>
+              <dd>고객지원팀</dd>
+              <dt>종결자</dt>
+              <dd>김지원</dd>
+              <dt>공유 범위</dt>
+              <dd><span class="chip chip--scope">부서</span></dd>
+              <dt>보안등급</dt>
+              <dd><span class="chip chip--security">사내</span></dd>
+            </dl>
+          </section>
+
+          <section class="prop-section" aria-labelledby="cl-dups">
+            <h2 id="cl-dups" class="prop-section__title">연결된 중복·원인 이슈 (2)</h2>
+            <ul class="inspector-list">
+              <li class="inspector-item">
+                <div class="inspector-item__head">
+                  <span class="chip chip--dup">중복</span>
+                  <span class="code-id">VOC-0243</span>
+                  <span class="chip chip--neutral">중복 종결</span>
+                </div>
+                <span class="inspector-item__title">검색 결과가 늦게 떠요.</span>
+                <span class="inspector-item__meta">VOC-0241 종결과 함께 중복 종결됨</span>
+              </li>
+              <li class="inspector-item">
+                <div class="inspector-item__head">
+                  <span class="chip chip--cause">원인</span>
+                  <span class="code-id">VOC-0236</span>
+                  <span class="chip chip--primary">처리 중</span>
+                </div>
+                <span class="inspector-item__title">야간 색인 작업 시간 변경 요청</span>
+                <span class="inspector-item__meta">운영팀</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="prop-section" aria-labelledby="cl-ev">
+            <h2 id="cl-ev" class="prop-section__title">연결된 참고 자료</h2>
+            <ul class="inspector-list">
+              <li class="inspector-item">
+                <span class="inspector-item__title">검색 운영 매뉴얼</span>
+                <span class="inspector-item__meta">v2 · 4쪽 · 공식 근거 후보</span>
+              </li>
+            </ul>
+          </section>
+        </aside>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

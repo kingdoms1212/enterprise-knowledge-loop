@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EKL 웹 디자인 시안 전체 보기</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="studio-rail" aria-label="시안 탐색 메뉴">
+      <div class="rail-brand">
+        <a href="00-main.html" class="rail-brand__left">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+        </a>
+        <span class="rail-ai-badge"><span class="rail-ai-dot" aria-hidden="true"></span>시안 허브</span>
+      </div>
+
+      <nav class="rail-nav">
+        <div class="rail-section">
+          <p class="rail-section__label">시작 · 업무</p>
+          <a href="00-main.html" class="rail-item"><span>00. 업무 현황 (메인)</span></a>
+          <a href="01-login-assignments.html" class="rail-item"><span>01. 로그인·소속 선택</span></a>
+          <a href="02-work.html" class="rail-item"><span>02. S01 내 업무</span></a>
+          <a href="03-issue-triage.html" class="rail-item"><span>03. S02 분류 전</span></a>
+          <a href="04-issue-in-progress.html" class="rail-item"><span>04. S02 처리 중</span></a>
+          <a href="05-issue-collab-view.html" class="rail-item"><span>05. S02 관련 부서</span></a>
+          <a href="06-issue-closed.html" class="rail-item"><span>06. S02 종결 후</span></a>
+        </div>
+        <div class="rail-section">
+          <p class="rail-section__label">지식 · 운영 · 시스템</p>
+          <a href="07-knowledge-drafter.html" class="rail-item"><span>07a. S04 담당자</span></a>
+          <a href="07-knowledge-approver.html" class="rail-item"><span>07b. S04 승인자</span></a>
+          <a href="08-query-evidence.html" class="rail-item"><span>08a. S05 근거 있음</span></a>
+          <a href="08-query-no-evidence.html" class="rail-item"><span>08b. S05 근거 없음</span></a>
+          <a href="08-query-acl-changed.html" class="rail-item"><span>08c. S05 권한 변경</span></a>
+          <a href="09-department-inbox.html" class="rail-item"><span>09. S09 부서 지식함</span></a>
+          <a href="10-documents.html" class="rail-item"><span>10. S14 문서함</span></a>
+          <a href="11-operations.html" class="rail-item"><span>11. 운영 관리</span></a>
+          <a href="12-components.html" class="rail-item"><span>12. 공통 컴포넌트</span></a>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="studio-main-col">
+      <header class="studio-header">
+        <div class="row-inline">
+          <strong>EKL 웹 디자인 최종 시안 (VOC 이슈 1:1 구조)</strong>
+          <span class="chip chip--primary">색감: 방향 1 (슬레이트·딥 인디고)</span>
+          <span class="chip chip--ai">레이아웃: 방향 2 (스튜디오 인스펙터)</span>
+        </div>
+        <a href="00-main.html" class="btn btn--primary btn--sm">업무 현황 메인 열기</a>
+      </header>
+
+      <main class="studio-canvas">
+        <section class="card" aria-labelledby="idx-title">
+          <div class="card__head">
+            <h1 id="idx-title" class="page-h1">우선 화면 전체 목록 및 주요 결정</h1>
+            <span class="card__meta">외부 의존성 0 · tokens.css 100% 변수화 · WCAG AA 통과</span>
+          </div>
+          <div class="table-scroll">
+            <table class="ledger-table">
+              <thead>
+                <tr>
+                  <th scope="col">화면</th>
+                  <th scope="col">경로</th>
+                  <th scope="col">사용자의 주요 결정 · Primary 버튼</th>
+                  <th scope="col">열기</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>00. 업무 현황 (메인)</strong></td>
+                  <td><span class="code-id">/</span></td>
+                  <td>처리 예정 VOC 이슈·승인 대기·게시 지식 요약 확인 및 즉시 내부 AI 질의 (<strong>내부 AI 질문</strong>)</td>
+                  <td><a href="00-main.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>01. 로그인·업무 소속 선택</strong></td>
+                  <td><span class="code-id">/login, /assignments</span></td>
+                  <td>사번 로그인 후 본직·겸직 중 업무 소속 선택 (<strong>이 소속으로 시작</strong>)</td>
+                  <td><a href="01-login-assignments.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>02. S01 내 업무</strong></td>
+                  <td><span class="code-id">/work</span></td>
+                  <td>AI 제안·평가 관문 확인 후 다음 할 일이 있는 이슈 선택 (<strong>이슈 열기</strong>)</td>
+                  <td><a href="02-work.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>03. S02 VOC 이슈 (분류 전)</strong></td>
+                  <td><span class="code-id">/issues</span></td>
+                  <td>AI 분류 제안·중복 후보 검토, 수정 시 사유 입력 후 확정 (<strong>분류 확정</strong>)</td>
+                  <td><a href="03-issue-triage.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>04. S02 VOC 이슈 (처리 중)</strong></td>
+                  <td><span class="code-id">/issues/VOC-0241</span></td>
+                  <td>협업 회신·이슈 연결 확인 후 처리 결과·종결 유형·지식으로 남기기 결정 (<strong>종결</strong>)</td>
+                  <td><a href="04-issue-in-progress.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>05. S02 관련 부서 시점</strong></td>
+                  <td><span class="code-id">/issues/VOC-0241</span></td>
+                  <td>협업 요청 처리 및 원인 회신·종결 영역 미제공 (<strong>완료·회신</strong>)</td>
+                  <td><a href="05-issue-collab-view.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>06. S02 종결 후</strong></td>
+                  <td><span class="code-id">/issues/VOC-0241</span></td>
+                  <td>종결 결과·중복 이슈 확인 및 지식화 꼬리 단계 진입 (<strong>초안 확인하고 올리기</strong>)</td>
+                  <td><a href="06-issue-closed.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>07a. S04 지식 승인 (담당자)</strong></td>
+                  <td><span class="code-id">/knowledge</span></td>
+                  <td>AI 초안 편집·공식 근거 체크·승인 경로 확인 후 상신 (<strong>올리기</strong>)</td>
+                  <td><a href="07-knowledge-drafter.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>07b. S04 지식 승인 (승인자)</strong></td>
+                  <td><span class="code-id">/knowledge</span></td>
+                  <td>원래 이슈 처리 결과와 초안 나란히 대조 후 게시 결정 (<strong>승인하고 게시</strong>)</td>
+                  <td><a href="07-knowledge-approver.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>08a~c. S05 문서·지식 질의</strong></td>
+                  <td><span class="code-id">/query</span></td>
+                  <td>권한 범위 내 근거 답변 확인 / 근거 없음 / 권한 변경 재질의 (<strong>질문하기 / 다시 질문하기</strong>)</td>
+                  <td>
+                    <div class="row-inline">
+                      <a href="08-query-evidence.html" class="btn btn--secondary btn--sm">근거 있음</a>
+                      <a href="08-query-no-evidence.html" class="btn btn--secondary btn--sm">근거 없음</a>
+                      <a href="08-query-acl-changed.html" class="btn btn--secondary btn--sm">권한 변경</a>
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <td><strong>09. S09 부서 지식함</strong></td>
+                  <td><span class="code-id">/department-inbox</span></td>
+                  <td>배포된 공식 지식 본문 확인 및 열람 확인 기록 (<strong>열람 확인</strong>)</td>
+                  <td><a href="09-department-inbox.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>10. S14 문서함</strong></td>
+                  <td><span class="code-id">/documents</span></td>
+                  <td>폴더 권한 상속·예외 규칙 출처 확인 및 권한 미리보기 업로드 (<strong>업로드</strong>)</td>
+                  <td><a href="10-documents.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>11. 운영 관리</strong></td>
+                  <td><span class="code-id">/operations</span></td>
+                  <td>평가 관문 PASS 구성 활성화, 긴급 열람 승인·회수, 고아 자료 승계 (<strong>v4 활성화</strong>)</td>
+                  <td><a href="11-operations.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+                <tr>
+                  <td><strong>12. 공통 컴포넌트 시트</strong></td>
+                  <td><span class="code-id">/components</span></td>
+                  <td>버튼·입력·상태 칩·분리된 범위/등급 칩·진행 표시·승인 경로·대화상자 기준 확인</td>
+                  <td><a href="12-components.html" class="btn btn--secondary btn--sm">열기</a></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>공통 컴포넌트 시트 — EKL</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <aside class="studio-rail" aria-label="주 메뉴">
+      <div class="rail-brand">
+        <a href="00-main.html" class="rail-brand__left">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+        </a>
+        <span class="rail-ai-badge"><span class="rail-ai-dot" aria-hidden="true"></span>내부 AI</span>
+      </div>
+
+      <nav class="rail-nav">
+        <div class="rail-section">
+          <p class="rail-section__label">디자인 시스템</p>
+          <a href="12-components.html" class="rail-item is-active" aria-current="page"><span>공통 컴포넌트</span></a>
+          <a href="index.html" class="rail-item"><span>시안 전체 보기</span></a>
+          <a href="00-main.html" class="rail-item"><span>업무 현황 (메인)</span></a>
+          <a href="02-work.html" class="rail-item"><span>S01 내 업무</span></a>
+          <a href="04-issue-in-progress.html" class="rail-item"><span>S02 VOC 이슈</span></a>
+        </div>
+      </nav>
+    </aside>
+
+    <div class="studio-main-col">
+      <header class="studio-header">
+        <nav class="header-tabs" aria-label="열린 탭">
+          <a href="index.html" class="header-tab"><span>시안 인덱스</span></a>
+          <a href="12-components.html" class="header-tab is-active" aria-current="page"><span>공통 컴포넌트 시트</span></a>
+        </nav>
+        <span class="card__meta">요청서 5장 기준 · tokens.css 100% 변수화</span>
+      </header>
+
+      <main class="studio-canvas">
+        <div class="row-between">
+          <div>
+            <div class="page-crumb">EKL 디자인 시스템 · 방향 1 색감 + 방향 2 구조</div>
+            <h1 class="page-h1">공통 컴포넌트 시트</h1>
+          </div>
+          <span class="chip chip--demo">포트폴리오 시연용 가상 VOC</span>
+        </div>
+
+        <div class="split-2">
+          <!-- 1. Buttons -->
+          <section class="card" aria-labelledby="c-btn">
+            <div class="card__head"><h2 id="c-btn" class="card__title">1. 버튼 (화면당 Primary 1개 원칙)</h2></div>
+            <div class="card__body row-inline">
+              <button type="button" class="btn btn--primary">주요 버튼 (Primary)</button>
+              <button type="button" class="btn btn--secondary">보조 버튼</button>
+              <button type="button" class="btn btn--ai">내부 AI 동작</button>
+              <button type="button" class="btn btn--link">텍스트 링크</button>
+              <button type="button" class="btn btn--danger">반려·폐기</button>
+              <button type="button" class="btn btn--secondary" disabled>비활성</button>
+              <button type="button" class="btn btn--secondary" aria-busy="true">진행 중…</button>
+            </div>
+          </section>
+
+          <!-- 2. Scope, Security & AI Badges -->
+          <section class="card" aria-labelledby="c-scope">
+            <div class="card__head"><h2 id="c-scope" class="card__title">2. 공유 범위 · 보안등급(분리) · AI 표식</h2></div>
+            <div class="card__body stack">
+              <div class="row-inline">
+                <span class="field-label">공유 범위:</span>
+                <span class="chip chip--scope">전사</span>
+                <span class="chip chip--scope">부서</span>
+                <span class="chip chip--scope">관계자</span>
+              </div>
+              <div class="row-inline">
+                <span class="field-label">보안등급:</span>
+                <span class="chip chip--security">공개</span>
+                <span class="chip chip--security">사내</span>
+                <span class="chip chip--security">대외비</span>
+                <span class="chip chip--security">제한</span>
+              </div>
+              <div class="row-inline">
+                <span class="field-label">AI 표식:</span>
+                <span class="chip chip--ai">AI 제안</span>
+                <span class="chip chip--ai">AI 초안</span>
+                <span class="chip chip--ai">내부 AI</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. Status Chips (Issue / Knowledge / Collab) -->
+          <section class="card" aria-labelledby="c-status">
+            <div class="card__head"><h2 id="c-status" class="card__title">3. 상태 칩 (이슈 · 지식 · 협업)</h2></div>
+            <div class="card__body stack">
+              <div class="row-inline">
+                <span class="field-label">이슈:</span>
+                <span class="chip chip--neutral">정제 중</span>
+                <span class="chip chip--danger">격리</span>
+                <span class="chip chip--warning">분류 대기</span>
+                <span class="chip chip--danger">분석 실패</span>
+                <span class="chip chip--primary">처리 중</span>
+                <span class="chip chip--primary">결정됨</span>
+                <span class="chip chip--success">종결</span>
+                <span class="chip chip--dup">중복</span>
+              </div>
+              <div class="row-inline">
+                <span class="field-label">지식:</span>
+                <span class="chip chip--ai">초안</span>
+                <span class="chip chip--warning">승인 대기</span>
+                <span class="chip chip--success">게시</span>
+                <span class="chip chip--neutral">폐기</span>
+                <span class="chip chip--neutral">색인 준비 중</span>
+                <span class="chip chip--primary">검색 가능</span>
+                <span class="chip chip--warning">배포 대기</span>
+              </div>
+              <div class="row-inline">
+                <span class="field-label">협업:</span>
+                <span class="chip chip--warning">요청</span>
+                <span class="chip chip--primary">수락</span>
+                <span class="chip chip--primary">처리 중</span>
+                <span class="chip chip--success">완료</span>
+                <span class="chip chip--danger">반송</span>
+                <span class="chip chip--neutral">취소</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4. Inputs, Error & Reason Field -->
+          <section class="card" aria-labelledby="c-input">
+            <div class="card__head"><h2 id="c-input" class="card__title">4. 입력 · 필수 · 오류(role=alert) · 사유 칸</h2></div>
+            <div class="card__body stack">
+              <div class="split-2">
+                <div class="field-group">
+                  <label for="c-inp-1" class="field-label">처리 결과<span class="field-req" aria-hidden="true">*</span></label>
+                  <input id="c-inp-1" type="text" class="text-input" value="검색 시간이 8초에서 2초로 줄었습니다." />
+                </div>
+                <div class="field-group">
+                  <label for="c-inp-err" class="field-label">변경 사유<span class="field-req" aria-hidden="true">*</span></label>
+                  <input id="c-inp-err" type="text" class="text-input is-error" aria-invalid="true" aria-describedby="c-err-msg" placeholder="사유를 입력해 주세요" />
+                  <span id="c-err-msg" role="alert" class="field-error">AI 제안과 다른 값으로 확정할 때는 사유를 입력해야 합니다.</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. 3-Stage Progress + Tail & Approval Route -->
+          <section class="card" aria-labelledby="c-prog">
+            <div class="card__head"><h2 id="c-prog" class="card__title">5. 3단계 진행 표시(+꼬리) &amp; 승인 경로</h2></div>
+            <div class="card__body stack">
+              <div class="stage-track">
+                <div class="stage-nodes">
+                  <span class="stage-pill stage-pill--done">✓ 접수·분류</span>
+                  <span aria-hidden="true">→</span>
+                  <span class="stage-pill stage-pill--active">● 처리</span>
+                  <span aria-hidden="true">→</span>
+                  <span class="stage-pill">종결</span>
+                  <span aria-hidden="true">→</span>
+                  <span class="stage-tail-pill">지식화 (승인 → 공유)</span>
+                </div>
+                <div class="stage-subline">처리 › 관련 부서 1/2 완료 · 지식화 › 합의 1/1 · 승인 대기</div>
+              </div>
+
+              <div class="approval-route" aria-label="승인 경로 예시">
+                <span class="route-node route-node--done">✓ 올림</span>
+                <span aria-hidden="true">→</span>
+                <span class="route-parallel-group">
+                  <span class="route-parallel-group__label">합의 1/2</span>
+                  <span class="chip chip--success">개발팀</span>
+                  <span class="chip chip--neutral">운영팀</span>
+                </span>
+                <span aria-hidden="true">→</span>
+                <span class="route-node route-node--active">승인·게시</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 6. Issue Links (4 Types) & Evidence Row & Feedback -->
+          <section class="card" aria-labelledby="c-links">
+            <div class="card__head"><h2 id="c-links" class="card__title">6. 이슈 연결 4종 · 근거 행 · 피드백 컨트롤</h2></div>
+            <div class="card__body stack">
+              <div class="row-inline">
+                <span class="chip chip--dup">중복</span>
+                <span class="chip chip--rel">관련</span>
+                <span class="chip chip--pre">선행</span>
+                <span class="chip chip--cause">원인</span>
+                <span class="code-id">VOC-0236</span>
+                <span class="card__meta">야간 색인 작업 시간 변경 요청</span>
+                <button type="button" class="btn btn--ghost btn--sm">연결 해제</button>
+              </div>
+              <div class="inspector-item">
+                <div class="row-between">
+                  <a href="10-documents.html" class="inspector-item__title">검색 운영 매뉴얼 v2 · 4쪽</a>
+                  <span class="chip chip--success">공식 근거</span>
+                </div>
+              </div>
+              <div class="feedback-strip">
+                <span class="feedback-strip__text">AI 응답·제안 피드백 (보내기 전 / 이유 선택 / 완료)</span>
+                <div class="feedback-strip__btns">
+                  <button type="button" class="btn btn--secondary btn--sm">도움됨</button>
+                  <button type="button" class="btn btn--secondary btn--sm">도움 안 됨</button>
+                  <span class="chip chip--success">피드백 보냄</span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 7. Alerts, Empty State & Loading Skeleton -->
+          <section class="card" aria-labelledby="c-alert">
+            <div class="card__head"><h2 id="c-alert" class="card__title">7. 알림 · 오류 회복 · 로딩 골격</h2></div>
+            <div class="card__body stack">
+              <div class="callout callout--success"><span>지식 v1이 게시되어 부서 지식함으로 배포되었습니다.</span></div>
+              <div class="callout callout--warning"><span>권한이 변경되어 이전 질의 결과를 다시 조회해야 합니다.</span></div>
+              <div class="callout callout--danger">
+                <span>내부 AI 모델 응답 지연이 발생했습니다.</span>
+                <button type="button" class="btn btn--secondary btn--sm">다시 시도</button>
+              </div>
+              <div class="skeleton-box" role="status" aria-label="로딩 중">
+                <div class="skeleton-line" style="width: 45%;"></div>
+                <div class="skeleton-line" style="width: 85%;"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 8. Permission Change Preview Dialog (Direction + Names Only, NO User Count) -->
+          <section class="card" aria-labelledby="c-dialog">
+            <div class="card__head"><h2 id="c-dialog" class="card__title">8. 권한 변경 미리보기 대화상자 (인원 수 없음)</h2></div>
+            <div class="card__body">
+              <div class="dialog-preview" role="dialog" aria-labelledby="dlg-title">
+                <div class="dialog-preview__head">
+                  <strong id="dlg-title">권한 변경 미리보기</strong>
+                  <span class="chip chip--warning">범위 넓어짐</span>
+                </div>
+                <div class="dialog-preview__body">
+                  <div class="row-inline">
+                    <span class="chip chip--success">추가 (+)</span>
+                    <strong>영업팀 · 읽기 권한</strong>
+                    <span class="card__meta">(대상: 운영팀 문서함)</span>
+                  </div>
+                  <span class="card__meta">승인 시 재색인 없이 다음 AI 질의부터 즉시 반영됩니다.</span>
+                </div>
+                <div class="dialog-preview__foot">
+                  <button type="button" class="btn btn--secondary btn--sm">취소</button>
+                  <button type="button" class="btn btn--secondary btn--sm">변경 승인 요청</button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+</body>
+</html>

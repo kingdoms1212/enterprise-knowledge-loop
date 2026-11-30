@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>운영 관리 — EKL</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="studio-shell">
+    <!-- Admin Role Rail: ONLY visible to operations/policy admins -->
+    <aside class="studio-rail" aria-label="주 메뉴">
+      <div class="rail-brand">
+        <a href="00-main.html" class="rail-brand__left">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+        </a>
+        <span class="rail-ai-badge"><span class="rail-ai-dot" aria-hidden="true"></span>내부 AI</span>
+      </div>
+
+      <nav class="rail-nav">
+        <div class="rail-section">
+          <p class="rail-section__label">업무</p>
+          <a href="00-main.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+            <span>업무 현황</span>
+          </a>
+          <a href="02-work.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            <span>내 업무</span>
+          </a>
+        </div>
+
+        <div class="rail-section">
+          <p class="rail-section__label">지식</p>
+          <a href="08-query-evidence.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span>문서·지식 질의</span>
+          </a>
+          <a href="10-documents.html" class="rail-item">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            <span>문서함</span>
+          </a>
+        </div>
+
+        <div class="rail-section">
+          <p class="rail-section__label">운영</p>
+          <a href="11-operations.html" class="rail-item is-active" aria-current="page">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>운영 관리</span>
+          </a>
+        </div>
+      </nav>
+
+      <div class="rail-bottom">
+        <div class="dept-card">
+          <span class="dept-card__label">현재 업무 소속</span>
+          <span class="dept-card__value">운영팀 · 운영·정책 관리자</span>
+        </div>
+      </div>
+    </aside>
+
+    <div class="studio-main-col">
+      <header class="studio-header">
+        <nav class="header-tabs" aria-label="열린 작업 탭">
+          <a href="11-operations.html" class="header-tab is-active" aria-current="page"><span>운영 관리</span></a>
+        </nav>
+
+        <div class="header-controls">
+          <div class="gate-pill">
+            <span>활성 구성 v3</span>
+            <span aria-hidden="true">·</span>
+            <strong>평가 PASS</strong>
+          </div>
+          <div class="profile-pill">
+            <span class="profile-pill__avatar" aria-hidden="true">한</span>
+            <span>한지민 (관리자)</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="studio-canvas">
+        <div class="row-between">
+          <div>
+            <div class="page-crumb">운영 / 정책 · 감사 · 파이프라인</div>
+            <h1 class="page-h1">운영 관리</h1>
+          </div>
+          <span class="chip chip--security">메타데이터 전용 · 문서·VOC 본문 비노출</span>
+        </div>
+
+        <!-- 7 Operations Tabs (Including New 긴급 열람 & 볼 수 있는 사람이 없는 자료) -->
+        <div class="stream-tabs" role="tablist" aria-label="운영 관리 탭">
+          <button type="button" class="stream-tab is-active" role="tab" aria-selected="true" data-op="pipeline">파이프라인·평가 관문</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="emergency">긴급 열람</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="orphan">볼 수 있는 사람이 없는 자료</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="retry">실패 작업 재처리</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="acl">권한 변경 승인 대기</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="dist">배포 현황</button>
+          <button type="button" class="stream-tab" role="tab" aria-selected="false" data-op="org">조직 승계</button>
+        </div>
+
+        <!-- Tab 1: Pipeline & Evaluation Gate -->
+        <section id="op-pipeline" role="tabpanel" class="stack">
+          <div class="card">
+            <div class="card__head">
+              <h2 class="card__title">내부 AI 파이프라인 구성 · 평가 관문</h2>
+              <button type="button" class="btn btn--secondary btn--sm">이전 버전(v2) 롤백</button>
+            </div>
+            <div class="table-scroll">
+              <table class="ledger-table">
+                <thead>
+                  <tr>
+                    <th scope="col">구성 버전</th>
+                    <th scope="col">평가 관문</th>
+                    <th scope="col">권한 누출 검사</th>
+                    <th scope="col">평가 시각</th>
+                    <th scope="col">상태 · 동작</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><span class="code-id">v3</span> <strong>현재 활성 구성</strong></td>
+                    <td><span class="chip chip--success">PASS</span></td>
+                    <td>권한 누출 0건</td>
+                    <td>11/28 18:10</td>
+                    <td><span class="chip chip--primary">활성 사용 중</span></td>
+                  </tr>
+                  <tr class="is-selected">
+                    <td><span class="code-id">v4</span> <strong>후보 구성 (검색 가중치 개선)</strong></td>
+                    <td><span class="chip chip--success">PASS</span></td>
+                    <td>권한 누출 0건</td>
+                    <td>11/29 11:40</td>
+                    <td><button type="button" class="btn btn--primary btn--sm">v4 활성화</button></td>
+                  </tr>
+                  <tr>
+                    <td><span class="code-id">v5</span> <strong>후보 구성 (요약 프롬프트 변경)</strong></td>
+                    <td><span class="chip chip--danger">FAIL</span></td>
+                    <td><strong style="color: var(--color-danger-ink);">권한 누출 1건 검출</strong></td>
+                    <td>11/29 14:05</td>
+                    <td><button type="button" class="btn btn--secondary btn--sm" disabled>활성화 불가 (FAIL)</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Compact Governance Summary Cards for New Tabs (긴급 열람 & 볼 수 있는 사람이 없는 자료) -->
+          <div class="home-bottom-2">
+            <section class="card" aria-labelledby="em-card-h">
+              <div class="card__head">
+                <h2 id="em-card-h" class="card__title">긴급 열람 (신청·승인·회수)</h2>
+                <span class="card__meta">본문 미노출 · 사유/기한 필수</span>
+              </div>
+              <ul class="flat-list">
+                <li class="flat-list__item">
+                  <div class="flat-list__main">
+                    <span class="flat-list__title">대상 ID: DOC-0118 · 보안 감사 사유</span>
+                    <span class="flat-list__meta">신청: 감사팀 윤서아 · 승인 대기 · 기한 2시간</span>
+                  </div>
+                  <div class="row-inline">
+                    <button type="button" class="btn btn--secondary btn--sm">승인</button>
+                    <button type="button" class="btn btn--danger btn--sm">회수</button>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            <section class="card" aria-labelledby="orphan-card-h">
+              <div class="card__head">
+                <h2 id="orphan-card-h" class="card__title">볼 수 있는 사람이 없는 자료</h2>
+                <span class="card__meta">열람 가능 권한자 0명</span>
+              </div>
+              <ul class="flat-list">
+                <li class="flat-list__item">
+                  <div class="flat-list__main">
+                    <span class="flat-list__title">자료 ID: DOC-0094 · 구)품질TF 폴더</span>
+                    <span class="flat-list__meta">조직 해체로 열람 권한자 없음 · 본문 비노출</span>
+                  </div>
+                  <button type="button" class="btn btn--secondary btn--sm">승계 부서 지정</button>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        <!-- Additional Tabs (Interactive Preview) -->
+        <section id="op-emergency" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">긴급 열람 신청·승인·회수 목록</h2></div>
+          <div class="card__body"><p class="card__meta">관리자라도 역할만으로 문서·VOC 본문을 볼 수 없으며, 사유·승인자·만료 기한이 기록된 긴급 열람 승인 후에만 한시 열람됩니다.</p></div>
+        </section>
+        <section id="op-orphan" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">볼 수 있는 사람이 없는 자료</h2></div>
+          <div class="card__body"><p class="card__meta">부서 폐지·발령 해제 등으로 읽기 권한자가 0명이 된 자료의 식별자·폴더 경로만 표시합니다(본문 비노출).</p></div>
+        </section>
+        <section id="op-retry" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">실패 작업 재처리</h2></div>
+          <div class="card__body"><p class="card__meta">파싱·색인·배포 실패 작업의 오류 코드와 재실행 버튼이 표시됩니다.</p></div>
+        </section>
+        <section id="op-acl" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">권한 변경 승인 대기</h2></div>
+          <div class="card__body"><p class="card__meta">권한 변경 시 넓어짐/좁아짐 방향과 대상 부서 이름만 표시하며 인원 수는 표시하지 않습니다.</p></div>
+        </section>
+        <section id="op-dist" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">지식 배포 현황</h2></div>
+          <div class="card__body"><p class="card__meta">부서 지식함 전달 상태 및 열람 확인 현황의 관리 메타데이터를 보여 줍니다.</p></div>
+        </section>
+        <section id="op-org" role="tabpanel" class="card" hidden>
+          <div class="card__head"><h2 class="card__title">조직 승계</h2></div>
+          <div class="card__body"><p class="card__meta">조직 개편 시 폴더·지식·진행 중 VOC 이슈의 담당 부서 승계를 처리합니다.</p></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const opTabs = document.querySelectorAll('[data-op]');
+    opTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        opTabs.forEach((t) => {
+          t.classList.remove('is-active');
+          t.setAttribute('aria-selected', 'false');
+        });
+        tab.classList.add('is-active');
+        tab.setAttribute('aria-selected', 'true');
+        ['pipeline', 'emergency', 'orphan', 'retry', 'acl', 'dist', 'org'].forEach((id) => {
+          document.getElementById('op-' + id).hidden = tab.dataset.op !== id;
+        });
+      });
+    });
+  </script>
+</body>
+</html>

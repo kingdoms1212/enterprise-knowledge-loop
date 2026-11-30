@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>로그인 · 업무 소속 선택 — EKL</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="components.css" />
+</head>
+<body>
+  <div class="auth-shell">
+    <!-- Left Dark Slate Identity Pane -->
+    <aside class="auth-brand-pane" aria-label="시스템 소개">
+      <div class="stack">
+        <div class="row-inline">
+          <span class="rail-brand__mark" aria-hidden="true">E</span>
+          <span class="rail-brand__name">EKL</span>
+          <span class="rail-ai-badge">
+            <span class="rail-ai-dot" aria-hidden="true"></span>
+            내부 AI
+          </span>
+        </div>
+
+        <h1 class="page-h1" style="color: var(--color-rail-ink); margin-top: var(--space-4);">
+          권한 범위 안에서 일하는<br />사내 문서·VOC 지식 시스템
+        </h1>
+
+        <p style="color: var(--color-rail-muted); margin: 0;">
+          선택한 업무 소속(본직·겸직)에 따라 볼 수 있는 문서, VOC 이슈, AI 질의 근거, 승인 메뉴가 즉시 바뀝니다. 외부 AI 서비스로 사내 자료가 전송되지 않습니다.
+        </p>
+      </div>
+
+      <div class="dept-card">
+        <span class="dept-card__label">보안 · 권한 기준</span>
+        <span class="dept-card__value">사전 권한 필터 적용 · 권한 없는 자료 비노출</span>
+      </div>
+    </aside>
+
+    <!-- Right Interactive Login / Assignment Pane -->
+    <main class="auth-form-pane">
+      <section class="auth-card" aria-labelledby="auth-heading">
+        <div class="row-between">
+          <h2 id="auth-heading" class="page-h1">로그인 및 업무 소속 선택</h2>
+          <div class="seg-filters" role="tablist" aria-label="인증 단계 전환">
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-step="login">로그인</button>
+            <button type="button" class="seg-btn is-active" role="tab" aria-selected="true" data-step="assign">업무 소속 선택</button>
+          </div>
+        </div>
+
+        <!-- Step 1: Login Form (/login) -->
+        <form id="panel-login" class="stack" hidden>
+          <div class="field-group">
+            <label for="emp-no" class="field-label">사번<span class="field-req" aria-hidden="true">*</span></label>
+            <input id="emp-no" type="text" class="text-input" value="EKL-2041" autocomplete="username" />
+          </div>
+          <div class="field-group">
+            <label for="emp-pw" class="field-label">비밀번호<span class="field-req" aria-hidden="true">*</span></label>
+            <input id="emp-pw" type="password" class="text-input" value="••••••••••" autocomplete="current-password" />
+          </div>
+          <button type="button" class="btn btn--secondary" id="to-assign-btn">로그인 후 소속 선택으로 이동</button>
+        </form>
+
+        <!-- Step 2: Assignment Selector (/assignments) -->
+        <form id="panel-assign" class="stack" action="00-main.html" method="get">
+          <p class="card__meta" style="margin: 0;">
+            김지원(EKL-2041) 님으로 인증되었습니다. 지금 일할 업무 소속을 선택하세요. 로그인 후 상단 헤더에서도 언제든 전환할 수 있습니다.
+          </p>
+
+          <div class="stack" role="radiogroup" aria-label="업무 소속 목록">
+            <label class="assign-card is-selected">
+              <div class="row-inline">
+                <input type="radio" name="assignment" value="cs" checked />
+                <div class="flat-list__main">
+                  <div class="row-inline">
+                    <strong>고객지원팀</strong>
+                    <span class="chip chip--primary">본직</span>
+                  </div>
+                  <span class="card__meta">역할: VOC 처리 담당 · 부서 문서함 읽기/올리기</span>
+                </div>
+              </div>
+              <span class="chip chip--neutral">기본</span>
+            </label>
+
+            <label class="assign-card">
+              <div class="row-inline">
+                <input type="radio" name="assignment" value="tf" />
+                <div class="flat-list__main">
+                  <div class="row-inline">
+                    <strong>운영지원TF</strong>
+                    <span class="chip chip--neutral">겸직</span>
+                  </div>
+                  <span class="card__meta">역할: 일반 직원 · 부서 지식함 열람 및 질의</span>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <div class="row-between" style="padding-top: var(--space-2);">
+            <a href="11-operations.html" class="btn btn--ghost btn--sm">운영 관리자 시점 보기</a>
+            <button type="submit" class="btn btn--primary">이 소속으로 시작</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const stepBtns = document.querySelectorAll('[data-step]');
+    const loginPanel = document.getElementById('panel-login');
+    const assignPanel = document.getElementById('panel-assign');
+    function setStep(s) {
+      stepBtns.forEach((b) => {
+        const active = b.dataset.step === s;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', String(active));
+      });
+      loginPanel.hidden = s !== 'login';
+      assignPanel.hidden = s !== 'assign';
+    }
+    stepBtns.forEach((b) => b.addEventListener('click', () => setStep(b.dataset.step)));
+    document.getElementById('to-assign-btn').addEventListener('click', () => setStep('assign'));
+    document.querySelectorAll('.assign-card input').forEach((r) => {
+      r.addEventListener('change', () => {
+        document.querySelectorAll('.assign-card').forEach((c) => c.classList.remove('is-selected'));
+        r.closest('.assign-card').classList.add('is-selected');
+      });
+    });
+  </script>
+</body>
+</html>
