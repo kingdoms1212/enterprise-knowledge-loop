@@ -9,6 +9,7 @@ import { FormField, Textarea } from '../../common/components/Fields'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
 import { DistributionDialog } from '../../features/knowledge/components/DistributionDialog'
+import { SourceDialog } from '../../features/knowledge/components/SourceDialog'
 import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody'
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
@@ -112,12 +113,20 @@ function VersionView({ session, version, back }: { session: Session; version: st
   const query = useQuery({ queryKey, queryFn: ({ signal }) => knowledgeWorkspaceApi.detail(version, signal) })
   const [command, setCommand] = useState<ReviewDecision | 'SUBMIT' | 'WITHDRAW' | null>(null)
   const [distributing, setDistributing] = useState(false)
+  const [addingSource, setAddingSource] = useState(false)
   const [message, setMessage] = useState('')
   if (query.isPending) return <main className="studio-canvas"><LoadingState label="지식 버전 조회 중" /></main>
   if (query.isError) return <main className="studio-canvas"><Notice tone="danger" announce action={
     <Button size="sm" onClick={() => void query.refetch()}>다시 조회</Button>}>{apiErrorMessage(query.error)}</Notice>
     <div><Button onClick={() => back()}>목록으로</Button></div></main>
   const detail = query.data
+  async function removeSource(source: string) {
+    try {
+      await knowledgeWorkspaceApi.removeSource(detail, source)
+      setMessage('근거를 뺐습니다.')
+      void client.invalidateQueries({ queryKey })
+    } catch (failure) { setMessage(apiErrorMessage(failure)) }
+  }
   const [label, tone] = states[detail.version.state] ?? [detail.version.state, 'neutral']
   const issueSource = detail.sources.find((source) => source.issueId)
   const done = (text: string, decided: boolean) => {
@@ -201,13 +210,18 @@ function VersionView({ session, version, back }: { session: Session; version: st
           <Button onClick={() => setDistributing(true)}>추가 배포</Button>
         </div>
       </section>}
+      {addingSource && <SourceDialog detail={detail} onClose={() => setAddingSource(false)}
+        onDone={() => { setAddingSource(false); setMessage('공식 근거를 추가했습니다.'); void client.invalidateQueries({ queryKey }) }} />}
       {distributing && <DistributionDialog versionId={detail.version.id} onClose={() => setDistributing(false)}
         onDone={() => { setDistributing(false); setMessage('배포를 요청했습니다. 열람 가능한 사람에게 전달됩니다.') }} />}
     </section>
     <aside className="properties-rail" aria-label="공식 근거 및 게시 안내">
       <section className="prop-section" aria-labelledby="d-ev-title">
-        <h2 id="d-ev-title" className="prop-section__title">공식 근거</h2>
-        <Sources detail={detail} />
+        <div className="prop-section__head">
+          <h2 id="d-ev-title" className="prop-section__title">공식 근거</h2>
+          {detail.canEdit && <Button size="sm" onClick={() => setAddingSource(true)}>근거 추가</Button>}
+        </div>
+        <Sources detail={detail} onRemove={detail.canEdit ? (source) => void removeSource(source) : undefined} />
       </section>
       <section className="prop-section" aria-labelledby="d-scope-title">
         <h2 id="d-scope-title" className="prop-section__title">지식 속성</h2>
@@ -226,9 +240,12 @@ function VersionView({ session, version, back }: { session: Session; version: st
   </main>
 }
 
-function Sources({ detail }: { detail: KnowledgeDraftDetail }) {
+function Sources({ detail, onRemove }: { detail: KnowledgeDraftDetail; onRemove?: (source: string) => void }) {
   if (!detail.sources.length) return <p className="card__meta">연결된 근거가 없습니다.</p>
   return <ul className="inspector-list">{detail.sources.map((source, index) => <li key={index} className="inspector-item">
+    {source.role === 'RELATED' && onRemove && source.id && <div className="row-between">
+      <span className="card__meta">추가 근거</span>
+      <Button size="sm" variant="ghost" onClick={() => onRemove(source.id!)}>빼기</Button></div>}
     <Link className="inspector-item__title" to={source.documentId ? '/documents?document=' + encodeURIComponent(source.documentId)
       : '/issues/' + encodeURIComponent(source.issueId ?? '')}>{source.title}</Link>
     <span className="inspector-item__meta">{source.documentId ? '문서' : '이슈 처리 결과'}

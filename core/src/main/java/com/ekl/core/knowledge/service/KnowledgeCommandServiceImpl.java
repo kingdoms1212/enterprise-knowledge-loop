@@ -25,6 +25,19 @@ class KnowledgeCommandServiceImpl implements KnowledgeCommandService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional
+    public CommandResult addSource(RequestActor actor, UUID id, UUID version,
+                                   com.ekl.core.knowledge.KnowledgeSourceChange input) {
+        return blo.addSource(actor, id, version, input);
+    }
+
+    @Override
+    @org.springframework.transaction.annotation.Transactional
+    public CommandResult removeSource(RequestActor actor, UUID id, UUID version, UUID source, Long expectedVersion) {
+        return blo.removeSource(actor, id, version, source, expectedVersion);
+    }
+
+    @Override
     @Transactional
     public CommandResult retire(RequestActor actor, UUID id, UUID version, KnowledgeRetirement input) {
         return blo.retire(actor, id, version, input);

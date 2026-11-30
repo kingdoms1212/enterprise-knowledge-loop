@@ -7,7 +7,7 @@ export type KnowledgeDraftRow = {
 
 type Source = {
   documentId: string | null; issueId: string | null; title: string; versionNumber: number | null; locator: string | null
-  current?: boolean
+  current?: boolean; id?: string; role?: 'PRIMARY' | 'RELATED'
 }
 
 export type KnowledgeDraftDetail = {
@@ -31,6 +31,16 @@ export const knowledgeWorkspaceApi = {
       + '/versions/' + encodeURIComponent(detail.version.id) + '/submit', {
       method: 'POST', body: { reason, expected_version: detail.rowVersion,
         agreement_add: adjustments.add, agreement_exclude: adjustments.exclude },
+    }),
+  addSource: (detail: KnowledgeDraftDetail, documentVersion: string, locator: string) =>
+    apiRequest<{ row_version: number }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
+      + '/versions/' + encodeURIComponent(detail.version.id) + '/sources', {
+      method: 'POST', body: { document_version_id: documentVersion, locator, expected_version: detail.rowVersion },
+    }),
+  removeSource: (detail: KnowledgeDraftDetail, source: string) =>
+    apiRequest<{ row_version: number }>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)
+      + '/versions/' + encodeURIComponent(detail.version.id) + '/sources/' + encodeURIComponent(source) + '/remove', {
+      method: 'POST', body: { expected_version: detail.rowVersion },
     }),
   approvalLine: (detail: KnowledgeDraftDetail, signal?: AbortSignal) =>
     apiRequest<ApprovalLinePreview>('/knowledge/' + encodeURIComponent(detail.version.knowledgeId)

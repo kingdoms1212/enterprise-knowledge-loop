@@ -67,7 +67,8 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
     public List<KnowledgeWorkspace.Source> liveSources(UUID version) {
         return jdbc.sql("""
                 select d.id, c.id, coalesce(d.title, c.title), dv.version_no, s.source_locator ->> 'location',
-                       d.id is null or (dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id) as current
+                       d.id is null or (dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id) as current,
+                       s.id, s.source_role
                 from knowledge.knowledge_sources s
                 left join intake.document_versions dv on dv.id = s.document_version_id
                 left join intake.documents d on d.id = dv.document_id
@@ -83,7 +84,8 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
                 order by s.id
                 """).param("version", version).query((r, index) -> new KnowledgeWorkspace.Source(
                 r.getObject(1, UUID.class), r.getObject(2, UUID.class), r.getString(3),
-                r.getObject(4, Integer.class), r.getString(5), r.getBoolean(6))).list();
+                r.getObject(4, Integer.class), r.getString(5), r.getBoolean(6), r.getObject(7, UUID.class),
+                r.getString(8))).list();
     }
 
     @Override

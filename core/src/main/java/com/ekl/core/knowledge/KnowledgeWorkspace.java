@@ -16,7 +16,7 @@ public final class KnowledgeWorkspace {
      * but it needs review and cannot be submitted or approved on the old evidence.
      */
     public record Source(UUID documentId, UUID issueId, String title, Integer versionNumber, String locator,
-                         boolean current) {
+                         boolean current, UUID id, String role) {
     }
 
     public record Detail(Row version, String body, long rowVersion, boolean canEdit, boolean canSubmit,

@@ -28,9 +28,11 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     private final DistributionCommandService distributions;
     private final AuditService audit;
     private final KnowledgeCommandDao dao;
+    private final com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts;
 
     KnowledgeCommandBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                            DistributionCommandService distributions, AuditService audit, KnowledgeCommandDao dao) {
+                            DistributionCommandService distributions, AuditService audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts) {
+        this.drafts = drafts;
         this.login = login;
         this.auth = auth;
         this.commands = commands;
@@ -56,6 +58,49 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         dao.editDraft(version, row.revision(), actor.accountId(), body,
                 LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
         return new CommandResult(version, null, row.revision() + 1);
+    }
+
+    @Override
+    public CommandResult addSource(RequestActor actor, UUID id, UUID version,
+                                   com.ekl.core.knowledge.KnowledgeSourceChange input) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        var row = lockedDraft(session, id, version, input.expectedVersion());
+        if (input.documentVersion() == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        var locator = CommandRules.required(input.locator(), 2000);
+        var source = new com.ekl.core.knowledge.NewKnowledge.Source("RELATED", input.documentVersion(), null, null, locator);
+        var policy = drafts.lockSource(session.organizationId(), source)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var access = auth.checkRead(session, policy.resourceId(), policy.type());
+        if (!access.allowed() || access.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (policy.classification() > dao.classification(version) || dao.hasDocumentSource(version, input.documentVersion())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        dao.addRelatedSource(version, input.documentVersion(), policy.resourceId(), locator);
+        dao.touch(version, row.revision());
+        return new CommandResult(version, null, row.revision() + 1);
+    }
+
+    @Override
+    public CommandResult removeSource(RequestActor actor, UUID id, UUID version, UUID source, Long expectedVersion) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        var row = lockedDraft(session, id, version, expectedVersion);
+        if (!dao.removeRelatedSource(version, source)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        dao.touch(version, row.revision());
+        return new CommandResult(version, null, row.revision() + 1);
+    }
+
+    private KnowledgeCommandDao.LockedVersion lockedDraft(com.ekl.common.auth.SessionContext session, UUID id, UUID version,
+                                                          Long expectedVersion) {
+        var row = dao.lock(session.organizationId(), id, version)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!auth.check(session, version, "KNOWLEDGE_VERSION", "WRITE").allowed()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        CommandRules.requireVersion(row.revision(), expectedVersion);
+        if (!"DRAFT".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        return row;
     }
 
     @Override

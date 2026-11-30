@@ -1673,6 +1673,21 @@ class CoreBootstrapTest {
         } else {
             assertThat(adjusted.body()).as("the added department has no independent reader").contains("AGREEMENT_READER_REQUIRED");
         }
+        // Official sources of a draft: the primary source stays, a related document is added once (design 6.3.1).
+        var current = JSON.readTree(authRequest(client, "GET", "/api/v1/knowledge/versions/" + version, null, cookie, null).body());
+        var primary = current.get("sources").get(0);
+        assertThat(primary.get("role").asString()).isEqualTo("PRIMARY");
+        var revisionNow = current.get("rowVersion").asLong();
+        assertThat(authRequest(client, "POST", linePath + "/sources/" + primary.get("id").asString() + "/remove",
+                "{\"expected_version\":%d}".formatted(revisionNow), cookie, token).statusCode())
+                .as("the primary source cannot be removed").isEqualTo(422);
+        assertThat(authRequest(client, "POST", linePath + "/sources", """
+                {"document_version_id":"%s","locator":"p. 2","expected_version":%d}
+                """.formatted(source, revisionNow), cookie, token).statusCode())
+                .as("the same document version is already a source").isEqualTo(409);
+        assertThat(authRequest(client, "POST", linePath + "/sources", """
+                {"document_version_id":"%s","locator":"p. 2","expected_version":%d}
+                """.formatted(UUID.randomUUID(), revisionNow), cookie, token).statusCode()).isEqualTo(404);
         exerciseKnowledgeApproval(client, cookie, token, source);
 
         var distributionBody = """

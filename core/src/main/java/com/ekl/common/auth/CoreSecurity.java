@@ -71,7 +71,7 @@ class CoreSecurity {
                                 "/api/v1/issues/{id}/close", "/api/v1/issues/{id}/knowledge-drafts", "/api/v1/issues/{id}/decisions", "/api/v1/issues/{id}/links", "/api/v1/issues/{id}/links/{link}/remove", "/api/v1/issues/{id}/duplicate",
                                 "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",
                                 "/api/v1/knowledge", "/api/v1/knowledge/{id}/versions/{version}/retire",
-                                "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/review-complete", "/api/v1/knowledge/{id}/versions/{version}/revise",
+                                "/api/v1/knowledge/{id}/versions/{version}/submit", "/api/v1/knowledge/{id}/versions/{version}/review-complete", "/api/v1/knowledge/{id}/versions/{version}/sources", "/api/v1/knowledge/{id}/versions/{version}/sources/{source}/remove", "/api/v1/knowledge/{id}/versions/{version}/revise",
                                 "/api/v1/knowledge-candidates/{id}/promote", "/api/v1/knowledge-candidates/{id}/dismiss",
                                 "/api/v1/emergency-access-requests", "/api/v1/emergency-access-requests/{id}/{command}", "/api/v1/admin/no-reader-items/{id}/resolve", "/api/v1/knowledge/{id}/versions/{version}/withdraw", "/api/v1/approval-steps/{step}/decision",
                                 "/api/v1/distributions", "/api/v1/distributions/preview", "/api/v1/distributions/{id}/acknowledgements",

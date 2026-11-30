@@ -51,4 +51,57 @@ class KnowledgeCommandDaoImpl implements KnowledgeCommandDao {
                 values (:version, :actor, :body, :hash)
                 """).param("version", version).param("actor", actor).param("body", body).param("hash", hash).update();
     }
+
+    @Override
+    public int classification(UUID version) {
+        return jdbc.sql("select coalesce(classification_level, 3) from iam.resource_policies where resource_id = :id")
+                .param("id", version).query(Integer.class).single();
+    }
+
+    @Override
+    public boolean hasDocumentSource(UUID version, UUID documentVersion) {
+        return jdbc.sql("""
+                select exists (select 1 from knowledge.knowledge_sources where version_id = :version
+                                and document_version_id = :document)
+                """).param("version", version).param("document", documentVersion).query(Boolean.class).single();
+    }
+
+    @Override
+    public void addRelatedSource(UUID version, UUID documentVersion, UUID document, String locator) {
+        jdbc.sql("""
+                insert into knowledge.knowledge_sources (version_id, document_version_id, source_locator, source_role)
+                values (:version, :document, jsonb_build_object('location', cast(:locator as text)), 'RELATED')
+                """).param("version", version).param("document", documentVersion).param("locator", locator).update();
+        jdbc.sql("""
+                insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)
+                values (:version, :resource, 'READ') on conflict do nothing
+                """).param("version", version).param("resource", document).update();
+    }
+
+    @Override
+    public boolean removeRelatedSource(UUID version, UUID source) {
+        var document = jdbc.sql("""
+                delete from knowledge.knowledge_sources s using intake.document_versions dv
+                 where s.id = :source and s.version_id = :version and s.source_role = 'RELATED'
+                   and dv.id = s.document_version_id
+                returning dv.document_id
+                """).param("source", source).param("version", version).query(UUID.class).optional();
+        if (document.isEmpty()) return false;
+        jdbc.sql("""
+                delete from iam.resource_dependencies dep
+                 where dep.resource_id = :version and dep.depends_on_resource_id = :document
+                   and not exists (select 1 from knowledge.knowledge_sources s
+                                    join intake.document_versions dv on dv.id = s.document_version_id
+                                   where s.version_id = :version and dv.document_id = :document)
+                """).param("version", version).param("document", document.get()).update();
+        return true;
+    }
+
+    @Override
+    public void touch(UUID version, long revision) {
+        jdbc.sql("""
+                update knowledge.knowledge_versions set row_version = row_version + 1
+                 where id = :id and row_version = :revision
+                """).param("id", version).param("revision", revision).update();
+    }
 }

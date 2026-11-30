@@ -34,6 +34,25 @@ class KnowledgeCommandController {
         return Map.of("version_id", result.id(), "row_version", result.rowVersion());
     }
 
+    @PostMapping("/{id}/versions/{version}/sources")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> addSource(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                         @PathVariable("version") UUID version,
+                                         @RequestBody com.ekl.core.knowledge.KnowledgeSourceChange input) {
+        var result = knowledge.addSource(RequestActor.from(request, auth), id, version, input);
+        return Map.of("version_id", result.id(), "row_version", result.rowVersion());
+    }
+
+    @PostMapping("/{id}/versions/{version}/sources/{source}/remove")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> removeSource(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                            @PathVariable("version") UUID version, @PathVariable("source") UUID source,
+                                            @RequestBody Map<String, Long> input) {
+        var result = knowledge.removeSource(RequestActor.from(request, auth), id, version, source,
+                input.get("expected_version"));
+        return Map.of("version_id", result.id(), "row_version", result.rowVersion());
+    }
+
     @PostMapping("/{id}/versions/{version}/retire")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> retire(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
