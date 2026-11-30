@@ -31,10 +31,10 @@ class KnowledgeFollowUpController {
     }
 
     @PostMapping("/api/v1/knowledge-candidates/{id}/promote")
-    public Map<String, Object> promote(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                       @RequestBody KnowledgeFollowUp.Promote input) {
-        var result = service.promote(RequestActor.from(request, auth), id, input);
-        return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
+    public KnowledgeFollowUp.Promoted promote(HttpServletRequest request, Authentication auth,
+                                              @PathVariable("id") UUID id,
+                                              @RequestBody KnowledgeFollowUp.Promote input) {
+        return service.promote(RequestActor.from(request, auth), id, input);
     }
 
     @PostMapping("/api/v1/knowledge-candidates/{id}/dismiss")

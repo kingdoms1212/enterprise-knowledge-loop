@@ -33,7 +33,7 @@ class KnowledgeFollowUpServiceImpl implements KnowledgeFollowUpService {
 
     @Override
     @Transactional
-    public CommandResult promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
+    public KnowledgeFollowUp.Promoted promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
         return blo.promote(actor, id, input);
     }
 

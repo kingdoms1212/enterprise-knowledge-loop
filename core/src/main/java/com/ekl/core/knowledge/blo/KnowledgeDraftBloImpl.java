@@ -30,9 +30,11 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     private final PolicyRegistrationService policies;
     private final CommandService commands;
     private final KnowledgeDraftDao dao;
+    private final KnowledgeRevisionBlo revisions;
 
     KnowledgeDraftBloImpl(LoginService login, AuthorizationService auth, PolicyRegistrationService policies,
-                         CommandService commands, KnowledgeDraftDao dao) {
+                         CommandService commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions) {
+        this.revisions = revisions;
         this.login = login;
         this.auth = auth;
         this.policies = policies;
@@ -100,6 +102,13 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             return new CommandResult(knowledge, null, 0L);
         });
         return new NewKnowledge.Created(result.id(), dao.initialVersion(result.id()));
+    }
+
+    @Override
+    public NewKnowledge.Created revise(RequestActor actor, UUID knowledge, UUID version) {
+        var session = login.current(actor);
+        commands.lockWork(session.organizationId());
+        return revisions.revise(session, knowledge, version);
     }
 
     private List<NewKnowledge.Source> normalizeSources(List<NewKnowledge.Source> sources) {

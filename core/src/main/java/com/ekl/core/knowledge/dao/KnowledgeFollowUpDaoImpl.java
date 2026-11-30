@@ -71,6 +71,58 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     }
 
     @Override
+    public List<UUID> improvementTargets(int days, int threshold) {
+        return jdbc.sql("""
+                select f.knowledge_version_id from ops.feedback f
+                  join knowledge.knowledge_versions v on v.id = f.knowledge_version_id and v.state = 'PUBLISHED'
+                  join knowledge.knowledge k on k.id = v.knowledge_id and k.active_version_id = v.id
+                 where f.rating = 'NEEDS_IMPROVEMENT' and f.created_at >= now() - make_interval(days => :days)
+                   and f.created_at > coalesce((select max(c.created_at) from casework.knowledge_candidates c
+                                                 where c.knowledge_version_id = v.id), '-infinity'::timestamptz)
+                   and not exists (select 1 from knowledge.knowledge_versions o
+                                    where o.knowledge_id = k.id and o.state in ('DRAFT','REVIEW'))
+                 group by f.knowledge_version_id
+                having count(distinct f.author_id) >= :threshold
+                 order by f.knowledge_version_id
+                """).param("days", days).param("threshold", threshold).query(UUID.class).list();
+    }
+
+    @Override
+    public void createImprovementCandidate(UUID version) {
+        jdbc.sql("""
+                insert into casework.knowledge_candidates (signal, department_id, dedup_key, knowledge_version_id)
+                select 'IMPROVEMENT_FEEDBACK', p.owner_department_id, 'IMPROVEMENT_FEEDBACK:' || p.resource_id, p.resource_id
+                  from iam.resource_policies p where p.resource_id = :version and p.owner_department_id is not null
+                on conflict (dedup_key) where status = 'OPEN' do nothing
+                """).param("version", version).update();
+    }
+
+    @Override
+    public Optional<KnowledgeFollowUp.KnowledgeRef> candidateKnowledge(UUID version) {
+        return jdbc.sql("""
+                select k.id, v.id, k.title, v.version_no,
+                       (select count(distinct f.author_id) from ops.feedback f
+                         where f.knowledge_version_id = v.id and f.rating = 'NEEDS_IMPROVEMENT'),
+                       coalesce((select array_agg(distinct f.reason_code order by f.reason_code) from ops.feedback f
+                                  where f.knowledge_version_id = v.id and f.rating = 'NEEDS_IMPROVEMENT'
+                                    and f.reason_code is not null), cast('{}' as text[]))
+                  from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
+                 where v.id = :version
+                """).param("version", version).query((rs, i) -> new KnowledgeFollowUp.KnowledgeRef(
+                        rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4),
+                        rs.getInt(5), Arrays.stream((Object[]) rs.getArray(6).getArray()).map(String::valueOf).toList()))
+                .optional();
+    }
+
+    @Override
+    public void promoteRevision(UUID candidate, long version, UUID revision) {
+        jdbc.sql("""
+                update casework.knowledge_candidates set status = 'PROMOTED', promoted_version_id = :revision,
+                    row_version = row_version + 1 where id = :id and row_version = :version
+                """).param("revision", revision).param("id", candidate).param("version", version).update();
+    }
+
+    @Override
     public Optional<UUID> assignmentDepartment(UUID organization, UUID assignment) {
         return jdbc.sql("select department_id from iam.assignments where id = :id and organization_id = :org")
                 .param("id", assignment).param("org", organization).query(UUID.class).optional();
@@ -79,7 +131,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public List<Row> openCandidates(UUID organization, UUID department) {
         return jdbc.sql("""
-                select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version
+                select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version, k.knowledge_version_id
                   from casework.knowledge_candidates k
                   join iam.departments d on d.id = k.department_id and d.organization_id = :org
                  where k.department_id = :department and k.status = 'OPEN'
@@ -99,7 +151,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     @Override
     public Optional<Row> lockCandidate(UUID organization, UUID candidate) {
         return jdbc.sql("""
-                select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version
+                select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version, k.knowledge_version_id
                   from casework.knowledge_candidates k
                   join iam.departments d on d.id = k.department_id and d.organization_id = :org
                  where k.id = :id for update of k
@@ -160,7 +212,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
 
     private Row row(ResultSet rs, int i) throws SQLException {
         return new Row(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4),
-                rs.getObject(5, OffsetDateTime.class), rs.getLong(6));
+                rs.getObject(5, OffsetDateTime.class), rs.getLong(6), rs.getObject(7, UUID.class));
     }
 
     private KnowledgeFollowUp.ReviewDue due(ResultSet rs, int i) throws SQLException {

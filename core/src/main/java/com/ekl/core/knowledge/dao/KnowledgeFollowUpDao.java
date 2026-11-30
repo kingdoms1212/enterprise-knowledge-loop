@@ -16,6 +16,15 @@ public interface KnowledgeFollowUpDao {
 
     void createCandidate(String signal, List<UUID> cases);
 
+    /** Active published versions with "needs improvement" feedback from at least threshold people in the window. */
+    List<UUID> improvementTargets(int days, int threshold);
+
+    void createImprovementCandidate(UUID version);
+
+    Optional<KnowledgeFollowUp.KnowledgeRef> candidateKnowledge(UUID version);
+
+    void promoteRevision(UUID candidate, long version, UUID revision);
+
     Optional<UUID> assignmentDepartment(UUID organization, UUID assignment);
 
     List<Row> openCandidates(UUID organization, UUID department);
@@ -34,6 +43,7 @@ public interface KnowledgeFollowUpDao {
 
     void completeReview(UUID version, long expected, OffsetDateTime next, UUID actor, UUID organization);
 
-    record Row(UUID id, String signal, UUID department, String status, OffsetDateTime createdAt, long rowVersion) {
+    record Row(UUID id, String signal, UUID department, String status, OffsetDateTime createdAt, long rowVersion,
+               UUID knowledgeVersion) {
     }
 }

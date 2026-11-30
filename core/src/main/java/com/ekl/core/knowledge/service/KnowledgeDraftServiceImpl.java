@@ -19,4 +19,10 @@ class KnowledgeDraftServiceImpl implements KnowledgeDraftService {
     public NewKnowledge.Created create(RequestActor actor, String key, NewKnowledge input) {
         return blo.create(actor, key, input);
     }
+
+    @Override
+    @Transactional
+    public NewKnowledge.Created revise(RequestActor actor, java.util.UUID knowledge, java.util.UUID version) {
+        return blo.revise(actor, knowledge, version);
+    }
 }

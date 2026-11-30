@@ -14,9 +14,22 @@ public final class KnowledgeFollowUp {
     public record IssueRef(UUID id, String title) {
     }
 
-    /** A system suggestion to turn on AI knowledge for a representative Case. It never drafts or publishes. */
-    public record Candidate(UUID id, String signal, List<IssueRef> issues, OffsetDateTime createdAt, long rowVersion,
-                            boolean canPromote) {
+    /** Published knowledge that collected "needs improvement" feedback from several people (IMPROVEMENT_FEEDBACK). */
+    public record KnowledgeRef(UUID knowledgeId, UUID versionId, String title, int versionNumber, int feedbackCount,
+                               List<String> reasons) {
+    }
+
+    /**
+     * A system suggestion. Issue signals point to a representative issue to keep as knowledge; IMPROVEMENT_FEEDBACK
+     * points to published knowledge to revise. It never drafts or publishes by itself.
+     */
+    public record Candidate(UUID id, String signal, List<IssueRef> issues, KnowledgeRef knowledge,
+                            OffsetDateTime createdAt, long rowVersion, boolean canPromote) {
+    }
+
+    /** issue_id for issue signals; knowledge_id and version_id of the revision draft for IMPROVEMENT_FEEDBACK. */
+    public record Promoted(@JsonProperty("issue_id") UUID issueId, @JsonProperty("knowledge_id") UUID knowledgeId,
+                           @JsonProperty("version_id") UUID versionId, @JsonProperty("row_version") long rowVersion) {
     }
 
     public record Promote(@JsonProperty("issue_id") UUID issueId, @JsonProperty("expected_version") Long expectedVersion) {

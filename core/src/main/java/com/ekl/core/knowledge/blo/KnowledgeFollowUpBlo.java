@@ -10,7 +10,7 @@ import com.ekl.core.knowledge.KnowledgeFollowUp;
 public interface KnowledgeFollowUpBlo {
     int detect();
     List<KnowledgeFollowUp.Candidate> candidates(RequestActor actor);
-    CommandResult promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input);
+    KnowledgeFollowUp.Promoted promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input);
     CommandResult dismiss(RequestActor actor, UUID id, KnowledgeFollowUp.Dismiss input);
     List<KnowledgeFollowUp.ReviewDue> reviewDue(RequestActor actor);
     CommandResult completeReview(RequestActor actor, UUID knowledge, UUID version, KnowledgeFollowUp.ReviewComplete input);

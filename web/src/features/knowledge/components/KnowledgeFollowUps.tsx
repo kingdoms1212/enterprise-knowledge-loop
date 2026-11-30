@@ -13,7 +13,10 @@ import type { KnowledgeCandidate } from '../api/knowledgeFollowUpApi'
 const signals: Record<KnowledgeCandidate['signal'], string> = {
   NO_EVIDENCE_REPEAT: '근거 없는 반복 문의',
   MULTI_DEPT: '협업 후 지식화 없이 종결',
-  IMPROVEMENT_FEEDBACK: '보완 피드백 반복',
+  IMPROVEMENT_FEEDBACK: '보완 필요 피드백 반복',
+}
+const reasonLabels: Record<string, string> = {
+  OUTDATED: '최신 절차가 아님', MISSING_INFO: '빠진 내용', CONDITION_MISMATCH: '적용 조건이 다름', WRONG_SOURCE: '근거가 맞지 않음',
 }
 
 /** "지식화 후보 · 재검토 기한" board card of 내 업무 (design 02-work, design 4.4.1). */
@@ -25,9 +28,13 @@ export function KnowledgeFollowUps({ session }: { session: Session }) {
   const due = useQuery({ queryKey: [...scope, 'review-due'], queryFn: ({ signal }) => knowledgeFollowUpApi.reviewDue(signal) })
   const refresh = () => client.invalidateQueries({ queryKey: scope })
   const promote = useMutation({
-    mutationFn: ({ candidate, issue }: { candidate: KnowledgeCandidate; issue: string }) =>
+    mutationFn: ({ candidate, issue }: { candidate: KnowledgeCandidate; issue: string | null }) =>
       knowledgeFollowUpApi.promote(candidate, issue),
-    onSuccess: (_, { issue }) => { void refresh(); navigate('/issues/' + encodeURIComponent(issue)) },
+    onSuccess: (result) => {
+      void refresh()
+      navigate(result.version_id ? '/knowledge?version=' + encodeURIComponent(result.version_id)
+        : '/issues/' + encodeURIComponent(result.issue_id ?? ''))
+    },
   })
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const dismiss = useMutation({
@@ -48,12 +55,19 @@ export function KnowledgeFollowUps({ session }: { session: Session }) {
             <Chip tone="neutral">지식화 후보</Chip>
             <span className="card__meta">{signals[candidate.signal]}</span>
           </div>
-          <span className="board-row__title">{candidate.issues[0]?.title}</span>
-          <span className="board-row__meta">{candidate.issues.length > 1 ? '유사 ' + candidate.issues.length + '건 · ' : ''}
-            종결 시 지식으로 남기기 권장</span>
+          {candidate.knowledge ? <>
+            <span className="board-row__title">{candidate.knowledge.title} v{candidate.knowledge.versionNumber}</span>
+            <span className="board-row__meta">{candidate.knowledge.feedbackCount}명이 보완 필요로 표시
+              {candidate.knowledge.reasons.length > 0 && ' · ' + candidate.knowledge.reasons.map((code) => reasonLabels[code] ?? code).join(', ')}</span>
+          </> : <>
+            <span className="board-row__title">{candidate.issues[0]?.title}</span>
+            <span className="board-row__meta">{candidate.issues.length > 1 ? '유사 ' + candidate.issues.length + '건 · ' : ''}
+              종결 시 지식으로 남기기 권장</span>
+          </>}
           <div className="row-inline">
             {candidate.canPromote && <Button size="sm" busy={promote.isPending}
-              onClick={() => promote.mutate({ candidate, issue: candidate.issues[0].id })}>대표 이슈로 지식화</Button>}
+              onClick={() => promote.mutate({ candidate, issue: candidate.knowledge ? null : candidate.issues[0].id })}>
+              {candidate.knowledge ? '개정 초안 만들기' : '대표 이슈로 지식화'}</Button>}
             <label className="sr-only" htmlFor={'dismiss-' + candidate.id}>후보 제외 사유</label>
             <input id={'dismiss-' + candidate.id} className="text-input" placeholder="제외 사유"
               value={reasons[candidate.id] ?? ''} onChange={(event) => setReasons({ ...reasons, [candidate.id]: event.target.value })} />

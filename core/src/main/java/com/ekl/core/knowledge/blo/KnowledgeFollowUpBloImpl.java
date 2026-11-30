@@ -34,12 +34,18 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     private final int windowDays;
     private final int repeatThreshold;
     private final int reviewDays;
+    private final int improvementThreshold;
+    private final KnowledgeRevisionBlo revisions;
 
     KnowledgeFollowUpBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
                              KnowledgeFollowUpDao dao,
                              @Value("${ekl.knowledge-candidates.window-days:30}") int windowDays,
                              @Value("${ekl.knowledge-candidates.repeat-threshold:3}") int repeatThreshold,
-                             @Value("${ekl.knowledge.review-days:180}") int reviewDays) {
+                             @Value("${ekl.knowledge.review-days:180}") int reviewDays,
+                             @Value("${ekl.knowledge-candidates.improvement-threshold:2}") int improvementThreshold,
+                             KnowledgeRevisionBlo revisions) {
+        this.improvementThreshold = improvementThreshold;
+        this.revisions = revisions;
         this.login = login;
         this.auth = auth;
         this.commands = commands;
@@ -60,6 +66,10 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
             dao.createCandidate("MULTI_DEPT", List.of(issueId));
             created++;
         }
+        for (var version : dao.improvementTargets(windowDays, improvementThreshold)) {
+            dao.createImprovementCandidate(version);
+            created++;
+        }
         return created;
     }
 
@@ -71,19 +81,33 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         boolean mayPromote = auth.hasRole(session, "DECIDE", department) && auth.hasRole(session, "CREATE", department);
         return dao.openCandidates(session.organizationId(), department).stream().map(row -> {
             var cases = dao.candidateIssues(row.id());
+            var knowledge = row.knowledgeVersion() == null ? null
+                    : dao.candidateKnowledge(row.knowledgeVersion()).orElse(null);
+            if (row.knowledgeVersion() != null && (knowledge == null || !readable(session, row.knowledgeVersion(), TYPE))) {
+                return null;
+            }
+            boolean promote = knowledge != null ? revisions.mayRevise(session, knowledge.versionId(), row.department())
+                    : mayPromote;
             return cases.stream().allMatch(item -> readable(session, item.id(), "ISSUE"))
-                    ? new KnowledgeFollowUp.Candidate(row.id(), row.signal(), cases, row.createdAt(), row.rowVersion(),
-                            mayPromote)
+                    ? new KnowledgeFollowUp.Candidate(row.id(), row.signal(), cases, knowledge, row.createdAt(),
+                            row.rowVersion(), promote)
                     : null;
         }).filter(java.util.Objects::nonNull).toList();
     }
 
     @Override
-    public CommandResult promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
+    public KnowledgeFollowUp.Promoted promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
         var session = login.current(actor);
         commands.lockWork(session.organizationId());
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        if (row.knowledgeVersion() != null) {
+            var knowledge = dao.candidateKnowledge(row.knowledgeVersion())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var revision = revisions.revise(session, knowledge.knowledgeId(), knowledge.versionId());
+            dao.promoteRevision(id, row.rowVersion(), revision.versionId());
+            return new KnowledgeFollowUp.Promoted(null, revision.knowledgeId(), revision.versionId(), row.rowVersion() + 1);
+        }
         if (!auth.hasRole(session, "DECIDE", row.department()) || !auth.hasRole(session, "CREATE", row.department())
                 || input.issueId() == null || !auth.check(session, input.issueId(), "ISSUE", "DECIDE").allowed()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -92,7 +116,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         dao.promote(id, row.rowVersion(), input.issueId());
-        return new CommandResult(input.issueId(), null, row.rowVersion() + 1);
+        return new KnowledgeFollowUp.Promoted(input.issueId(), null, null, row.rowVersion() + 1);
     }
 
     @Override
@@ -138,7 +162,8 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         var row = dao.lockCandidate(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.department().equals(department(session))
-                || dao.candidateIssues(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))) {
+                || dao.candidateIssues(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))
+                || (row.knowledgeVersion() != null && !readable(session, row.knowledgeVersion(), TYPE))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         if (!"OPEN".equals(row.status())) throw new ResponseStatusException(HttpStatus.CONFLICT);

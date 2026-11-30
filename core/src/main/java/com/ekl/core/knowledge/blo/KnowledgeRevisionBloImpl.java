@@ -1,0 +1,56 @@
+package com.ekl.core.knowledge.blo;
+
+import java.util.UUID;
+
+import com.ekl.common.acl.ResourcePolicyRegistration;
+import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.service.PolicyRegistrationService;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.core.knowledge.NewKnowledge;
+import com.ekl.core.knowledge.dao.KnowledgeRevisionDao;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+
+/**
+ * Design 6.3.1: published knowledge is never edited in place. A revision is a new DRAFT version of the same knowledge
+ * that starts from the published body and sources, gets its own policy in the same department and classification,
+ * and goes through submission and approval again. The published version stays searchable until the revision is
+ * published and indexed.
+ */
+@Component
+class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
+    private static final String TYPE = "KNOWLEDGE_VERSION";
+    private final AuthorizationService auth;
+    private final PolicyRegistrationService policies;
+    private final KnowledgeRevisionDao dao;
+
+    KnowledgeRevisionBloImpl(AuthorizationService auth, PolicyRegistrationService policies, KnowledgeRevisionDao dao) {
+        this.auth = auth;
+        this.policies = policies;
+        this.dao = dao;
+    }
+
+    @Override
+    public NewKnowledge.Created revise(SessionContext session, UUID knowledge, UUID version) {
+        var published = dao.lockActivePublished(session.organizationId(), knowledge, version)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var read = auth.checkRead(session, version, TYPE);
+        if (!read.allowed() || read.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!mayRevise(session, version, published.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        var open = dao.openVersion(knowledge);
+        if (open.isPresent()) return new NewKnowledge.Created(knowledge, open.get());
+        var revision = UUID.randomUUID();
+        policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), revision,
+                TYPE, published.department(), published.classification(), null));
+        dao.insertRevision(knowledge, published.id(), revision, session.accountId());
+        dao.audit(session.organizationId(), session.accountId(), published.id(), revision);
+        return new NewKnowledge.Created(knowledge, revision);
+    }
+
+    @Override
+    public boolean mayRevise(SessionContext session, UUID version, UUID department) {
+        return department != null && auth.hasRole(session, "CREATE", department)
+                && auth.check(session, version, TYPE, "WRITE").allowed();
+    }
+}

@@ -34,4 +34,14 @@ class KnowledgeDraftController {
         var draft = knowledge.create(RequestActor.from(request, auth), key, input);
         return Map.of("knowledge_id", draft.knowledgeId(), "version_id", draft.versionId(), "row_version", 0);
     }
+
+    /** Opens a revision draft of the active published version (or returns the open one). */
+    @PostMapping("/{id}/versions/{version}/revise")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> revise(HttpServletRequest request, Authentication auth,
+                                      @org.springframework.web.bind.annotation.PathVariable("id") java.util.UUID id,
+                                      @org.springframework.web.bind.annotation.PathVariable("version") java.util.UUID version) {
+        var draft = knowledge.revise(RequestActor.from(request, auth), id, version);
+        return Map.of("knowledge_id", draft.knowledgeId(), "version_id", draft.versionId());
+    }
 }

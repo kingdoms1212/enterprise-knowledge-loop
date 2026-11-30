@@ -185,7 +185,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 29).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 30).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -2042,6 +2042,9 @@ class CoreBootstrapTest {
         assertThat(authRequest(client, "GET", "/api/v1/knowledge/review-due", null, reviewCookie, null).body())
                 .doesNotContain(version.toString());
 
+        exerciseImprovementRevision(client, cookie, token, reviewCookie, reviewToken,
+                UUID.fromString(payload.get("knowledge_id").asString()), version);
+
         // A withdrawn or replaced source marks the knowledge for review instead of hiding it from its readers.
         var document = jdbc.queryForObject("select document_id from intake.document_versions where id = ?", UUID.class, source);
         var activeIndex = jdbc.queryForObject("select active_index_revision_id from intake.documents where id = ?",
@@ -2057,6 +2060,53 @@ class CoreBootstrapTest {
             jdbc.update("update intake.documents set published_version_id = ?, active_index_revision_id = ? where id = ?",
                     source, activeIndex, document);
         }
+    }
+
+    /** Repeated "needs improvement" feedback raises a candidate that opens a revision draft (IMPROVEMENT_FEEDBACK). */
+    private void exerciseImprovementRevision(HttpClient client, String cookie, Csrf token, String reviewCookie,
+                                             Csrf reviewToken, UUID knowledgeId, UUID version) throws Exception {
+        var feedback = authRequest(client, "POST", "/api/v1/feedback", """
+                {"target":"KNOWLEDGE","knowledge_version_id":"%s","rating":"NEEDS_IMPROVEMENT","reason_code":"OUTDATED"}
+                """.formatted(version), reviewCookie, reviewToken);
+        assertThat(feedback.statusCode()).as(feedback.body()).isEqualTo(201);
+        jdbc.update("""
+                insert into ops.feedback (knowledge_version_id, author_id, rating, reason_code)
+                select id, created_by, 'NEEDS_IMPROVEMENT', 'MISSING_INFO' from knowledge.knowledge_versions where id = ?
+                """, version);
+        assertThat(followUps.detect()).isPositive();
+        var listed = authRequest(client, "GET", "/api/v1/knowledge-candidates", null, cookie, null);
+        assertThat(listed.statusCode()).as(listed.body()).isEqualTo(200);
+        var candidate = java.util.stream.StreamSupport.stream(JSON.readTree(listed.body()).spliterator(), false)
+                .filter(item -> "IMPROVEMENT_FEEDBACK".equals(item.get("signal").asString())).findFirst().orElseThrow();
+        var knowledge = candidate.get("knowledge");
+        assertThat(knowledge.get("versionId").asString()).isEqualTo(version.toString());
+        assertThat(knowledge.get("feedbackCount").asInt()).isEqualTo(2);
+        assertThat(knowledge.get("reasons").toString()).contains("OUTDATED", "MISSING_INFO");
+        assertThat(candidate.get("canPromote").asBoolean()).isTrue();
+        var promoted = authRequest(client, "POST", "/api/v1/knowledge-candidates/" + candidate.get("id").asString()
+                + "/promote", "{\"expected_version\":%d}".formatted(candidate.get("rowVersion").asLong()), cookie, token);
+        assertThat(promoted.statusCode()).as(promoted.body()).isEqualTo(200);
+        var revision = UUID.fromString(JSON.readTree(promoted.body()).get("version_id").asString());
+        assertThat(revision).isNotEqualTo(version);
+        assertThat(jdbc.queryForObject("""
+                select state = 'DRAFT' and version_no = 2 and revised_from_id = ? from knowledge.knowledge_versions where id = ?
+                """, Boolean.class, version, revision)).isTrue();
+        assertThat(jdbc.queryForObject("select count(*) from knowledge.knowledge_sources where version_id = ?",
+                Integer.class, revision)).isEqualTo(jdbc.queryForObject(
+                "select count(*) from knowledge.knowledge_sources where version_id = ?", Integer.class, version));
+        assertThat(jdbc.queryForObject("select active_version_id from knowledge.knowledge where id = ?", UUID.class,
+                knowledgeId)).as("the published version stays active until the revision is published").isEqualTo(version);
+        var again = authRequest(client, "POST", "/api/v1/knowledge/" + knowledgeId + "/versions/" + version + "/revise",
+                null, cookie, token);
+        assertThat(again.statusCode()).as(again.body()).isEqualTo(200);
+        assertThat(JSON.readTree(again.body()).get("version_id").asString()).isEqualTo(revision.toString());
+        var draft = authRequest(client, "GET", "/api/v1/knowledge/versions/" + revision, null, cookie, null);
+        assertThat(draft.statusCode()).as(draft.body()).isEqualTo(200);
+        assertThat(JSON.readTree(draft.body()).get("canEdit").asBoolean()).isTrue();
+        // Close the revision so later checks still see a single published version.
+        jdbc.update("update casework.knowledge_candidates set status = 'DISMISSED', dismissed_reason = 'test' where status = 'OPEN'");
+        jdbc.update("update knowledge.knowledge_versions set state = 'RETIRED', retired_reason = 'RETIRED', retire_note = 'test', published_at = now() where id = ?",
+                revision);
     }
 
     private Csrf csrf(HttpClient client, String sessionCookie) throws Exception {
