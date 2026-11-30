@@ -44,17 +44,21 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         if (input.version() == null || input.departments() == null || input.departments().isEmpty()
-                || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)) {
+                || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)
+                || input.excludedOrEmpty().size() > 30 || input.excludedOrEmpty().stream().anyMatch(Objects::isNull)
+                || input.excludedOrEmpty().stream().anyMatch(input.departments()::contains)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         var reason = CommandRules.required(input.reason(), 2000);
         var departments = input.departments().stream().distinct().sorted().toList();
+        var excluded = input.excludedOrEmpty().stream().distinct().sorted().toList();
         commands.lockWork(session.organizationId());
         if (dao.lockPublishedVersion(session.organizationId(), input.version()).isEmpty()
                 || !auth.check(session, input.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        var hash = CommandRules.digest(input.version(), departments, reason, input.ackRequired());
+        var hash = CommandRules.digest(input.version(), departments, reason, input.ackRequired(),
+                input.descendants(), excluded);
         return commands.once(session, "POST /distributions", key, hash, 202, () -> {
             for (var department : departments) {
                 if (!dao.withinApprovedDepartment(session.organizationId(), input.version(), department)) {
@@ -64,7 +68,9 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             var id = UUID.randomUUID();
             dao.create(id, input.version(), actor.accountId(), reason, input.ackRequired());
             try {
-                departments.forEach(department -> dao.addTarget(id, input.version(), department));
+                departments.forEach(department -> dao.addTarget(id, input.version(), department,
+                        input.descendants(), false));
+                excluded.forEach(department -> dao.addTarget(id, input.version(), department, false, true));
             } catch (DuplicateKeyException exception) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
@@ -72,6 +78,13 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             var job = commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", actor.accountId(), input.version());
             return new CommandResult(id, job, 1L);
         });
+    }
+
+    @Override
+    public java.util.List<DistributionCommandDao.TargetDepartmentNode> departments(RequestActor actor) {
+        var session = login.current(actor);
+        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return dao.departments(session.organizationId());
     }
 
     /** Counts only (3.8.4): readable, outside the sharing scope, or below the classification. Grants nothing. */
@@ -90,7 +103,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         var departments = dao.expand(session.organizationId(), input.departments().stream().distinct().toList(),
-                input.includeDescendants(), input.excluded() == null ? List.of() : input.excluded());
+                Boolean.TRUE.equals(input.includeDescendants()), input.excluded() == null ? List.of() : input.excluded());
         if (departments.size() > 500) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         var members = departments.isEmpty() ? List.<DistributionCommandDao.Member>of()
                 : dao.members(session.organizationId(),

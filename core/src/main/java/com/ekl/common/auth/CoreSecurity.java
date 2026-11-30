@@ -58,7 +58,7 @@ class CoreSecurity {
                                 "/api/v1/department-tasks/{id}/records").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}",
-                                "/api/v1/distributions/inbox", "/api/v1/knowledge-candidates", "/api/v1/knowledge/review-due", "/api/v1/emergency-access-requests", "/api/v1/admin/no-reader-items", "/api/v1/operations", "/api/v1/operations/capabilities",
+                                "/api/v1/distributions/inbox", "/api/v1/distributions/departments", "/api/v1/knowledge-candidates", "/api/v1/knowledge/review-due", "/api/v1/emergency-access-requests", "/api/v1/admin/no-reader-items", "/api/v1/operations", "/api/v1/operations/capabilities",
                                 "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()

@@ -77,8 +77,10 @@ class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
                 && authorization.hasRole(session, "SUBMIT", stored.department())
                 && authorization.check(session, version, TYPE, "SUBMIT").allowed();
         boolean withdraw = "REVIEW".equals(stored.version().state()) && session.accountId().equals(stored.author());
+        boolean distribute = "PUBLISHED".equals(stored.version().state()) && authorization.hasRole(session, "DISTRIBUTE", null)
+                && authorization.check(session, version, TYPE, "DISTRIBUTE").allowed();
         return new KnowledgeWorkspace.Detail(stored.version(), stored.body(), stored.rowVersion(), edit, submit, approval,
-                sources, withdraw);
+                sources, withdraw, distribute);
     }
 
     private boolean sourcesReadable(SessionContext session, UUID version, List<KnowledgeWorkspace.Source> sources) {

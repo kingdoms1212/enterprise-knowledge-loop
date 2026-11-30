@@ -21,6 +21,13 @@ class DistributionCommandServiceImpl implements DistributionCommandService {
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public java.util.List<com.ekl.core.distribution.dao.DistributionCommandDao.TargetDepartmentNode> departments(
+            RequestActor actor) {
+        return blo.departments(actor);
+    }
+
+    @Override
     @Transactional
     public DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input) {
         return blo.preview(actor, input);

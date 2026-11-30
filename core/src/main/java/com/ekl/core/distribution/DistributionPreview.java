@@ -15,7 +15,7 @@ public final class DistributionPreview {
 
     public record Request(@JsonProperty("version_id") UUID version,
                           @JsonProperty("department_ids") List<UUID> departments,
-                          @JsonProperty("include_descendants") boolean includeDescendants,
+                          @JsonProperty("include_descendants") Boolean includeDescendants,
                           @JsonProperty("excluded_department_ids") List<UUID> excluded) {
     }
 

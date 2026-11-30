@@ -87,6 +87,27 @@ class DistributionCommandDaoImpl implements DistributionCommandDao {
     }
 
     @Override
+    public void addTarget(UUID id, UUID version, UUID department, boolean includeDescendants, boolean excluded) {
+        jdbc.sql("""
+                insert into distribution.distribution_targets (distribution_id, version_id, department_id, active,
+                    include_descendants, excluded)
+                values (:id, :version, :dept, true, :descendants, :excluded)
+                """).param("id", id).param("version", version).param("dept", department)
+                .param("descendants", includeDescendants).param("excluded", excluded).update();
+    }
+
+    @Override
+    public List<TargetDepartmentNode> departments(UUID organization) {
+        return jdbc.sql("""
+                select d.id, d.name, d.parent_id from iam.departments d
+                 where d.organization_id = :org and d.active and d.valid_from <= now()
+                   and (d.valid_to is null or d.valid_to > now())
+                 order by d.name, d.id
+                """).param("org", organization).query((rs, i) -> new TargetDepartmentNode(
+                        rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class))).list();
+    }
+
+    @Override
     public void enqueuePlan(UUID id, UUID actor) {
         var updated = jdbc.sql("""
                 update distribution.distributions set state = 'QUEUED', approved_by = :actor, queued_at = now(),

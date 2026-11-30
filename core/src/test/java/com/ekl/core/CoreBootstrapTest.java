@@ -1639,8 +1639,9 @@ class CoreBootstrapTest {
         exerciseKnowledgeApproval(client, cookie, token, source);
 
         var distributionBody = """
-                {"version_id":"%s","department_ids":["%s"],"reason":"Command test","ack_required":true}
-                """.formatted(version, department);
+                {"version_id":"%s","department_ids":["%s"],"reason":"Command test","ack_required":true,
+                 "include_descendants":true,"excluded_department_ids":["%s"]}
+                """.formatted(version, department, loginFixtureId(3));
         var distributionPath = "/api/v1/distributions";
         assertThat(keyedRequest(client, distributionPath, distributionBody, cookie, token, "distribution-1")
                 .statusCode()).isEqualTo(404);
@@ -1667,6 +1668,18 @@ class CoreBootstrapTest {
         var distribution = UUID.fromString(JSON.readTree(queued.body()).get("distribution_id").asString());
         assertThat(jdbc.queryForObject("select state from distribution.distributions where id = ?", String.class,
                 distribution)).isEqualTo("QUEUED");
+        assertThat(jdbc.queryForList("""
+                select department_id::text || ':' || include_descendants || ':' || excluded
+                  from distribution.distribution_targets where distribution_id = ? order by excluded
+                """, String.class, distribution)).containsExactly(department + ":true:false", loginFixtureId(3) + ":false:true");
+        var departments = authRequest(client, "GET", distributionPath + "/departments", null, cookie, null);
+        assertThat(departments.statusCode()).as(departments.body()).isEqualTo(200);
+        assertThat(departments.body()).contains(department.toString()).doesNotContain("00042");
+        assertThat(keyedRequest(client, distributionPath, """
+                {"version_id":"%s","department_ids":["%s"],"reason":"Overlap","ack_required":false,
+                 "excluded_department_ids":["%s"]}
+                """.formatted(version, department, department), cookie, token, "distribution-overlap").statusCode())
+                .as("a department cannot be both target and exclusion").isEqualTo(422);
         assertThat(keyedRequest(client, distributionPath, distributionBody, cookie, token, "distribution-duplicate")
                 .statusCode()).isEqualTo(409);
         var acknowledge = distributionPath + "/" + distribution + "/acknowledgements";

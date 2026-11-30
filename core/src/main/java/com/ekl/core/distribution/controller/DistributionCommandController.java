@@ -38,6 +38,13 @@ class DistributionCommandController {
         return Map.of("distribution_id", result.id(), "job_id", result.jobId(), "row_version", result.rowVersion());
     }
 
+    @org.springframework.web.bind.annotation.GetMapping("/departments")
+    @PreAuthorize("isAuthenticated()")
+    public java.util.List<com.ekl.core.distribution.dao.DistributionCommandDao.TargetDepartmentNode> departments(
+            HttpServletRequest request, Authentication auth) {
+        return distributions.departments(RequestActor.from(request, auth));
+    }
+
     @PostMapping("/preview")
     @PreAuthorize("isAuthenticated()")
     public DistributionPreview.Result preview(HttpServletRequest request, Authentication auth,

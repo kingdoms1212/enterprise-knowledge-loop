@@ -8,6 +8,7 @@ import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/
 import { FormField, Textarea } from '../../common/components/Fields'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { uuidPattern } from '../../common/utils/uuid'
+import { DistributionDialog } from '../../features/knowledge/components/DistributionDialog'
 import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody'
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
@@ -110,6 +111,7 @@ function VersionView({ session, version, back }: { session: Session; version: st
   const client = useQueryClient()
   const query = useQuery({ queryKey, queryFn: ({ signal }) => knowledgeWorkspaceApi.detail(version, signal) })
   const [command, setCommand] = useState<ReviewDecision | 'SUBMIT' | 'WITHDRAW' | null>(null)
+  const [distributing, setDistributing] = useState(false)
   const [message, setMessage] = useState('')
   if (query.isPending) return <main className="studio-canvas"><LoadingState label="지식 버전 조회 중" /></main>
   if (query.isError) return <main className="studio-canvas"><Notice tone="danger" announce action={
@@ -193,6 +195,14 @@ function VersionView({ session, version, back }: { session: Session; version: st
         subject={{ knowledge_version_id: detail.version.id }} question="AI 초안 품질 피드백" />}
       {!detail.canEdit && detail.canSubmit && <div><Button variant="primary" onClick={() => setCommand('SUBMIT')}>올리기</Button></div>}
       {detail.canWithdraw && <div><Button onClick={() => setCommand('WITHDRAW')}>올림 회수</Button></div>}
+      {detail.canDistribute && <section className="decision-card" aria-label="추가 배포">
+        <div className="row-between">
+          <span className="card__meta">게시된 지식을 다른 부서의 부서 지식함에도 보냅니다. 받는 사람은 전달 시점에 열람 권한을 다시 확인합니다.</span>
+          <Button onClick={() => setDistributing(true)}>추가 배포</Button>
+        </div>
+      </section>}
+      {distributing && <DistributionDialog versionId={detail.version.id} onClose={() => setDistributing(false)}
+        onDone={() => { setDistributing(false); setMessage('배포를 요청했습니다. 열람 가능한 사람에게 전달됩니다.') }} />}
     </section>
     <aside className="properties-rail" aria-label="공식 근거 및 게시 안내">
       <section className="prop-section" aria-labelledby="d-ev-title">

@@ -14,6 +14,12 @@ public interface DistributionCommandDao {
     void createAuto(UUID id, UUID version, UUID actor, String reason);
     Optional<UUID> plannedAuto(UUID version);
     void addTarget(UUID id, UUID version, UUID department);
+
+    /** A target row with its rule: include sub-departments, or exclude this department and its sub-departments. */
+    void addTarget(UUID id, UUID version, UUID department, boolean includeDescendants, boolean excluded);
+
+    /** Active departments of the organization for choosing targets (names only, no people). */
+    List<TargetDepartmentNode> departments(UUID organization);
     void enqueuePlan(UUID id, UUID actor);
     Optional<LockedDistribution> lock(UUID organization, UUID id);
     boolean canRetry(UUID id);
@@ -28,6 +34,9 @@ public interface DistributionCommandDao {
     List<Member> members(UUID organization, List<UUID> departments);
 
     Optional<Integer> versionClassification(UUID organization, UUID version);
+
+    record TargetDepartmentNode(UUID id, String name, UUID parentId) {
+    }
 
     record TargetDepartment(UUID id, String name) {
     }

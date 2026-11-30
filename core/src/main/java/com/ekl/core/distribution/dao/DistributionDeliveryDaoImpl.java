@@ -51,18 +51,34 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
     @Override
     public List<Recipient> candidates(Work work) {
         return jdbc.sql("""
-                select u.id, e.id, e.employee_no, u.display_name, a.id, a.department_id, a.assignment_type
-                from distribution.distribution_targets t
+                with recursive tree(id, deep) as (
+                    select t.department_id, t.include_descendants from distribution.distribution_targets t
+                     where t.distribution_id = :id and t.active and not t.excluded
+                    union
+                    select c.id, true from iam.departments c join tree on c.parent_id = tree.id
+                     where tree.deep and c.organization_id = :org
+                ), removed(id) as (
+                    select t.department_id from distribution.distribution_targets t
+                     where t.distribution_id = :id and t.active and t.excluded
+                    union
+                    select c.id from iam.departments c join removed on c.parent_id = removed.id where c.organization_id = :org
+                ), targets(department_id) as (
+                    select distinct tree.id from tree join iam.departments d on d.id = tree.id
+                     where tree.id not in (select id from removed) and d.active and d.valid_from <= now()
+                       and (d.valid_to is null or d.valid_to > now())
+                )
+                select distinct on (u.id, a.id) u.id, e.id, e.employee_no, u.display_name, a.id, a.department_id,
+                       a.assignment_type
+                from targets t
                 join iam.assignments a on a.department_id = t.department_id and a.organization_id = :org
                 join iam.employments e on e.id = a.employment_id and e.organization_id = a.organization_id
                 join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
                 join iam.persons p on p.id = e.person_id and p.status = 'ACTIVE'
-                where t.distribution_id = :id and t.active and not t.excluded and not t.include_descendants
-                  and u.active and u.deactivated_at is null and a.status = 'ACTIVE' and e.status = 'ACTIVE'
+                where u.active and u.deactivated_at is null and a.status = 'ACTIVE' and e.status = 'ACTIVE'
                   and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
                   and e.valid_from <= now() and (e.valid_to is null or e.valid_to > now())
                   and (:initial or exists (select 1 from distribution.distribution_deliveries pending
-                        where pending.distribution_id = t.distribution_id and pending.user_id = u.id and pending.state = 'FAILED'))
+                        where pending.distribution_id = :id and pending.user_id = u.id and pending.state = 'FAILED'))
                 order by u.id, a.id
                 """).param("id", work.distributionId()).param("org", work.organizationId())
                 .param("initial", "QUEUED".equals(work.previousState())).query((r, index) -> new Recipient(new SessionContext(work.organizationId(), r.getObject(1, UUID.class),

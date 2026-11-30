@@ -99,7 +99,8 @@ function KnowledgeReceipt({ session, item }: { session: Session; item: Departmen
         </div>
         <h2 className="page-h1">{detail.data.version.title} v{detail.data.version.versionNumber}</h2>
       </div>
-      <span className="confirmed-stamp">배포 {formatDateTime(item.deliveredAt)}</span>
+      <span className="row-inline"><span className="confirmed-stamp">배포 {formatDateTime(item.deliveredAt)}</span>
+        <Link to={'/knowledge?version=' + encodeURIComponent(item.versionId)} className="btn btn--link">지식 상세</Link></span>
     </div>
     <section className="card" aria-label="배포된 지식 본문 미리보기">
       <div className="card__head">
