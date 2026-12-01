@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1120" width="1600" height="1120" font-family="'Malgun Gothic','Noto Sans KR',sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/>
+    </marker>
+    <style>
+      .zt{font-size:19px;font-weight:700;fill:#0f172a}
+      .zs{font-size:13px;fill:#475569}
+      .bt{font-size:15px;font-weight:700;fill:#0f172a}
+      .bs{font-size:12.5px;fill:#334155}
+      .tag{font-size:11px;font-weight:700}
+      .al{font-size:12px;fill:#334155}
+      .box{fill:#ffffff;stroke:#cbd5e1;stroke-width:1.2}
+    </style>
+  </defs>
+  <rect width="1600" height="1120" fill="#f8fafc"/>
+  <text x="40" y="52" font-size="28" font-weight="700" fill="#0f172a">Enterprise Knowledge Loop · 로컬 LLM 아키텍처</text>
+  <text x="40" y="82" font-size="15" fill="#475569">외부 반출 없이 사내 장비 한 대에서 RAG(검색 + 생성)를 수행하는 구성 · 2026-12-01 기준 계획안 (수치는 실측 전 추정)</text>
+
+  <!-- legend -->
+  <g transform="translate(1110,40)">
+    <rect x="0" y="0" width="14" height="14" rx="3" fill="#dcfce7" stroke="#16a34a"/><text x="20" y="12" class="al">구현됨</text>
+    <rect x="90" y="0" width="14" height="14" rx="3" fill="#fef3c7" stroke="#d97706"/><text x="110" y="12" class="al">더미·임시 구현</text>
+    <rect x="220" y="0" width="14" height="14" rx="3" fill="#e0e7ff" stroke="#4f46e5"/><text x="240" y="12" class="al">LLM 단계에서 구현</text>
+    <line x1="0" y1="34" x2="34" y2="34" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/><text x="42" y="38" class="al">질의(RAG) 흐름</text>
+    <line x1="170" y1="34" x2="204" y2="34" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arr)"/><text x="212" y="38" class="al">색인·평가 흐름</text>
+  </g>
+
+  <!-- ================= Zone A : 사용자 ================= -->
+  <rect x="40" y="120" width="230" height="760" rx="14" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="58" y="150" class="zt">사용자 영역</text>
+  <text x="58" y="170" class="zs">브라우저는 Core만 호출</text>
+  <rect x="60" y="195" width="190" height="96" rx="10" class="box"/>
+  <text x="76" y="222" class="bt">Web (kl-web)</text>
+  <text x="76" y="244" class="bs">React · TypeScript</text>
+  <text x="76" y="264" class="bs">질의 · 지식 · 문서함 화면</text>
+  <rect x="60" y="330" width="190" height="96" rx="10" class="box"/>
+  <text x="76" y="357" class="bt">HTTPS Reverse Proxy</text>
+  <text x="76" y="379" class="bs">외부 요청의 유일한 진입점</text>
+  <text x="76" y="399" class="bs">AI·모델 포트는 비공개</text>
+  <line x1="155" y1="291" x2="155" y2="326" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+
+  <!-- ================= Zone B : Core ================= -->
+  <rect x="310" y="120" width="380" height="760" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+  <text x="328" y="150" class="zt">Spring Core (kl-core)</text>
+  <text x="328" y="170" class="zs">권한 판단 · 검색 SQL · 업무 원장 소유</text>
+
+  <rect x="330" y="190" width="340" height="88" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="346" y="216" class="bt">권한 판단 · AuthzGate</text>
+  <text x="346" y="238" class="bs">요청마다 허용 acl_id 계산 (resource_policies)</text>
+  <text x="346" y="258" class="bs">policy_epoch로 권한 변경 즉시 반영</text>
+
+  <rect x="330" y="292" width="340" height="108" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="346" y="318" class="bt">하이브리드 검색 SQL</text>
+  <text x="346" y="340" class="bs">PostgreSQL FTS + pgvector를 한 SQL로 실행</text>
+  <text x="346" y="360" class="bs">ACL 사전 필터 → RRF 결합</text>
+  <text x="346" y="380" class="bs">현재: 해시 임베딩·규칙 재정렬 (교체 예정)</text>
+
+  <rect x="330" y="414" width="340" height="108" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="346" y="440" class="bt">근거 권한 재검사 3회</text>
+  <text x="346" y="462" class="bs">① Reranker 전달 직전  ② LLM 전달 직전</text>
+  <text x="346" y="482" class="bs">③ 응답 직전 · 권한 잃은 근거는 재구성/거절</text>
+  <text x="346" y="502" class="bs">사유 코드 ACL_CHANGED · 응답 감사 기록</text>
+
+  <rect x="330" y="536" width="340" height="88" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="346" y="562" class="bt">Core worker (outbox)</text>
+  <text x="346" y="584" class="bs">파싱·색인 작업 상태 · 재시도 · lease</text>
+  <text x="346" y="604" class="bs">색인 활성화는 Core만 결정</text>
+
+  <rect x="330" y="638" width="340" height="108" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="346" y="664" class="bt">모델 registry · 평가 관문</text>
+  <text x="346" y="686" class="bs">승인 모델·프롬프트·파이프라인 버전</text>
+  <text x="346" y="706" class="bs">PASS 평가 실행이 있어야 활성화</text>
+  <text x="346" y="726" class="bs">롤백은 과거 활성 버전으로만 즉시</text>
+
+  <rect x="330" y="760" width="340" height="100" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="346" y="786" class="bt">생성 계약 호출부 (AI 클라이언트)</text>
+  <text x="346" y="808" class="bs">서비스 토큰 + 요청 nonce + 만료 시각</text>
+  <text x="346" y="828" class="bs">P2-1: 질문·청크 키 전달, MODEL 모드 허용</text>
+  <text x="346" y="848" class="bs">EKL_AI_ENABLED · EKL_AI_BASE_URL</text>
+
+  <!-- Proxy -> Core -->
+  <path d="M250,378 L300,378 L300,234 L326,234" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+
+  <!-- ================= Zone C : AI ================= -->
+  <rect x="730" y="120" width="380" height="760" rx="14" fill="#f5f3ff" stroke="#a78bfa"/>
+  <text x="748" y="150" class="zt">FastAPI AI (kl-ai)</text>
+  <text x="748" y="170" class="zs">내부 전용 127.0.0.1:8001 · 권한 판단·검색 SQL 없음</text>
+
+  <rect x="750" y="190" width="340" height="74" rx="10" fill="#dcfce7" stroke="#16a34a"/>
+  <text x="766" y="216" class="bt">/internal/parse</text>
+  <text x="766" y="238" class="bs">PDF·DOCX·TXT → 쪽·문단 위치가 있는 텍스트</text>
+
+  <rect x="750" y="278" width="340" height="74" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="766" y="304" class="bt">/internal/embed · /internal/tokenize</text>
+  <text x="766" y="326" class="bs">청크·질의 임베딩(bge-m3) · Kiwi 형태소 토큰</text>
+
+  <rect x="750" y="366" width="340" height="74" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="766" y="392" class="bt">/internal/rerank</text>
+  <text x="766" y="414" class="bs">후보 청크를 질문 관련도로 재정렬</text>
+
+  <rect x="750" y="454" width="340" height="128" rx="10" fill="#fef3c7" stroke="#d97706"/>
+  <text x="766" y="480" class="bt">/internal/generate</text>
+  <text x="766" y="502" class="bs">현재 DUMMY 응답 → 모델 어댑터로 교체</text>
+  <text x="766" y="522" class="bs">시스템 지시 · 문서/VOC를 데이터로 격리</text>
+  <text x="766" y="542" class="bs">출력 필터(외부 URL·이미지 제거)</text>
+  <text x="766" y="562" class="bs">문장별 인용 키 검증 · 근거 없으면 거절</text>
+
+  <rect x="750" y="596" width="340" height="74" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="766" y="622" class="bt">/internal/evaluate</text>
+  <text x="766" y="644" class="bs">고정 평가셋 실행 · 지표를 MLflow에 기록</text>
+
+  <rect x="750" y="684" width="340" height="176" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="766" y="710" class="bt">모델 어댑터</text>
+  <text x="766" y="732" class="bs">registry에 있는 모델 이름만 호출</text>
+  <text x="766" y="752" class="bs">승인 endpoint(127.0.0.1)만 허용</text>
+  <text x="766" y="772" class="bs">cloud 모델·redirect 금지</text>
+  <text x="766" y="792" class="bs">fallback = 승인 내부 모델 또는 오류</text>
+  <text x="766" y="812" class="bs">동시 생성 1개 · context 4K~8K로 시작</text>
+  <text x="766" y="840" class="tag" fill="#4f46e5">TextGenerator 인터페이스 유지 (DUMMY ↔ MODEL)</text>
+
+  <!-- Core -> AI -->
+  <path d="M670,810 L710,810 L710,518 L746,518" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+  <path d="M670,346 L716,346 L716,315 L746,315" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+  <path d="M670,468 L724,468 L724,403 L746,403" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+  <path d="M670,580 L700,580 L700,227 L746,227" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+
+  <!-- ================= Zone D : 모델 런타임 ================= -->
+  <rect x="1150" y="120" width="410" height="560" rx="14" fill="#fff7ed" stroke="#fb923c"/>
+  <text x="1168" y="150" class="zt">로컬 모델 런타임</text>
+  <text x="1168" y="170" class="zs">Ollama · 127.0.0.1:11434 · OLLAMA_NO_CLOUD=1</text>
+
+  <rect x="1170" y="190" width="370" height="150" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="1186" y="216" class="bt">생성 모델 (GENERATION)</text>
+  <text x="1186" y="240" class="bs">초기: Qwen3-8B 4bit (약 5GB, 실측 필요)</text>
+  <text x="1186" y="262" class="bs">비교: Qwen3-14B 4bit (약 9GB)</text>
+  <text x="1186" y="284" class="bs">비교: MoE gpt-oss-20b / Qwen3-30B-A3B (13~18GB)</text>
+  <text x="1186" y="310" class="tag" fill="#4f46e5">3점 비교 후 기본 모델 확정 · 예상 기본값 14B급</text>
+
+  <rect x="1170" y="354" width="370" height="96" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="1186" y="380" class="bt">임베딩 (EMBEDDING)</text>
+  <text x="1186" y="402" class="bs">bge-m3 · 1024차원 · 다국어</text>
+  <text x="1186" y="422" class="bs">모델 버전별 저장 (HNSW 1024 부분 색인)</text>
+
+  <rect x="1170" y="464" width="370" height="96" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="1186" y="490" class="bt">Reranker (RERANK)</text>
+  <text x="1186" y="512" class="bs">bge-reranker-v2-m3</text>
+  <text x="1186" y="532" class="bs">실행 런타임은 구축 검토에서 확정</text>
+
+  <rect x="1170" y="574" width="370" height="86" rx="10" fill="#e0e7ff" stroke="#4f46e5"/>
+  <text x="1186" y="600" class="bt">한국어 토큰화</text>
+  <text x="1186" y="622" class="bs">Kiwi 형태소 분석 → FTS 검색 토큰</text>
+  <text x="1186" y="642" class="bs">(AI 프로세스 안 라이브러리)</text>
+
+  <!-- AI -> runtime -->
+  <path d="M1090,760 L1125,760 L1125,265 L1166,265" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+  <path d="M1090,315 L1140,315 L1140,402 L1166,402" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+  <path d="M1090,403 L1132,403 L1132,512 L1166,512" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrB)"/>
+
+  <!-- device -->
+  <rect x="1150" y="700" width="410" height="180" rx="14" fill="#1e293b"/>
+  <text x="1170" y="730" font-size="17" font-weight="700" fill="#f8fafc">실행 장비 (개발·검증 PC)</text>
+  <text x="1170" y="756" font-size="13" fill="#cbd5e1">NVIDIA RTX Spark N1X · Blackwell GPU 6,144코어</text>
+  <text x="1170" y="778" font-size="13" fill="#cbd5e1">CPU 20코어 · 통합 메모리 64GB (GPU 가용 약 60GB)</text>
+  <text x="1170" y="800" font-size="13" fill="#cbd5e1">Windows 11 ARM64 + WSL2 Ubuntu 24.04 (aarch64)</text>
+  <text x="1170" y="822" font-size="13" fill="#cbd5e1">WSL 메모리 제한 12GB → 모델 배치 위치 검토 필요</text>
+  <text x="1170" y="852" font-size="12" fill="#fbbf24">설계서의 RTX 5080 16GB 기준을 이 장비로 다시 잰다</text>
+
+  <!-- ================= Bottom : 저장소·기록 ================= -->
+  <rect x="310" y="910" width="380" height="120" rx="14" fill="#ecfeff" stroke="#22d3ee"/>
+  <text x="328" y="940" class="bt">PostgreSQL 16 (pgvector + FTS)</text>
+  <text x="328" y="962" class="bs">업무 원장 · knowledge.chunks(acl_id)</text>
+  <text x="328" y="982" class="bs">chunk_embeddings · eval.eval_runs (판정 원장)</text>
+  <text x="328" y="1002" class="bs">ops.prompt_versions · pipeline_activations</text>
+  <line x1="500" y1="880" x2="500" y2="906" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)" marker-start="url(#arr)"/>
+
+  <rect x="40" y="910" width="230" height="120" rx="14" fill="#ecfeff" stroke="#22d3ee"/>
+  <text x="58" y="940" class="bt">내부 파일 저장</text>
+  <text x="58" y="962" class="bs">원본 문서 · 정제문</text>
+  <text x="58" y="982" class="bs">checksum manifest</text>
+  <line x1="306" y1="970" x2="274" y2="970" stroke="#475569" stroke-width="1.6" marker-end="url(#arr)"/>
+
+  <rect x="730" y="910" width="380" height="120" rx="14" fill="#ecfeff" stroke="#22d3ee"/>
+  <text x="748" y="940" class="bt">MLflow (로컬)</text>
+  <text x="748" y="962" class="bs">평가 지표 · 구성 · 아티팩트 기록</text>
+  <text x="748" y="982" class="bs">본문은 넣지 않음 · 외부 전송 없음</text>
+  <text x="748" y="1002" class="bs">판정은 DB(eval_runs)가 원장</text>
+  <line x1="920" y1="880" x2="920" y2="906" stroke="#475569" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arr)"/>
+
+  <rect x="1150" y="910" width="410" height="120" rx="14" fill="#fef2f2" stroke="#f87171"/>
+  <text x="1168" y="940" class="bt">외부 반출 차단 경계</text>
+  <text x="1168" y="962" class="bs">OLLAMA_NO_CLOUD=1 · 프로세스 outbound 차단</text>
+  <text x="1168" y="982" class="bs">모델 파일은 승인된 1회 다운로드 후 checksum 등록</text>
+  <text x="1168" y="1002" class="bs">localhost 호출만으로 '반출 없음'을 판단하지 않음</text>
+
+  <text x="40" y="1080" font-size="12.5" fill="#64748b">근거: plan/아키텍처설계서 5.2·5.5·5.6, review/remaining-development-2026-11-29 D3-1~D3-3, ai/app (parse 구현·generate DUMMY), 장비 실측(nvidia-smi, 2026-12-01)</text>
+</svg>

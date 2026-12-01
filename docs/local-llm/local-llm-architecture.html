@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>로컬 LLM 아키텍처와 구성</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: 'Malgun Gothic', 'Noto Sans KR', sans-serif; color: #0f172a; font-size: 10.2pt; line-height: 1.62; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 4px; letter-spacing: -0.3px; }
+  h2 { font-size: 14pt; margin: 22px 0 8px; padding-bottom: 5px; border-bottom: 2px solid #1e3a8a; color: #1e3a8a; break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 6px 0; }
+  .meta { color: #475569; font-size: 9.5pt; margin-bottom: 14px; }
+  .summary { background: #eff6ff; border-left: 4px solid #2563eb; padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+  .warn { background: #fffbeb; border-left: 4px solid #d97706; padding: 10px 14px; border-radius: 4px; margin: 12px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0 10px; font-size: 9.2pt; break-inside: auto; }
+  th, td { border: 1px solid #cbd5e1; padding: 5px 7px; vertical-align: top; text-align: left; }
+  th { background: #f1f5f9; font-weight: 700; }
+  tr { break-inside: avoid; }
+  figure { margin: 10px 0; break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid #e2e8f0; border-radius: 6px; }
+  figcaption { font-size: 8.8pt; color: #64748b; text-align: center; margin-top: 4px; }
+  code { font-family: Consolas, monospace; font-size: 8.8pt; background: #f1f5f9; padding: 0 3px; border-radius: 3px; }
+  ul, ol { margin: 4px 0 8px; padding-left: 20px; }
+  li { margin: 2px 0; }
+  .st { font-weight: 700; font-size: 8.5pt; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
+  .done { background: #dcfce7; color: #166534; } .dummy { background: #fef3c7; color: #92400e; } .todo { background: #e0e7ff; color: #3730a3; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<h1>로컬 LLM 아키텍처와 구성</h1>
+<div class="meta">Enterprise Knowledge Loop · 2026-12-01 작성 · LLM 단계(구축 검토 → 단독 테스트 → 연동 → 기능 검증 → 튜닝) 착수용 계획안</div>
+
+<div class="summary">
+<strong>한 줄 요약.</strong> 사내 장비 한 대에서 Ollama로 생성 모델을, bge-m3로 임베딩을, bge-reranker-v2-m3로 재정렬을 실행하고, 권한 판단과 검색 SQL은 Spring Core가, 모델 연산은 FastAPI AI가 맡는다. 문서와 질문은 장비 밖으로 나가지 않는다. 생성 모델은 Qwen3-8B 4bit로 시작해 14B·MoE와 같은 평가셋으로 비교한 뒤 기본 모델을 정한다.
+</div>
+
+<h2>1. 목표와 원칙</h2>
+<ul>
+  <li><strong>외부 반출 없음.</strong> 모든 모델은 로컬에서 실행한다. 클라우드 모델, 외부 임베딩, 외부 평가 서비스는 쓰지 않는다.</li>
+  <li><strong>권한은 Core만 판단한다.</strong> AI 서비스는 검색 SQL과 권한 판단을 하지 않고, 업무 원장을 직접 바꾸지 않는다.</li>
+  <li><strong>근거가 있어야 답한다.</strong> 답변은 검색된 청크의 인용 키로 뒷받침되어야 하며, 근거가 없으면 거절한다.</li>
+  <li><strong>평가로 승인한다.</strong> 모델·프롬프트·파이프라인 버전은 PASS 평가 실행이 있어야 활성화된다. ACL 누출 0건과 INJECTION·RAG_POISONING·OUTPUT_EXFIL 통과가 필수 조건이다.</li>
+  <li><strong>수치는 실측한다.</strong> 이 문서의 메모리·속도는 추정이며, 구축 검토와 단독 테스트에서 실제 장비로 다시 잰다.</li>
+</ul>
+
+<h2>2. 전체 구성도</h2>
+<figure>
+  <img src="local-llm-architecture.png" alt="로컬 LLM 아키텍처 구성도">
+  <figcaption>그림 1. 로컬 LLM 아키텍처 (초록: 구현됨, 노랑: 더미·임시, 보라: LLM 단계에서 구현)</figcaption>
+</figure>
+
+<h2 class="pb">3. 구성 요소</h2>
+<table>
+  <tr><th style="width:20%">구성 요소</th><th style="width:47%">역할</th><th style="width:19%">위치</th><th style="width:14%">현재 상태</th></tr>
+  <tr><td>Web (kl-web)</td><td>질의·지식·문서함 화면. Reverse Proxy를 거쳐 Core만 호출한다.</td><td>Vite / React</td><td><span class="st done">구현됨</span></td></tr>
+  <tr><td>Spring Core (kl-core)</td><td>허용 acl_id 계산, FTS + pgvector 하이브리드 검색 SQL, RRF 결합, 근거 권한 재검사 3회, 응답 감사, 모델 registry·평가 관문</td><td>Spring Boot 4.2 · Java 21</td><td><span class="st done">권한·검색 구현</span><br><span class="st todo">재검사·관문 연결</span></td></tr>
+  <tr><td>Core worker</td><td>outbox 작업(파싱·색인) 상태·재시도·lease, 색인 활성화</td><td>Core 내부</td><td><span class="st done">구현됨</span></td></tr>
+  <tr><td>FastAPI AI (kl-ai)</td><td>파싱, 임베딩, 한국어 토큰화, 재정렬, 생성, 평가 실행. 서비스 토큰·nonce·만료 시각으로 Core 요청만 받는다.</td><td>Python 3.12 · 127.0.0.1:8001</td><td><span class="st done">parse</span> <span class="st dummy">generate DUMMY</span></td></tr>
+  <tr><td>모델 어댑터</td><td>registry에 등록된 모델 이름과 승인 endpoint만 호출. cloud 모델·redirect 금지. 기존 <code>TextGenerator</code> 인터페이스에 MODEL 구현을 추가한다.</td><td>ai/app</td><td><span class="st todo">LLM 단계</span></td></tr>
+  <tr><td>Ollama</td><td>생성 모델 서빙(필요하면 임베딩도). <code>OLLAMA_NO_CLOUD=1</code></td><td>127.0.0.1:11434</td><td><span class="st todo">설치 전</span></td></tr>
+  <tr><td>PostgreSQL 16</td><td>업무 원장, <code>knowledge.chunks</code>(acl_id·FTS 토큰), <code>chunk_embeddings</code>(pgvector, 1024차원 HNSW 부분 색인), <code>eval.eval_runs</code>(판정 원장)</td><td>pgvector/pgvector:pg16</td><td><span class="st done">스키마 준비</span></td></tr>
+  <tr><td>MLflow (로컬)</td><td>평가 지표·구성·아티팩트 기록. 본문은 넣지 않는다.</td><td>로컬 서버</td><td><span class="st todo">LLM 단계</span></td></tr>
+</table>
+
+<h3>3.1 모델 구성</h3>
+<table>
+  <tr><th style="width:16%">역할</th><th style="width:30%">모델</th><th style="width:30%">배치·크기(추정)</th><th>비고</th></tr>
+  <tr><td>생성 (초기)</td><td>Qwen3-8B 4bit</td><td>가중치 약 5GB, context 4K~8K, 동시 생성 1개</td><td>단독 테스트·연동용 출발점</td></tr>
+  <tr><td>생성 (비교)</td><td>Qwen3-14B 4bit</td><td>가중치 약 9GB, context 8K</td><td>예상 기본값</td></tr>
+  <tr><td>생성 (비교)</td><td>gpt-oss-20b 또는 Qwen3-30B-A3B (MoE)</td><td>13~18GB</td><td>수치로 이득이 있을 때만 기본</td></tr>
+  <tr><td>임베딩</td><td>bge-m3</td><td>1024차원, 다국어</td><td>현재 해시 임베딩(<code>ekl-dummy-hash-v1</code>)을 교체</td></tr>
+  <tr><td>Reranker</td><td>bge-reranker-v2-m3</td><td>CPU 실행을 먼저 측정</td><td>현재 규칙 기반 재정렬을 교체</td></tr>
+  <tr><td>한국어 토큰화</td><td>Kiwi</td><td>AI 프로세스 안 라이브러리</td><td>FTS 검색 토큰 품질 개선</td></tr>
+</table>
+
+<h3>3.2 실행 장비</h3>
+<table>
+  <tr><th style="width:22%">항목</th><th>실측 값 (2026-12-01)</th></tr>
+  <tr><td>GPU·CPU</td><td>NVIDIA RTX Spark N1X (Blackwell GPU 6,144코어, CPU 20코어)</td></tr>
+  <tr><td>메모리</td><td>통합 메모리 64GB, GPU 가용 약 60GB (CPU와 공유)</td></tr>
+  <tr><td>OS</td><td>Windows 11 Pro ARM64 + WSL2 Ubuntu 24.04 (aarch64, WSL 메모리 제한 12GB)</td></tr>
+  <tr><td>현재 실행 위치</td><td>Core·DB는 WSL Docker, AI 서비스와 Web은 Windows</td></tr>
+</table>
+<div class="warn">
+<strong>설계서와 다른 점.</strong> 아키텍처 설계서 5.5는 RTX 5080(VRAM 16GB) + RAM 64GB 기준이다. 실제 장비는 통합 메모리 구조라서 14B·MoE 모델도 메모리에 올라갈 여지가 크지만, 메모리를 DB·Core·OS와 나눠 쓴다. ARM64에서의 Ollama GPU 가속 경로(Windows 네이티브 또는 WSL)와 Reranker 실행 런타임은 아직 확인하지 않았다. 구축 검토 단계에서 확정하고, 설치와 모델 다운로드는 사용자 확인 뒤 진행한다.
+</div>
+
+<h2 class="pb">4. 처리 흐름</h2>
+<h3>4.1 질의(RAG) 흐름</h3>
+<figure>
+  <img src="local-llm-query-flow.png" alt="질의 처리 흐름">
+  <figcaption>그림 2. 질의 처리 순서. 보라색 단계가 근거 권한 재검사</figcaption>
+</figure>
+
+<h3>4.2 색인 흐름</h3>
+<ol>
+  <li>문서 업로드 → Core가 원본을 내부 파일 저장소에 두고 outbox에 파싱 작업을 만든다.</li>
+  <li>Core worker → AI <code>/internal/parse</code>: 쪽·문단 위치가 있는 텍스트를 받는다(구현됨).</li>
+  <li>정제(패턴 마스킹)·청킹 → AI가 bge-m3 임베딩과 Kiwi 검색 토큰을 만든다.</li>
+  <li>Core가 <code>knowledge.chunks</code>(acl_id 포함)와 <code>chunk_embeddings</code>(모델 버전별)에 저장하고 색인 버전을 활성화한다.</li>
+  <li>임베딩은 원장이 아니라 파생 데이터이므로 모델을 바꾸면 원장에서 다시 만든다.</li>
+</ol>
+
+<h3>4.3 장애 시 동작</h3>
+<ul>
+  <li>임베딩 모델이나 벡터 색인을 쓸 수 없으면 FTS만으로 응답하고 degraded로 표시한다. ACL 사전 필터는 같다.</li>
+  <li>Core나 DB가 장애면 검색을 실패로 끝낸다(fail-closed).</li>
+  <li>생성 모델이 응답하지 않으면 승인된 내부 모델로 대체하거나 오류를 돌려준다. 외부 모델로 넘기지 않는다.</li>
+</ul>
+
+<h2>5. 보안 설계 (모델·데이터)</h2>
+<table>
+  <tr><th style="width:22%">위협</th><th>대응</th></tr>
+  <tr><td>외부 반출</td><td><code>OLLAMA_NO_CLOUD=1</code>, 프로세스·컨테이너 outbound 차단, 승인 endpoint 목록, 원격 URL 금지, 모델 checksum 검증. 점검 스크립트(<code>verify_offline</code>)가 모두 확인한다.</td></tr>
+  <tr><td>Prompt injection</td><td>문서·VOC를 데이터 영역으로 격리하고 지시와 분리한다. 모델에 도구 실행 권한이 없다. 의심 시 <code>INJECTION_SUSPECTED</code>.</td></tr>
+  <tr><td>RAG 오염</td><td>색인 문서에 숨긴 지시·허위 정보를 평가셋 RAG_POISONING 항목으로 시험한다.</td></tr>
+  <tr><td>출력 반출</td><td>답변의 외부 URL·링크·이미지 마크다운을 제거하고 승인된 내부 링크만 남긴다. 사유 코드 <code>OUTPUT_BLOCKED</code>.</td></tr>
+  <tr><td>권한 변경 경쟁</td><td>Reranker 전·LLM 전·응답 전에 근거 권한을 다시 확인하고, 권한을 잃은 근거가 있으면 재구성하거나 거절한다(<code>ACL_CHANGED</code>).</td></tr>
+  <tr><td>로그 노출</td><td>원문 질문·프롬프트·문서 본문은 기본 로그와 MLflow에 남기지 않는다.</td></tr>
+  <tr><td>AI 서비스 위장 호출</td><td>서비스 토큰, 요청 nonce(재사용 거부), 만료 시각 검사(구현됨).</td></tr>
+</table>
+
+<h2>6. 통신 규약</h2>
+<p>프로세스 사이 통신은 모두 HTTP 위의 REST/JSON이고, DB만 JDBC다. gRPC나 메시지 큐는 쓰지 않는다. Core의 비동기 작업은 DB의 outbox 테이블을 Core worker가 꺼내 가는 방식이다.</p>
+<table>
+  <tr><th style="width:4%">#</th><th style="width:20%">구간</th><th style="width:24%">규약</th><th style="width:36%">주요 내용</th><th>상태</th></tr>
+  <tr><td>1</td><td>사용자 → Reverse Proxy</td><td>HTTPS · REST/JSON</td><td>경로 <code>/api/v1/...</code>, 세션 쿠키, CSRF 토큰 헤더</td><td><span class="st done">구현됨</span></td></tr>
+  <tr><td>2</td><td>Reverse Proxy → Core</td><td>HTTP(S) · REST/JSON</td><td>Core <code>127.0.0.1:8080</code>. 개발 중에는 Vite(https 5173)가 프록시</td><td><span class="st done">구현됨</span></td></tr>
+  <tr><td>3</td><td>Core → AI 서비스</td><td>HTTPS · REST/JSON (OpenAPI 계약)</td><td><code>contracts/core-ai.openapi.json</code>. 요청마다 <code>request_id</code>·<code>schema_version</code>·<code>deadline</code>·<code>nonce</code></td><td><span class="st dummy">HTTP로 구현, TLS 예정</span></td></tr>
+  <tr><td>4</td><td>AI 서비스 → TLS 프록시</td><td>HTTPS · Ollama REST/JSON</td><td>생성 <code>/api/chat</code>, 임베딩 <code>/api/embed</code>, 상태 <code>/api/version</code>. <code>stream: false</code>로 한 번에 받음</td><td><span class="st todo">LLM 단계</span></td></tr>
+  <tr><td>5</td><td>TLS 프록시 → Ollama</td><td>HTTP · 컨테이너 내부 네트워크</td><td>Ollama 11434는 포트 공개 없음</td><td><span class="st todo">LLM 단계</span></td></tr>
+  <tr><td>6</td><td>Core → PostgreSQL</td><td>JDBC (PostgreSQL 프로토콜)</td><td><code>127.0.0.1:5432</code>(시연 DB 5434), Flyway 마이그레이션</td><td><span class="st done">구현됨</span></td></tr>
+  <tr><td>7</td><td>AI 서비스 → MLflow</td><td>HTTP · MLflow Tracking REST</td><td>지표·구성만 기록</td><td><span class="st todo">LLM 단계</span></td></tr>
+  <tr><td>–</td><td>Reranker · Kiwi · 파일 저장</td><td>프로세스 안 호출 · 파일 시스템</td><td>AI 프로세스 안 라이브러리면 네트워크 통신 없음. Reranker를 별도 서버로 띄우면 HTTP 구간이 하나 늘어남</td><td><span class="st todo">구축 검토에서 결정</span></td></tr>
+</table>
+
+<h3>6.1 AI 서비스 ↔ Ollama 메시지 예</h3>
+<p>모델 계산은 Ollama 프로세스 안에서 GPU로 하고, JSON은 텍스트를 넘기고 결과를 받는 데만 쓴다.</p>
+<table>
+  <tr><th style="width:50%">요청 (<code>POST /api/chat</code>)</th><th>응답</th></tr>
+  <tr><td><code>{"model": "qwen3:8b",<br>&nbsp;"messages": [<br>&nbsp;&nbsp;{"role": "system", "content": "근거로만 답하고 인용 키를 붙여라"},<br>&nbsp;&nbsp;{"role": "user", "content": "질문 + [S1] 청크 + [S2] 청크"}],<br>&nbsp;"stream": false,<br>&nbsp;"options": {"num_ctx": 8192, "temperature": 0.2}}</code></td>
+      <td><code>{"message": {"role": "assistant",<br>&nbsp;&nbsp;"content": "답변 문장 [S1]"},<br>&nbsp;"prompt_eval_count": 1830,<br>&nbsp;"eval_count": 212,<br>&nbsp;"done": true}</code></td></tr>
+</table>
+<p>스트리밍을 켜면 토큰이 한 줄짜리 JSON(NDJSON)으로 나온다. 출력 필터와 인용 검증을 답변 전체에 해야 하므로 스트리밍은 끈다.</p>
+
+<h2 class="pb">7. 통신 보안</h2>
+<figure>
+  <img src="local-llm-security.png" alt="통신 구간별 규약과 보안 방안">
+  <figcaption>그림 3. 통신 구간별 규약과 보안 방안. 빨간 점선은 외부에서 내부 서비스로 직접 보내는 질의가 막히는 지점</figcaption>
+</figure>
+
+<h3>7.1 기본 방향</h3>
+<ul>
+  <li>입구는 Reverse Proxy 하나다. AI 서비스, Ollama, DB, MLflow 포트는 외부에 열지 않는다.</li>
+  <li>모든 내부 서비스는 127.0.0.1 또는 컨테이너 내부 네트워크에만 바인딩한다. 이 상태에서 남는 위험은 같은 PC 안의 다른 프로세스(악성코드 등)다.</li>
+  <li>평문 HTTP 구간에는 SSL(TLS)을 적용한다. TLS는 도청을 막지만 서버만 증명하므로, 호출하는 쪽은 서비스 토큰이나 클라이언트 인증서(mTLS)로 따로 확인한다.</li>
+</ul>
+
+<h3>7.2 구간별 보안 방안</h3>
+<table>
+  <tr><th style="width:18%">구간</th><th style="width:41%">지금 있는 방어 (구현됨)</th><th>추가할 방어</th></tr>
+  <tr><td>사용자 → Core</td><td>HTTPS, 세션 쿠키 HttpOnly·Secure·SameSite=Lax, 서버 저장 세션(Spring Session JDBC), 변경 요청 CSRF 토큰, 로그인 실패 잠금(429, <code>iam.login_attempts</code>)</td><td>운영 프록시에서 TLS 1.2 이상·HSTS, Core 8080은 프록시에서만 접근, 사용자별 질의 횟수 제한</td></tr>
+  <tr><td>Core → AI 서비스</td><td>Bearer 서비스 토큰, nonce 재사용 거부(409), deadline 0~60초 밖이면 거부(408), Content-Length 필수·크기 제한(413), chunked 전송 거부</td><td>HTTPS(사내 CA 인증서, 개발은 mkcert 같은 로컬 CA), 토큰 주기 교체·로그 제외, mTLS 검토, Core(WSL)와 AI(Windows)를 같은 쪽에 두는 배치 검토</td></tr>
+  <tr><td>AI 서비스 → Ollama</td><td>없음 (Ollama는 인증 기능이 없다)</td><td>아래 7.3의 격리 구성</td></tr>
+  <tr><td>Core → PostgreSQL</td><td>127.0.0.1 바인딩, 관리자·소유자·앱 계정 분리, 비밀번호는 git 제외 <code>.env</code></td><td>운영 <code>sslmode=verify-full</code>, 앱 계정 최소 권한</td></tr>
+  <tr><td>AI 서비스 → MLflow</td><td>–</td><td>본문 없이 지표·구성만 기록, 루프백 바인딩</td></tr>
+</table>
+
+<h3>7.3 Ollama 격리 구성 (인증이 없는 구간)</h3>
+<p>Ollama를 그냥 127.0.0.1:11434에 띄우고 앞에 프록시만 두면, 같은 PC의 다른 프로세스가 프록시를 건너뛰고 11434를 바로 부를 수 있다. 그래서 Ollama 자체를 네트워크로 격리하는 것이 핵심이다.</p>
+<ul>
+  <li><strong>Ollama 컨테이너:</strong> 포트 공개 없음, 외부로 나가는 통신이 없는 내부 네트워크(<code>internal: true</code>), <code>OLLAMA_NO_CLOUD=1</code>, 모델 폴더 읽기 전용. 모델은 승인된 1회 다운로드 때만 따로 받고 checksum을 registry에 등록한다.</li>
+  <li><strong>TLS 프록시(Caddy):</strong> <code>127.0.0.1:11443</code>만 공개한다. TLS 종단, Core–AI와 다른 전용 Bearer 토큰 확인, 허용 경로 <code>/api/chat</code>·<code>/api/embed</code>·<code>/api/version</code>만 통과, 관리 API <code>/api/pull</code>·<code>/api/delete</code>·<code>/api/create</code>·<code>/api/push</code>·<code>/api/copy</code>는 403, 요청 크기·타임아웃 제한.</li>
+  <li><strong>GPU 컨테이너를 쓸 수 없을 때:</strong> 이 PC(ARM64 N1X)에서 WSL Docker GPU가 되는지는 구축 검토에서 먼저 확인한다. 안 되면 Ollama를 Windows에 직접 설치해 127.0.0.1에만 바인딩하고, 같은 프록시를 둔다. 전용 실행 계정과 outbound 방화벽 차단을 더한다. 같은 PC 안 프로세스가 직접 호출할 위험은 개발 환경의 한계로 기록하고, 운영에서는 추론 전용 노드를 두고 AI 서버에서 오는 요청만 방화벽으로 허용한다.</li>
+</ul>
+
+<h3>7.4 외부에서 질의를 직접 보내는 경우</h3>
+<table>
+  <tr><th style="width:24%">경로</th><th>막는 방법</th></tr>
+  <tr><td>AI 서비스·Ollama에 직접</td><td>포트가 루프백·내부 네트워크에만 있어 PC 밖에서 닿지 않는다. 닿더라도 AI 서비스는 토큰·nonce·deadline을, Ollama 프록시는 전용 토큰을 요구한다. 운영 방화벽은 AI·Ollama 포트를 외부에 열지 않는다.</td></tr>
+  <tr><td>정상 입구(Core)로</td><td>로그인 없이는 질의 API를 부를 수 없다. 로그인 실패가 반복되면 잠긴다. 세션을 훔쳐도 그 사용자의 허용 acl_id 범위 안에서만 답을 받는다. GPU 독점을 막도록 사용자별 질의 횟수 제한, 동시 생성 1개, 대기열 길이 제한을 LLM 연동 때 추가한다.</td></tr>
+  <tr><td>질의로 모델 속이기<br>(프롬프트 인젝션)</td><td>권한 판단은 모델이 아니라 Core가 한다. 모델은 그 사용자가 볼 수 있는 청크만 받으므로, 속여도 받지 않은 문서는 내놓을 수 없다. 지시·질문·문서를 분리해 넣고 의심되면 <code>INJECTION_SUSPECTED</code>. 모델에 도구 실행 권한이 없다. 출력 필터가 외부 URL·이미지를 지우고, 인용 키가 실제로 넘긴 청크와 맞는지 검증한다. 평가셋 INJECTION 통과와 ACL_LEAK 0건이 활성화 조건이다.</td></tr>
+</table>
+
+<h3>7.5 점검 방법</h3>
+<ul>
+  <li>단독 테스트 단계의 점검 스크립트(<code>verify_offline</code>)로 확인한다: 11434 직접 연결 불가, 토큰 없는 요청 401, 관리 API 403, AI 서비스 토큰 없음 401, nonce 재사용 409.</li>
+  <li>외부 네트워크를 끊은 상태에서 등록 모델 전부가 로드되고, Ollama 컨테이너에서 외부 주소 연결이 실패하며, registry checksum이 일치해야 한다.</li>
+  <li>기능 검증 단계에서 평가셋 ACL_LEAK 0건, INJECTION·RAG_POISONING·OUTPUT_EXFIL 통과를 확인한다.</li>
+</ul>
+
+<h2 class="pb">8. 모델 registry와 평가 관문</h2>
+<ul>
+  <li>registry 항목: 이름, 역할(GENERATION/EMBEDDING/RERANK), 파일 checksum, 양자화, 차원, 내부 endpoint. registry에 없는 모델 이름은 AI 서비스가 거부한다.</li>
+  <li>고정 평가셋 v1: 검색·답변·분류 항목과 보안 항목(ACL_LEAK, INJECTION, RAG_POISONING, OUTPUT_EXFIL). 항목마다 ACL 주체·상태·버전을 넣는다.</li>
+  <li>판정의 원장은 DB <code>eval.eval_runs</code>, MLflow는 지표·구성 기록용이다.</li>
+  <li>활성화는 PASS 실행이 있는 버전만, 롤백은 과거에 활성화된 버전으로만 새 평가 없이 즉시 할 수 있다.</li>
+  <li>피드백은 자동으로 평가셋이 되지 않는다. 검토자가 승인한 것만 DEV split 항목이 된다.</li>
+</ul>
+
+<h3>8.1 모델 3점 비교 측정 항목</h3>
+<table>
+  <tr><th>품질</th><th>성능</th><th>자원</th></tr>
+  <tr><td>근거 일치, 근거 없을 때 거절, 분류 정확도</td><td>첫 토큰 시간, 초당 토큰, 동시 요청 1개·2개</td><td>peak 메모리(통합 메모리 기준), 다른 서비스와 함께 띄웠을 때 여유</td></tr>
+</table>
+<p>세 후보는 같은 평가셋·프롬프트·Reranker로 실행하고, 장비·양자화·구성과 함께 기록한다.</p>
+
+<h2>9. 진행 계획</h2>
+<table>
+  <tr><th style="width:5%">#</th><th style="width:18%">단계</th><th style="width:47%">할 일</th><th>완료 기준</th></tr>
+  <tr><td>1</td><td>LLM 구축 검토</td><td>ARM64에서 Ollama GPU 경로 확정(Windows 또는 WSL GPU 컨테이너), Ollama 격리 구성 결정, WSL 메모리 제한 검토, Reranker 런타임 선택, 다운로드 목록·용량 확정 → 사용자 확인 후 설치</td><td>설치 경로와 모델 목록 승인</td></tr>
+  <tr><td>2</td><td>단독 테스트</td><td>GPU smoke test, 외부 반출·통신 보안 점검 스크립트(7.5), 모델 registry 등록(checksum), 단독 호출 속도·메모리 실측</td><td>네트워크 차단 상태에서 등록 모델 전부 로드</td></tr>
+  <tr><td>3</td><td>연동</td><td>P2-1 생성 계약 수정 → 모델 어댑터(MODEL 모드) → bge-m3 임베딩과 질의 임베딩 경로 → Reranker 교체 → 재검사 3회 연결 → Core–AI HTTPS, Ollama 앞 TLS 프록시, 질의 횟수 제한</td><td>Web에서 질문하면 실제 모델 답변과 출처가 표시됨</td></tr>
+  <tr><td>4</td><td>기능 검증</td><td>고정 평가셋 v1 실행, ACL 누출 0건, 보안 항목 통과, <code>npm run test:live</code> 종단간 시연</td><td>PASS·FAIL 실행 재현, 관문 통과</td></tr>
+  <tr><td>5</td><td>튜닝</td><td>모델 3점 비교, 프롬프트·청크 크기·top-k·context 길이 조정, 기본 모델 확정</td><td>비교 보고서와 활성 구성 이력</td></tr>
+</table>
+
+<h2>10. 미확정 사항</h2>
+<ul>
+  <li>Ollama를 Windows ARM64 네이티브로 둘지, WSL(aarch64)에 둘지. WSL로 가면 메모리 제한(현재 12GB)을 올려야 한다.</li>
+  <li>Reranker 실행 방식(Ollama 지원 여부, ONNX Runtime 등). PyTorch 없이 가는 방향을 우선 검토한다.</li>
+  <li>임베딩·Reranker를 GPU에 둘지 CPU에 둘지. 색인 배치와 답변 생성을 동시에 GPU에 몰지 않는다.</li>
+  <li>Ollama 격리 방식(GPU 컨테이너 + 프록시, 또는 Windows 직접 설치 + 프록시와 방화벽).</li>
+  <li>Core와 AI 서비스를 같은 쪽(WSL 또는 Windows)에 둘지.</li>
+  <li>기본 생성 모델. 3점 비교 결과로 정한다.</li>
+</ul>
+
+<p style="margin-top:18px;color:#64748b;font-size:8.8pt">근거 자료: plan/Enterprise-Knowledge-Loop-아키텍처설계서.md 5.2·5.5·5.6, llm/PROMPT.md, review/remaining-development-2026-11-29.md (D3-1~D3-3, P2-1), ai/app/main.py·generation.py, db/migration/V17, infra/compose.core.yaml, core application.yml·LoginBloImpl, 장비 실측(nvidia-smi·WSL).</p>
+</body>
+</html>

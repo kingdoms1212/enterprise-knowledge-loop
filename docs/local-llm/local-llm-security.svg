@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1400" width="1600" height="1400" font-family="'Malgun Gothic','Noto Sans KR',sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker><marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker><marker id="x" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker></defs>
+<rect width="1600" height="1400" fill="#f8fafc"/>
+<text x="40" y="52" font-size="28" font-weight="700" fill="#0f172a">통신 구간별 규약과 보안 방안</text>
+<text x="40" y="82" font-size="15" fill="#475569">입구는 Reverse Proxy 하나 · 내부 구간은 HTTPS + 서비스 토큰 · Ollama는 포트 비공개 내부 네트워크에 격리</text>
+<rect x="30" y="120" width="230" height="420" rx="14" fill="#f1f5f9" stroke="#94a3b8" stroke-dasharray="6 4"/>
+<text x="48" y="148" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">외부·사내 네트워크</text>
+<rect x="290" y="120" width="1280" height="420" rx="14" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="308" y="148" font-size="16" font-weight="700" fill="#0f172a" text-anchor="start">서버 호스트 · 루프백(127.0.0.1)과 방화벽 안쪽</text>
+<rect x="1220" y="170" width="330" height="210" rx="12" fill="#fef2f2" stroke="#f87171" stroke-width="1.5"/>
+<text x="1236" y="194" font-size="13.5" font-weight="700" fill="#b91c1c" text-anchor="start">격리 네트워크 (internal: true)</text>
+<text x="1236" y="214" font-size="12" font-weight="400" fill="#b91c1c" text-anchor="start">포트 공개 없음 · 외부로 나가는 통신 없음</text>
+<rect x="50" y="220" width="190" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="145.0" y="252" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">사용자 브라우저</text>
+<text x="145.0" y="278" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">Web (React)</text>
+<rect x="310" y="220" width="190" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="405.0" y="252" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">Reverse Proxy</text>
+<text x="405.0" y="278" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">HTTPS 443</text>
+<text x="405.0" y="299" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">유일한 입구</text>
+<rect x="545" y="220" width="200" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="645.0" y="252" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">Spring Core</text>
+<text x="645.0" y="278" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">로그인·권한·검색</text>
+<text x="645.0" y="299" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">127.0.0.1:8080</text>
+<rect x="795" y="220" width="200" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="895.0" y="252" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">FastAPI AI</text>
+<text x="895.0" y="278" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">127.0.0.1:8001</text>
+<text x="895.0" y="299" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">HTTPS</text>
+<rect x="1040" y="220" width="165" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="1122.5" y="252" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">TLS 프록시</text>
+<text x="1122.5" y="278" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">Caddy</text>
+<text x="1122.5" y="299" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">127.0.0.1:11443</text>
+<rect x="1245" y="230" width="290" height="130" rx="10" fill="#ffffff" stroke="#334155" stroke-width="1.3"/>
+<text x="1390.0" y="262" font-size="16" font-weight="700" fill="#0f172a" text-anchor="middle">Ollama</text>
+<text x="1390.0" y="288" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">11434 · 비공개</text>
+<text x="1390.0" y="309" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">OLLAMA_NO_CLOUD=1</text>
+<text x="1390.0" y="330" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">모델 폴더 읽기 전용</text>
+<line x1="242" y1="285" x2="306" y2="285" stroke="#2563eb" stroke-width="2.4" marker-end="url(#a)"/>
+<circle cx="275.0" cy="267" r="12" fill="#2563eb"/>
+<text x="275.0" y="271.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<line x1="502" y1="285" x2="541" y2="285" stroke="#2563eb" stroke-width="2.4" marker-end="url(#a)"/>
+<circle cx="522.5" cy="267" r="12" fill="#2563eb"/>
+<text x="522.5" y="271.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<line x1="747" y1="285" x2="791" y2="285" stroke="#2563eb" stroke-width="2.4" marker-end="url(#a)"/>
+<circle cx="770.0" cy="267" r="12" fill="#2563eb"/>
+<text x="770.0" y="271.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<line x1="997" y1="285" x2="1036" y2="285" stroke="#2563eb" stroke-width="2.4" marker-end="url(#a)"/>
+<circle cx="1017.5" cy="267" r="12" fill="#2563eb"/>
+<text x="1017.5" y="271.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<line x1="1207" y1="285" x2="1241" y2="285" stroke="#2563eb" stroke-width="2.4" marker-end="url(#a)"/>
+<circle cx="1225.0" cy="267" r="12" fill="#2563eb"/>
+<text x="1225.0" y="271.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<rect x="545" y="410" width="200" height="100" rx="10" fill="#ecfeff" stroke="#0891b2"/>
+<text x="645" y="442" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">PostgreSQL</text>
+<text x="645" y="466" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">127.0.0.1:5432</text>
+<text x="645" y="486" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">계정 3종 분리</text>
+<line x1="645" y1="352" x2="645" y2="405" stroke="#475569" stroke-width="2" marker-end="url(#g)"/>
+<circle cx="667" cy="380" r="12" fill="#475569"/>
+<text x="667" y="384.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">6</text>
+<rect x="795" y="410" width="200" height="100" rx="10" fill="#ecfeff" stroke="#0891b2"/>
+<text x="895" y="442" font-size="15" font-weight="700" fill="#0f172a" text-anchor="middle">MLflow</text>
+<text x="895" y="466" font-size="12.5" font-weight="400" fill="#334155" text-anchor="middle">로컬 · 지표만</text>
+<line x1="895" y1="352" x2="895" y2="405" stroke="#475569" stroke-width="2" marker-end="url(#g)"/>
+<circle cx="917" cy="380" r="12" fill="#475569"/>
+<text x="917" y="384.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">7</text>
+<path d="M150,500 C150,590 700,600 1380,600 L1380,364" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#x)"/>
+<path d="M150,500 C150,575 600,585 1018,585 L1018,330 L1001,330" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#x)"/>
+<circle cx="1018" cy="420" r="15" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<path d="M1012,414 L1024,426 M1024,414 L1012,426" stroke="#dc2626" stroke-width="2.5"/>
+<circle cx="1380" cy="380" r="15" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+<path d="M1374,374 L1386,386 M1386,374 L1374,386" stroke="#dc2626" stroke-width="2.5"/>
+<text x="160" y="625" font-size="13" font-weight="700" fill="#b91c1c" text-anchor="start">A. 외부에서 AI 서비스·Ollama로 직접 질의 → 포트에 닿지 않음 (루프백·비공개 포트·방화벽), 닿아도 토큰·nonce에서 거절</text>
+<rect x="40" y="670" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="62" cy="694" r="12" fill="#2563eb"/>
+<text x="62" y="698.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+<text x="82" y="699" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">사용자 → Reverse Proxy</text>
+<text x="56" y="726" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTPS(TLS 1.2+) · REST/JSON</text>
+<text x="56" y="752" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· HSTS · 세션 쿠키 HttpOnly·Secure·SameSite=Lax</text>
+<text x="56" y="774" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 변경 요청에 CSRF 토큰</text>
+<text x="56" y="796" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 로그인 실패 잠금(429)</text>
+<rect x="423" y="670" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="445" cy="694" r="12" fill="#2563eb"/>
+<text x="445" y="698.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+<text x="465" y="699" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">Reverse Proxy → Core</text>
+<text x="439" y="726" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTP/HTTPS · REST/JSON</text>
+<text x="439" y="752" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· Core 8080은 프록시에서만 접근</text>
+<text x="439" y="774" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 요청 크기·타임아웃 제한</text>
+<text x="439" y="796" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 사용자별 질의 횟수 제한(예정)</text>
+<rect x="806" y="670" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="828" cy="694" r="12" fill="#2563eb"/>
+<text x="828" y="698.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+<text x="848" y="699" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">Core → AI 서비스</text>
+<text x="822" y="726" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTPS · REST/JSON (OpenAPI 계약)</text>
+<text x="822" y="752" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 사내 CA 인증서 · 서비스 토큰(Bearer)</text>
+<text x="822" y="774" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· nonce 재사용 거부 · deadline 60초</text>
+<text x="822" y="796" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· Content-Length 필수 · 크기 제한 · mTLS 검토</text>
+<rect x="1189" y="670" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="1211" cy="694" r="12" fill="#2563eb"/>
+<text x="1211" y="698.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+<text x="1231" y="699" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">AI 서비스 → TLS 프록시</text>
+<text x="1205" y="726" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTPS · Ollama REST/JSON</text>
+<text x="1205" y="752" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· Core–AI와 다른 전용 토큰</text>
+<text x="1205" y="774" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 허용 경로: /api/chat · /api/embed · /api/version</text>
+<text x="1205" y="796" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 관리 API(pull·delete·create·push·copy) 403</text>
+<rect x="40" y="840" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="62" cy="864" r="12" fill="#2563eb"/>
+<text x="62" y="868.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">5</text>
+<text x="82" y="869" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">TLS 프록시 → Ollama</text>
+<text x="56" y="896" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTP · 컨테이너 내부 네트워크</text>
+<text x="56" y="922" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· Ollama 포트 공개 없음 · 프록시만 접근</text>
+<text x="56" y="944" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· outbound 차단 · OLLAMA_NO_CLOUD=1</text>
+<text x="56" y="966" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 모델 checksum 검증 · 폴더 읽기 전용</text>
+<rect x="423" y="840" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="445" cy="864" r="12" fill="#475569"/>
+<text x="445" y="868.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">6</text>
+<text x="465" y="869" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">Core → PostgreSQL</text>
+<text x="439" y="896" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">JDBC (PostgreSQL 프로토콜)</text>
+<text x="439" y="922" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 127.0.0.1 바인딩(구현됨)</text>
+<text x="439" y="944" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 관리자·소유자·앱 계정 분리</text>
+<text x="439" y="966" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 운영: sslmode=verify-full</text>
+<rect x="806" y="840" width="365" height="150" rx="10" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="828" cy="864" r="12" fill="#475569"/>
+<text x="828" y="868.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">7</text>
+<text x="848" y="869" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">AI 서비스 → MLflow</text>
+<text x="822" y="896" font-size="12.5" font-weight="700" fill="#1d4ed8" text-anchor="start">HTTP · MLflow Tracking REST</text>
+<text x="822" y="922" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 지표·구성만 기록, 본문 없음</text>
+<text x="822" y="944" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 루프백 바인딩 · 외부 전송 없음</text>
+<text x="822" y="966" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 판정 원장은 DB(eval_runs)</text>
+<rect x="1189" y="840" width="365" height="150" rx="10" fill="#fef2f2" stroke="#f87171"/>
+<circle cx="1211" cy="864" r="12" fill="#dc2626"/>
+<text x="1211" y="868.5" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">B</text>
+<text x="1231" y="869" font-size="14.5" font-weight="700" fill="#0f172a" text-anchor="start">질의로 모델 속이기 (인젝션)</text>
+<text x="1205" y="896" font-size="12.5" font-weight="700" fill="#b91c1c" text-anchor="start">공격: 정상 입구로 악의적 질문</text>
+<text x="1205" y="922" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 권한 판단은 Core · 모델은 허용 청크만 받음</text>
+<text x="1205" y="944" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 지시·질문·문서 분리 · 도구 실행 권한 없음</text>
+<text x="1205" y="966" font-size="12.5" font-weight="400" fill="#334155" text-anchor="start">· 출력 필터 · 인용 검증 · INJECTION 평가 통과</text>
+<rect x="40" y="1020" width="1520" height="140" rx="12" fill="#fffbeb" stroke="#d97706"/>
+<text x="60" y="1050" font-size="16" font-weight="700" fill="#92400e" text-anchor="start">남은 위험과 대응</text>
+<text x="60" y="1078" font-size="13" font-weight="400" fill="#78350f" text-anchor="start">· GPU 컨테이너가 이 PC(ARM64 N1X)에서 안 되면 Ollama를 Windows에 직접 설치 → 같은 PC 안 프로세스가 11434를 직접 부를 위험이 남음</text>
+<text x="60" y="1100" font-size="13" font-weight="400" fill="#78350f" text-anchor="start">   → 개발 환경 한계로 기록, Ollama 전용 실행 계정·outbound 방화벽 차단, 운영에서는 추론 전용 노드 + AI 서버만 허용하는 방화벽</text>
+<text x="60" y="1122" font-size="13" font-weight="400" fill="#78350f" text-anchor="start">· 사용자별 질의 횟수 제한은 아직 없음 → LLM 연동 때 rate limit · 동시 생성 1개 · 대기열 길이 제한 추가</text>
+<text x="60" y="1144" font-size="13" font-weight="400" fill="#78350f" text-anchor="start">· 지금 Core(WSL)–AI(Windows)는 TLS 없는 HTTP → LLM 연동 때 HTTPS 적용, 둘을 같은 쪽에 두는 배치 검토</text>
+<rect x="40" y="1185" width="1520" height="120" rx="12" fill="#f0fdf4" stroke="#16a34a"/>
+<text x="60" y="1215" font-size="16" font-weight="700" fill="#166534" text-anchor="start">점검 스크립트로 확인할 것 (verify_offline · 단독 테스트 단계)</text>
+<text x="60" y="1243" font-size="13" font-weight="400" fill="#14532d" text-anchor="start">· 11434에 직접 연결 불가 · 토큰 없는 요청 401 · 관리 API 403 · AI 서비스 토큰 없음 401 · nonce 재사용 409</text>
+<text x="60" y="1265" font-size="13" font-weight="400" fill="#14532d" text-anchor="start">· 외부 네트워크를 끊은 상태에서 등록 모델 전부 로드 · Ollama 컨테이너에서 외부 주소 연결 실패 · registry checksum 일치</text>
+<text x="60" y="1287" font-size="13" font-weight="400" fill="#14532d" text-anchor="start">· 평가셋 ACL_LEAK 0건 · INJECTION · RAG_POISONING · OUTPUT_EXFIL 통과</text>
+<text x="40" y="1370" font-size="12" font-weight="400" fill="#64748b" text-anchor="start">근거: ai/app/main.py(토큰·nonce·deadline·크기 제한), infra/compose.core.yaml(DB 127.0.0.1), application.yml(세션 쿠키), LoginBloImpl(로그인 잠금), 아키텍처설계서 5.5.5·5.6</text>
+</svg>

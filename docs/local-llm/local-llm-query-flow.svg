@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1184" width="1600" height="1184" font-family="'Malgun Gothic','Noto Sans KR',sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker><marker id="r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs>
+<rect width="1600" height="1184" fill="#f8fafc"/>
+<text x="40" y="52" font-size="28" font-weight="700" fill="#0f172a">로컬 LLM 질의(RAG) 처리 흐름</text>
+<text x="40" y="82" font-size="15" fill="#475569">권한 판단과 검색 SQL은 Core, 모델 연산은 AI, 모델 실행은 로컬 런타임 · 근거 권한은 세 번 다시 확인한다</text>
+<rect x="20" y="110" width="300" height="62" rx="12" fill="#f1f5f9" stroke="#94a3b8"/>
+<text x="170" y="138" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Web</text>
+<text x="170" y="160" text-anchor="middle" font-size="12.5" fill="#475569">사용자 화면</text>
+<line x1="170" y1="172" x2="170" y2="1124" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="410" y="110" width="300" height="62" rx="12" fill="#eff6ff" stroke="#60a5fa"/>
+<text x="560" y="138" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">Spring Core</text>
+<text x="560" y="160" text-anchor="middle" font-size="12.5" fill="#475569">권한·검색 SQL</text>
+<line x1="560" y1="172" x2="560" y2="1124" stroke="#60a5fa" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="810" y="110" width="300" height="62" rx="12" fill="#f5f3ff" stroke="#a78bfa"/>
+<text x="960" y="138" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">FastAPI AI</text>
+<text x="960" y="160" text-anchor="middle" font-size="12.5" fill="#475569">내부 전용</text>
+<line x1="960" y1="172" x2="960" y2="1124" stroke="#a78bfa" stroke-width="2" stroke-dasharray="4 5"/>
+<rect x="1210" y="110" width="300" height="62" rx="12" fill="#fff7ed" stroke="#fb923c"/>
+<text x="1360" y="138" text-anchor="middle" font-size="18" font-weight="700" fill="#0f172a">로컬 모델</text>
+<text x="1360" y="160" text-anchor="middle" font-size="12.5" fill="#475569">Ollama·bge-m3·Reranker</text>
+<line x1="1360" y1="172" x2="1360" y2="1124" stroke="#fb923c" stroke-width="2" stroke-dasharray="4 5"/>
+<line x1="176" y1="220" x2="552" y2="220" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="196" cy="206" r="12" fill="#2563eb"/><text x="196" y="210" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">1</text>
+<text x="375.0" y="211" text-anchor="middle" font-size="13.5" fill="#0f172a">질문 전송 (세션·CSRF)</text>
+<rect x="550" y="253" width="402" height="30" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="550" cy="268" r="13" fill="#0f172a"/><text x="550" y="273" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">2</text>
+<text x="570" y="273" font-size="13.5" fill="#0f172a" font-weight="400">사용자의 허용 acl_id 계산 · 요청 감사 시작</text>
+<line x1="566" y1="324" x2="952" y2="324" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="586" cy="310" r="12" fill="#2563eb"/><text x="586" y="314" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">3</text>
+<text x="770.0" y="315" text-anchor="middle" font-size="13.5" fill="#0f172a">질의 임베딩·토큰화 요청 (서비스 토큰 + nonce)</text>
+<line x1="966" y1="376" x2="1352" y2="376" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="986" cy="362" r="12" fill="#2563eb"/><text x="986" y="366" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">4</text>
+<text x="1170.0" y="367" text-anchor="middle" font-size="13.5" fill="#0f172a">bge-m3 질의 임베딩 · Kiwi 형태소 토큰</text>
+<line x1="954" y1="428" x2="568" y2="428" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#r)"/>
+<circle cx="586" cy="414" r="12" fill="#64748b"/><text x="586" y="418" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">5</text>
+<text x="770.0" y="419" text-anchor="middle" font-size="13.5" fill="#0f172a">질의 벡터(1024) · 검색 토큰 반환</text>
+<rect x="550" y="461" width="592" height="30" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="550" cy="476" r="13" fill="#0f172a"/><text x="550" y="481" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">6</text>
+<text x="570" y="481" font-size="13.5" fill="#0f172a" font-weight="400">FTS + pgvector 하이브리드 SQL · ACL 사전 필터 · RRF</text>
+<rect x="550" y="513" width="293" height="30" rx="8" fill="#e0e7ff" stroke="#4f46e5"/>
+<circle cx="550" cy="528" r="13" fill="#4f46e5"/><text x="550" y="533" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">7</text>
+<text x="570" y="533" font-size="13.5" fill="#4f46e5" font-weight="700">재검사 ① Reranker 전달 직전</text>
+<line x1="566" y1="584" x2="952" y2="584" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="586" cy="570" r="12" fill="#2563eb"/><text x="586" y="574" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">8</text>
+<text x="770.0" y="575" text-anchor="middle" font-size="13.5" fill="#0f172a">후보 청크 재정렬 요청</text>
+<line x1="966" y1="636" x2="1352" y2="636" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="986" cy="622" r="12" fill="#2563eb"/><text x="986" y="626" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">9</text>
+<text x="1170.0" y="627" text-anchor="middle" font-size="13.5" fill="#0f172a">bge-reranker-v2-m3 관련도 점수</text>
+<line x1="954" y1="688" x2="568" y2="688" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#r)"/>
+<circle cx="586" cy="674" r="12" fill="#64748b"/><text x="586" y="678" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">10</text>
+<text x="770.0" y="679" text-anchor="middle" font-size="13.5" fill="#0f172a">상위 N개 청크 반환</text>
+<rect x="550" y="721" width="443" height="30" rx="8" fill="#e0e7ff" stroke="#4f46e5"/>
+<circle cx="550" cy="736" r="13" fill="#4f46e5"/><text x="550" y="741" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">11</text>
+<text x="570" y="741" font-size="13.5" fill="#4f46e5" font-weight="700">재검사 ② LLM 전달 직전 (권한 잃으면 재구성·거절)</text>
+<line x1="566" y1="792" x2="952" y2="792" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="586" cy="778" r="12" fill="#2563eb"/><text x="586" y="782" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">12</text>
+<text x="770.0" y="783" text-anchor="middle" font-size="13.5" fill="#0f172a">생성 요청: 질문 · 청크 키 · 토큰 예산 · 프롬프트 버전</text>
+<line x1="966" y1="844" x2="1352" y2="844" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+<circle cx="986" cy="830" r="12" fill="#2563eb"/><text x="986" y="834" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">13</text>
+<text x="1170.0" y="835" text-anchor="middle" font-size="13.5" fill="#0f172a">시스템 지시 + 데이터 격리 프롬프트로 생성</text>
+<rect x="950" y="877" width="375" height="30" rx="8" fill="#ffffff" stroke="#cbd5e1"/>
+<circle cx="950" cy="892" r="13" fill="#0f172a"/><text x="950" y="897" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">14</text>
+<text x="970" y="897" font-size="13.5" fill="#0f172a" font-weight="400">출력 필터(외부 URL 제거) · 인용 키 검증</text>
+<line x1="954" y1="948" x2="568" y2="948" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#r)"/>
+<circle cx="586" cy="934" r="12" fill="#64748b"/><text x="586" y="938" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">15</text>
+<text x="770.0" y="939" text-anchor="middle" font-size="13.5" fill="#0f172a">답변 · citation_keys · usage · mode=MODEL</text>
+<rect x="550" y="981" width="320" height="30" rx="8" fill="#e0e7ff" stroke="#4f46e5"/>
+<circle cx="550" cy="996" r="13" fill="#4f46e5"/><text x="550" y="1001" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">16</text>
+<text x="570" y="1001" font-size="13.5" fill="#4f46e5" font-weight="700">재검사 ③ 응답 직전 · 응답 감사 기록</text>
+<line x1="554" y1="1052" x2="178" y2="1052" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#r)"/>
+<circle cx="196" cy="1038" r="12" fill="#64748b"/><text x="196" y="1042" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">17</text>
+<text x="375.0" y="1043" text-anchor="middle" font-size="13.5" fill="#0f172a">답변 + 출처 링크 표시</text>
+<text x="40" y="1160" font-size="12.5" fill="#64748b">임베딩·Reranker를 쓸 수 없으면 Core는 FTS만으로 응답하고 degraded로 표시한다(같은 ACL 사전 필터). Core·DB 장애면 실패로 끝낸다(fail-closed).</text>
+</svg>
