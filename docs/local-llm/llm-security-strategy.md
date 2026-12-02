@@ -80,7 +80,7 @@ canonical = 메서드 \n 경로 \n SHA-256(본문) \n 시각 \n nonce \n 모델 
 서명      = HMAC-SHA256(비밀키[key_id], canonical)
 
 X-EKL-Key-Id:    gen-2026-12
-X-EKL-Timestamp: 2026-12-01T07:10:47Z
+X-EKL-Timestamp: 1764573047   (Unix 초)
 X-EKL-Nonce:     6f1c…(UUID)
 X-EKL-Signature: base64(서명)
 ```

@@ -1,0 +1,60 @@
+# 로컬 LLM 런타임 (LLM 보안 전략 5장)
+#   AI 서비스 ──HTTPS + HMAC──▶ gateway(127.0.0.1:11443) ──llm-internal──▶ ollama(포트 공개 없음)
+# 실행: llm/scripts/llm.sh up   (.env와 인증서·모델 폴더는 llm/scripts에서 만든다)
+name: ekl-llm
+
+services:
+  ollama:
+    image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    environment:
+      OLLAMA_NO_CLOUD: "1"            # 클라우드 모델·원격 기능 차단
+      OLLAMA_HOST: "0.0.0.0:11434"    # 내부 네트워크 안에서만 들린다(ports 없음)
+      OLLAMA_MODELS: /models
+      OLLAMA_NOPRUNE: "1"             # 읽기 전용 모델 폴더를 정리하려 하지 않게
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "2"   # 생성 1 + 임베딩 1
+      OLLAMA_MAX_QUEUE: "8"
+      OLLAMA_KEEP_ALIVE: "30m"
+      OLLAMA_CONTEXT_LENGTH: "8192"   # 기본값이 메모리 기준 262144라 KV 캐시가 커진다. 게이트웨이 상한과 맞춘다
+    volumes:
+      - ${EKL_LLM_MODELS:?EKL_LLM_MODELS is required}:/models:ro
+    tmpfs:
+      - /root/.ollama
+      - /tmp
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    gpus: all
+    networks: [llm-internal]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  gateway:
+    build: ../gateway
+    image: ekl-llm-gateway:0.1.0
+    user: "10001:10001"              # 이미지 안 전용 사용자. gateway.key는 이 사용자만 읽는다
+    env_file: .env                    # EKL_GW_KEYS (git 제외)
+    environment:
+      EKL_GW_UPSTREAM: http://ollama:11434
+      EKL_GW_REGISTRY: /etc/ekl/registry.json
+    volumes:
+      - ../models/registry.json:/etc/ekl/registry.json:ro
+      - ${EKL_LLM_CERTS:?EKL_LLM_CERTS is required}:/run/certs:ro
+    ports:
+      - "127.0.0.1:11443:11443"       # 루프백만. 0.0.0.0 금지
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [llm-internal, llm-edge]
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+networks:
+  llm-internal:
+    internal: true                    # 외부로 나가는 경로가 없는 네트워크
+  llm-edge: {}

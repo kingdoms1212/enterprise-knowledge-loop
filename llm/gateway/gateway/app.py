@@ -1,0 +1,292 @@
+# 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+# [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
+"""Verification gateway in front of Ollama (LLM security strategy 5).
+
+Ollama has no authentication, so it lives on an internal network with no published port and this gateway is the only
+thing that can reach it. Every request must carry an HMAC signature over method, path, body hash, timestamp, nonce and
+model. Only chat, embed and version are forwarded; model management APIs never are.
+"""
+import asyncio
+import base64
+import binascii
+import json
+import logging
+import os
+import re
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, Response
+
+from . import signing
+
+log = logging.getLogger("ekl.gateway")
+
+NONCE_PATTERN = re.compile(r"^[A-Za-z0-9-]{16,128}$")
+CHAT_FIELDS = {"model", "messages", "stream", "options", "format", "keep_alive", "think"}
+EMBED_FIELDS = {"model", "input", "truncate", "options", "keep_alive", "dimensions"}
+MESSAGE_FIELDS = {"role", "content"}
+ROLES = {"system", "user", "assistant"}
+
+
+class Rejected(Exception):
+    def __init__(self, status: int, code: str):
+        self.status, self.code = status, code
+
+
+@dataclass(frozen=True)
+class Model:
+    name: str
+    role: str
+    context_max: int | None = None
+
+
+@dataclass
+class Config:
+    keys: dict[str, bytes]
+    models: dict[str, Model]
+    upstream: str = "http://ollama:11434"
+    max_body: int = 2_000_000
+    skew_seconds: int = 30
+    nonce_capacity: int = 100_000
+    max_predict: int = 2048
+    max_embed_inputs: int = 128
+    chat_concurrency: int = 1
+    chat_queue: int = 4
+    embed_concurrency: int = 2
+    embed_queue: int = 8
+    queue_wait_seconds: float = 30.0
+    chat_timeout_seconds: float = 180.0
+    embed_timeout_seconds: float = 60.0
+
+    @staticmethod
+    def from_env() -> "Config":
+        return Config(keys=parse_keys(os.environ.get("EKL_GW_KEYS", "")),
+                      models=load_registry(Path(os.environ.get("EKL_GW_REGISTRY", "/etc/ekl/registry.json"))),
+                      upstream=os.environ.get("EKL_GW_UPSTREAM", "http://ollama:11434"),
+                      chat_concurrency=int(os.environ.get("EKL_GW_CHAT_CONCURRENCY", "1")),
+                      chat_queue=int(os.environ.get("EKL_GW_CHAT_QUEUE", "4")),
+                      max_predict=int(os.environ.get("EKL_GW_MAX_PREDICT", "2048")))
+
+
+def parse_keys(raw: str) -> dict[str, bytes]:
+    """`key_id=base64secret[,key_id=base64secret]`. Two entries let a key rotate without downtime."""
+    keys = {}
+    for entry in filter(None, (part.strip() for part in raw.split(","))):
+        key_id, _, encoded = entry.partition("=")
+        try:
+            secret = base64.b64decode(encoded, validate=True)
+        except binascii.Error as error:
+            raise ValueError(f"key {key_id!r} is not base64") from error
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", key_id) or len(secret) < 32:
+            raise ValueError(f"key {key_id!r} needs a simple id and at least 32 random bytes")
+        keys[key_id] = secret
+    return keys
+
+
+def load_registry(path: Path) -> dict[str, Model]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {item["name"]: Model(item["name"], item["role"], item.get("context_max")) for item in data["models"]}
+
+
+class NonceStore:
+    def __init__(self, capacity: int):
+        self.capacity, self.expiry, self.lock = capacity, {}, Lock()
+
+    def remember(self, nonce: str, until: float) -> None:
+        now = time.time()
+        with self.lock:
+            for key in [key for key, expiry in self.expiry.items() if expiry <= now]:
+                del self.expiry[key]
+            if nonce in self.expiry:
+                raise Rejected(409, "REPLAYED_NONCE")
+            if len(self.expiry) >= self.capacity:
+                raise Rejected(503, "BUSY")
+            self.expiry[nonce] = until
+
+
+class Limiter:
+    """Bounded concurrency with a short queue: when the queue is full the caller gets 503 instead of waiting."""
+
+    def __init__(self, concurrency: int, queue: int, wait_seconds: float):
+        self.slots, self.queue, self.wait, self.waiting = asyncio.Semaphore(concurrency), queue, wait_seconds, 0
+
+    @asynccontextmanager
+    async def slot(self):
+        if self.slots.locked() and self.waiting >= self.queue:
+            raise Rejected(503, "BUSY")
+        self.waiting += 1
+        try:
+            await asyncio.wait_for(self.slots.acquire(), self.wait)
+        except TimeoutError as error:
+            raise Rejected(503, "BUSY") from error
+        finally:
+            self.waiting -= 1
+        try:
+            yield
+        finally:
+            self.slots.release()
+
+
+def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
+    if not config.keys:
+        raise ValueError("EKL_GW_KEYS is required")
+    nonces = NonceStore(config.nonce_capacity)
+    limiters = {"/api/chat": Limiter(config.chat_concurrency, config.chat_queue, config.queue_wait_seconds),
+                "/api/embed": Limiter(config.embed_concurrency, config.embed_queue, config.queue_wait_seconds)}
+    timeouts = {"/api/chat": config.chat_timeout_seconds, "/api/embed": config.embed_timeout_seconds,
+                "/api/version": 10.0}
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        async with httpx.AsyncClient(base_url=config.upstream, transport=transport, follow_redirects=False) as client:
+            app.state.client = client
+            yield
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+    @app.exception_handler(Rejected)
+    async def rejected(request: Request, error: Rejected):
+        log.info("rejected path=%s status=%s code=%s", request.url.path, error.status, error.code)
+        return JSONResponse({"detail": error.code}, error.status)
+
+    async def read_body(request: Request) -> bytes:
+        if "transfer-encoding" in request.headers:
+            raise Rejected(411, "CONTENT_LENGTH_REQUIRED")
+        length = request.headers.get("content-length", "")
+        if not length.isascii() or not length.isdecimal() or len(length) > 10:
+            raise Rejected(411, "CONTENT_LENGTH_REQUIRED")
+        if int(length) > config.max_body:
+            raise Rejected(413, "PAYLOAD_TOO_LARGE")
+        body = await request.body()
+        if len(body) != int(length):
+            raise Rejected(400, "INVALID_REQUEST")
+        return body
+
+    def verify(request: Request, body: bytes, model: str) -> tuple[str, str]:
+        headers = request.headers
+        key_id, timestamp = headers.get(signing.KEY_ID, ""), headers.get(signing.TIMESTAMP, "")
+        nonce, supplied = headers.get(signing.NONCE, ""), headers.get(signing.SIGNATURE, "")
+        if not (key_id and timestamp and nonce and supplied):
+            raise Rejected(401, "SIGNATURE_REQUIRED")
+        secret = config.keys.get(key_id)
+        if secret is None:
+            raise Rejected(401, "UNKNOWN_KEY")
+        if not timestamp.isdecimal() or abs(time.time() - int(timestamp)) > config.skew_seconds:
+            raise Rejected(401, "STALE_REQUEST")
+        if not NONCE_PATTERN.fullmatch(nonce):
+            raise Rejected(401, "INVALID_NONCE")
+        expected = signing.request_signature(secret, request.method, request.url.path, body, timestamp, nonce, model)
+        if not signing.matches(expected, supplied):
+            raise Rejected(401, "BAD_SIGNATURE")
+        nonces.remember(nonce, int(timestamp) + 2 * config.skew_seconds)
+        return key_id, nonce
+
+    def parse(body: bytes) -> dict:
+        try:
+            payload = json.loads(body)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise Rejected(400, "INVALID_JSON") from error
+        if not isinstance(payload, dict) or not isinstance(payload.get("model"), str):
+            raise Rejected(400, "INVALID_REQUEST")
+        return payload
+
+    def check_model(name: str, role: str) -> Model:
+        model = config.models.get(name)
+        if model is None or model.role != role:
+            raise Rejected(403, "MODEL_NOT_ALLOWED")
+        return model
+
+    def check_chat(payload: dict) -> dict:
+        if set(payload) - CHAT_FIELDS:
+            raise Rejected(400, "FIELD_NOT_ALLOWED")
+        if payload.get("stream") is not False:
+            raise Rejected(400, "STREAM_NOT_ALLOWED")
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or any(
+                not isinstance(item, dict) or set(item) - MESSAGE_FIELDS or item.get("role") not in ROLES
+                or not isinstance(item.get("content"), str) for item in messages):
+            raise Rejected(400, "INVALID_MESSAGES")
+        model = check_model(payload["model"], "GENERATION")
+        options = dict(payload.get("options") or {})
+        context = options.get("num_ctx")
+        if context is not None and (not isinstance(context, int) or context > (model.context_max or 8192)):
+            raise Rejected(400, "CONTEXT_TOO_LARGE")
+        predict = options.get("num_predict", config.max_predict)
+        if not isinstance(predict, int) or predict < 1 or predict > config.max_predict:
+            raise Rejected(400, "PREDICT_TOO_LARGE")
+        options["num_predict"] = predict
+        return {**payload, "options": options}
+
+    def check_embed(payload: dict) -> dict:
+        if set(payload) - EMBED_FIELDS:
+            raise Rejected(400, "FIELD_NOT_ALLOWED")
+        check_model(payload["model"], "EMBEDDING")
+        inputs = payload.get("input")
+        items = [inputs] if isinstance(inputs, str) else inputs
+        if not isinstance(items, list) or not items or len(items) > config.max_embed_inputs or any(
+                not isinstance(item, str) for item in items):
+            raise Rejected(400, "INVALID_INPUT")
+        return payload
+
+    async def forward(request: Request, path: str, key_id: str, nonce: str, payload: dict | None) -> Response:
+        started = time.monotonic()
+        client: httpx.AsyncClient = request.app.state.client
+        try:
+            if payload is None:
+                upstream = await client.get(path, timeout=timeouts[path])
+            else:
+                upstream = await client.post(path, json=payload, timeout=timeouts[path])
+        except httpx.TimeoutException as error:
+            raise Rejected(504, "UPSTREAM_TIMEOUT") from error
+        except httpx.HTTPError as error:
+            raise Rejected(502, "UPSTREAM_ERROR") from error
+        status = upstream.status_code if upstream.status_code < 500 else 502
+        content = upstream.content if upstream.status_code < 500 else b'{"detail":"UPSTREAM_ERROR"}'
+        log.info("forwarded path=%s model=%s key=%s status=%s ms=%d", path, (payload or {}).get("model", ""),
+                 key_id, status, (time.monotonic() - started) * 1000)
+        return Response(content, status, media_type="application/json", headers={
+            signing.RESPONSE_SIGNATURE: signing.response_signature(config.keys[key_id], nonce, status, content)})
+
+    @app.get("/healthz")
+    def healthz():
+        return {"status": "UP"}
+
+    @app.get("/api/version")
+    async def version(request: Request):
+        key_id, nonce = verify(request, b"", "")
+        return await forward(request, "/api/version", key_id, nonce, None)
+
+    @app.post("/api/chat")
+    async def chat(request: Request):
+        body = await read_body(request)
+        payload = parse(body)
+        key_id, nonce = verify(request, body, payload["model"])
+        checked = check_chat(payload)
+        async with limiters["/api/chat"].slot():
+            return await forward(request, "/api/chat", key_id, nonce, checked)
+
+    @app.post("/api/embed")
+    async def embed(request: Request):
+        body = await read_body(request)
+        payload = parse(body)
+        key_id, nonce = verify(request, body, payload["model"])
+        checked = check_embed(payload)
+        async with limiters["/api/embed"].slot():
+            return await forward(request, "/api/embed", key_id, nonce, checked)
+
+    @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
+    def blocked(path: str):
+        raise Rejected(403, "PATH_NOT_ALLOWED")
+
+    return app
+
+
+def main() -> FastAPI:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    return create_app(Config.from_env())
