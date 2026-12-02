@@ -10,13 +10,46 @@ PowerShell에서는 `.venv\Scripts\Activate.ps1`, Bash에서는 `source .venv/bi
 
 ```sh
 python -m pip install -r requirements.lock
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8001 --no-access-log
 ```
 
-서비스 시작 전에 `EKL_AI_SERVICE_TOKEN`을 설정하고 Core에도 같은 값을 전달합니다. Core에는 `EKL_AI_ENABLED=true`를 설정합니다.
+## 실행
 
-- `GET /health`는 서비스 인증 설정과 생성 모드를 확인합니다.
+AI 서비스는 HTTPS(`127.0.0.1:8001`)로만 뜹니다. 인증서와 키는 아래처럼 만듭니다. 값은 화면에 출력되지 않습니다.
+
+- 인증서: WSL에서 `llm/scripts/llm.sh certs` 다음 `llm/scripts/llm.sh ai-certs`. Windows `~/.ekl/certs/`에 `ca.crt`, `ai.crt`, `ai.key`가 생깁니다.
+- Core→AI 서명 키: `infra/.env`의 `EKL_AI_SIGNING_KEY`(`key_id=base64`, 32바이트 이상). Core와 AI 서비스가 같은 값을 씁니다.
+- AI→게이트웨이 서명 키: `llm/runtime/.env`의 `EKL_GW_KEYS` 첫 항목(`llm.sh keys`). Core→AI 키와 다른 키입니다.
+
+```powershell
+.\run.ps1           # MODEL 모드. 먼저 WSL에서 llm/scripts/llm.sh up
+.\run.ps1 -Dummy    # DUMMY 모드
+```
+
+Core에는 `EKL_AI_ENABLED=true`, `EKL_AI_BASE_URL=https://127.0.0.1:8001`, `EKL_AI_SIGNING_KEY`, `EKL_AI_CA_FILE`(`~/.ekl/certs/ca.crt`)을 설정합니다.
+
+| 환경 변수 | 기본값 | 설명 |
+|---|---|---|
+| `EKL_AI_SIGNING_KEY` | (필수) | Core 요청 서명 검증 키. 쉼표로 두 개를 주면 키를 끊김 없이 바꿀 수 있습니다 |
+| `EKL_AI_GENERATION_MODE` | `DUMMY` | `MODEL`이면 게이트웨이를 통해 로컬 LLM을 부릅니다 |
+| `EKL_LLM_GATEWAY_URL` | `https://127.0.0.1:11443` | 게이트웨이 주소. https만 허용합니다 |
+| `EKL_LLM_GATEWAY_CA` | (MODEL 필수) | 게이트웨이 인증서를 검증할 CA 파일 |
+| `EKL_LLM_GATEWAY_KEY` | (MODEL 필수) | 게이트웨이 서명 키 `key_id=base64` |
+| `EKL_LLM_GENERATION_MODEL` | registry의 첫 GENERATION | `llm/models/registry.json`에 있는 이름만 허용합니다 |
+| `EKL_AI_GENERATION_CONCURRENCY` / `_QUEUE` | `1` / `4` | 동시 생성 수와 대기열. 넘치면 바로 503 `GENERATION_BUSY` |
+
+## 보안 동작
+
+- **Core→AI:** 모든 `/internal` 요청은 `메서드\n경로\nSHA-256(본문)\n시각\nnonce`의 HMAC-SHA256 서명이 있어야 합니다. 서명 없음·틀림·본문 변조·30초 넘은 요청은 401, 같은 nonce는 409입니다. 본문의 deadline(최대 60초)과 nonce도 따로 검사합니다.
+- **AI→게이트웨이:** 요청마다 서명하고, 게이트웨이 CA로 TLS를 검증하고, 리다이렉트를 따르지 않습니다. 200 응답의 응답 서명이 맞지 않으면 버립니다. `stream:false`, `think:false`로 한 번에 받습니다.
+- **프롬프트:** 시스템 지시, 문서(`<sources>`), 질문(`<question>`)을 역할과 구분자로 나누고, 문서 안의 `</source>` 같은 구분자는 무력화합니다. 지시 무시·역할 변경 같은 문장이 문서나 질문에 있으면 `INJECTION_SUSPECTED`를 붙입니다.
+- **출력:** 이미지·링크·HTML·URL을 지우고 `OUTPUT_BLOCKED`를 붙입니다. 인용 키(`[s1]`)가 없거나 이번 요청에 없는 키면 답을 `근거 없음`으로 바꾸고 `NO_EVIDENCE`를 붙입니다.
+- **장애:** 모델 시간 초과는 504 `TIMEOUT`, 모델·게이트웨이 장애는 503 `MODEL_ERROR`입니다. 근거 없음으로 위장하지 않습니다.
+- **로그:** 질문·문서·답변은 남기지 않고 request_id, 모드, 프롬프트 버전, 토큰 수, flags, 지연 시간만 남깁니다.
+
+## 엔드포인트
+
+- `GET /health`는 서명 키 설정과 생성 모드를 확인합니다.
 - `POST /internal/parse`는 PDF·DOCX·UTF-8 TXT에서 페이지 또는 문단 위치가 있는 텍스트를 추출합니다.
-- `POST /internal/generate`는 LLM 연결 전에 동일한 HTTP 계약으로 `DUMMY` 응답을 반환합니다.
+- `POST /internal/generate`는 질문, 문맥, 출처 키, 토큰 예산, 프롬프트 버전을 받아 답변, 인용 키, 토큰 수, 모드, flags를 돌려줍니다.
 
-공유 계약은 [Core–AI OpenAPI](../contracts/core-ai.openapi.json)에 있습니다. `python -m pytest -q tests`는 인증·nonce·파싱·더미 생성·계약을 확인합니다.
+공유 계약은 [Core–AI OpenAPI](../contracts/core-ai.openapi.json)에 있습니다. `PYTHONPATH=".venv/deps;." python -m pytest -q tests`는 서명·nonce·파싱·생성 규칙·과부하·계약을 확인합니다.

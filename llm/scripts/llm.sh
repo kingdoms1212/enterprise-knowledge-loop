@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # 개발 내역: [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
+#           [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 # 로컬 LLM 런타임 관리 (WSL에서 실행)
 #   llm.sh certs    로컬 CA와 게이트웨이 인증서 생성 (운영은 사내 CA)
+#   llm.sh ai-certs [dir]  같은 CA로 AI 서비스 HTTPS 인증서 발급 (기본 Windows ~/.ekl/certs)
 #   llm.sh keys     게이트웨이 서명 키 생성 → runtime/.env (값은 출력하지 않음)
 #   llm.sh import   Windows Ollama에 받아 둔 모델을 sha256 검증 후 반입
 #   llm.sh up|down  런타임 시작·중지
@@ -30,6 +32,17 @@ case "${1:-}" in
     chmod 600 "$CA/ca.key" "$EKL_LLM_CERTS/gateway.key"; chmod 644 "$EKL_LLM_CERTS/ca.crt" "$EKL_LLM_CERTS/gateway.crt"
     sudo -n chown "$GATEWAY_UID:$GATEWAY_UID" "$EKL_LLM_CERTS/gateway.key"   # 게이트웨이 전용 사용자만 읽음
     echo "certs: $EKL_LLM_CERTS (AI 서비스는 ca.crt로 게이트웨이를 검증한다)";;
+  ai-certs)
+    # AI 서비스(Windows, 127.0.0.1:8001) HTTPS 인증서를 같은 로컬 CA로 발급한다. Core와 AI 서비스는 ca.crt로 검증한다.
+    CA="$HOME_DIR/ca"; [ -f "$CA/ca.key" ] || { echo "run certs first"; exit 1; }
+    OUT="${2:-/mnt/c/Users/$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r')/.ekl/certs}"; install -d "$OUT"
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=localhost" \
+      -keyout "$OUT/ai.key" -out "$CA/ai.csr" 2>/dev/null
+    printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$CA/san.ext"
+    openssl x509 -req -in "$CA/ai.csr" -CA "$CA/ca.crt" -CAkey "$CA/ca.key" -CAcreateserial -days 397 \
+      -extfile "$CA/san.ext" -out "$OUT/ai.crt" 2>/dev/null
+    rm -f "$CA/ai.csr" "$CA/san.ext" "$CA/ca.srl"; cp "$CA/ca.crt" "$OUT/ca.crt"; chmod 600 "$OUT/ai.key" 2>/dev/null || true
+    echo "ai certs: $OUT (ca.crt, ai.crt, ai.key)";;
   keys)
     ENV="$LLM/runtime/.env"
     [ -e "$ENV" ] && { echo "$ENV already exists; rotate by adding a second key id"; exit 1; }
@@ -46,5 +59,5 @@ case "${1:-}" in
   up)   compose up -d --build --wait;;
   down) compose down;;
   verify) python3 "$HERE/verify_offline.py";;
-  *) sed -n '3,9p' "$0"; exit 1;;
+  *) sed -n '4,11p' "$0"; exit 1;;
 esac

@@ -6,6 +6,7 @@ name: ekl-llm
 services:
   ollama:
     image: ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4
+    restart: unless-stopped   # WSL이 다시 켜지면 Docker(systemd)와 함께 올라온다
     environment:
       OLLAMA_NO_CLOUD: "1"            # 클라우드 모델·원격 기능 차단
       OLLAMA_HOST: "0.0.0.0:11434"    # 내부 네트워크 안에서만 들린다(ports 없음)
@@ -35,6 +36,7 @@ services:
   gateway:
     build: ../gateway
     image: ekl-llm-gateway:0.1.0
+    restart: unless-stopped
     user: "10001:10001"              # 이미지 안 전용 사용자. gateway.key는 이 사용자만 읽는다
     env_file: .env                    # EKL_GW_KEYS (git 제외)
     environment:

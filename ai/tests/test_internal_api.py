@@ -1,10 +1,13 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
+# [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 import base64
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 import json
+from json import dumps
 from pathlib import Path
+import time
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -13,12 +16,37 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 import pytest
 
+from app import signing
 from app.main import create_app
+
+
+KEY_ID, SECRET = "core-test", b"k" * 32
+
+
+class SignedClient:
+    """Signs every /internal request the way Core does (METHOD, PATH, sha256(body), timestamp, nonce)."""
+
+    def __init__(self, app):
+        self.raw = TestClient(app)
+
+    def post(self, path, json=None, *, secret=SECRET, key_id=KEY_ID, timestamp=None, nonce=None, sign=True,
+             tamper=False):
+        body = dumps(json).encode()
+        headers = {"content-type": "application/json"}
+        if sign:
+            timestamp = timestamp or str(int(time.time()))
+            nonce = nonce or str(uuid4())
+            headers.update({signing.KEY_ID: key_id, signing.TIMESTAMP: timestamp, signing.NONCE: nonce,
+                            signing.SIGNATURE: signing.request_signature(secret, "POST", path, body, timestamp,
+                                                                         nonce)})
+        if tamper:
+            body = body.replace(b"private", b"changed")
+        return self.raw.post(path, content=body, headers=headers)
 
 
 @pytest.fixture
 def client():
-    return TestClient(create_app("test-token"), headers={"Authorization": "Bearer test-token"})
+    return SignedClient(create_app({KEY_ID: SECRET}))
 
 
 def envelope():
@@ -85,14 +113,17 @@ def test_pdf_text_has_a_page_reference(client):
     }
 
 
-def test_dummy_generation_and_service_auth(client):
-    payload = {**envelope(), "context": ["private content"], "source_map": {"s1": "document"},
-               "token_budget": 10, "prompt_version_id": "demo"}
-    assert client.post("/internal/generate", json=payload, headers={"Authorization": ""}).status_code == 401
+def generation(**changes):
+    return {**envelope(), "question": "휴가 규정은?", "context": ["private content"],
+            "source_map": {"s1": "document"}, "token_budget": 10, "prompt_version_id": "demo", **changes}
+
+
+def test_dummy_generation(client):
+    payload = generation()
     assert client.post("/internal/generate", json=payload).json() == {
         "answer": "Dummy response", "citation_keys": ["s1"], "usage": {
             "input_tokens": 0, "output_tokens": 0,
-        }, "mode": "DUMMY",
+        }, "mode": "DUMMY", "flags": [],
     }
     payload["deadline"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     assert client.post("/internal/generate", json=payload).status_code == 408
@@ -101,7 +132,7 @@ def test_dummy_generation_and_service_auth(client):
 def test_shared_contract_matches_service_models():
     contract = json.loads((Path(__file__).resolve().parents[2] / "contracts" / "core-ai.openapi.json")
                           .read_text(encoding="utf-8"))
-    generated = create_app("test-token").openapi()
+    generated = create_app({KEY_ID: SECRET}).openapi()
     for path in ("/internal/parse", "/internal/generate"):
         expected = contract["paths"][path]["post"]
         actual = generated["paths"][path]["post"]

@@ -4,6 +4,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -41,6 +43,10 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 class DocumentQueryBloImpl implements DocumentQueryBlo {
     private static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
     private static final Pattern LINKS = Pattern.compile("(?i)(?:[a-z][a-z0-9+.-]*://|www\\.|\\]\\s*(?:\\(|\\[)|!\\[|<[^>]*>)");
+    private static final Pattern CITATIONS = Pattern.compile("\\[\\s*s\\d{1,3}(?:\\s*,\\s*s\\d{1,3})*\\s*]");
+    private static final Set<String> MODES = Set.of("DUMMY", "MODEL");
+    private static final String PROMPT_VERSION = "content-search-v1";
+    private static final int TOKEN_BUDGET = 512;
     private final LoginService login;
     private final AuthorizationService authorization;
     private final DocumentQueryDao dao;
@@ -92,7 +98,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         } else if (!stillAllowed(actor, session, hits)) {
             result = response(id, "DENIED", "ACL_CHANGED");
         } else {
-            result = generate(id, actor, session, hits, sent, degraded);
+            result = generate(id, actor, session, question, hits, sent, degraded);
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         var auditReason = scopes.isEmpty() ? "ALL_FILTERED" : result.outcomeReason();
@@ -101,7 +107,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         return result;
     }
 
-    private Response generate(UUID id, RequestActor actor, SessionContext session, List<Hit> hits,
+    private Response generate(UUID id, RequestActor actor, SessionContext session, String question, List<Hit> hits,
                               Map<String, Hit> sent, boolean degraded) {
         var adapter = generation.getIfAvailable();
         if (adapter == null) {
@@ -114,12 +120,18 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
             sourceMap.put(key, hit.version().toString());
         }
         try {
-            var result = adapter.generate(hits.stream().map(Hit::text).toList(), sourceMap, 256, "content-search-v1");
+            var result = adapter.generate(question, hits.stream().map(Hit::text).toList(), sourceMap, TOKEN_BUDGET,
+                    PROMPT_VERSION);
             if (!stillAllowed(actor, session, hits)) {
                 return response(id, "DENIED", "ACL_CHANGED");
             }
-            if (!"DUMMY".equals(result.mode()) || result.answer() == null || result.answer().isBlank()
-                    || LINKS.matcher(result.answer()).find()) {
+            var flags = result.flags() == null ? List.<String>of() : result.flags();
+            if (flags.contains("NO_EVIDENCE")) {
+                return response(id, "NO_EVIDENCE", "NO_EVIDENCE");
+            }
+            // The AI service already removes links; this second check stays in case it did not.
+            if (!MODES.contains(result.mode()) || result.answer() == null || result.answer().isBlank()
+                    || LINKS.matcher(CITATIONS.matcher(result.answer()).replaceAll("")).find()) {
                 return response(id, "FAILED", "OUTPUT_BLOCKED");
             }
             var keys = result.citationKeys();
@@ -127,11 +139,17 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
             }
             var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
-            return new Response(id, "ANSWERED", null, degraded, result.mode(), result.answer(), sources);
+            // The answer is still returned when links were removed or a source looked like an injection attempt;
+            // the reason is kept for audit and evaluation.
+            var reason = flags.contains("INJECTION_SUSPECTED") ? "INJECTION_SUSPECTED"
+                    : flags.contains("OUTPUT_BLOCKED") ? "OUTPUT_BLOCKED" : null;
+            return new Response(id, "ANSWERED", reason, degraded, result.mode(), result.answer(), sources);
         } catch (AiCallFailure failure) {
-            return "AI_INVALID_RESPONSE".equals(failure.getMessage())
-                    ? response(id, "CITATION_FAILED", "OUTPUT_BLOCKED")
-                    : response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
+            return switch (failure.getMessage()) {
+                case "AI_INVALID_RESPONSE" -> response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
+                case "AI_TIMEOUT" -> response(id, "TIMEOUT", "TIMEOUT");
+                default -> response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
+            };
         }
     }
 

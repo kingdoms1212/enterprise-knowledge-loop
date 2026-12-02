@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 // [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
+// [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -12,8 +13,20 @@ import { Chip, LoadingState, Notice } from '../../common/components/Feedback'
 import { formatDateTime } from '../../common/utils/dateTime'
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { queryDocuments } from '../../features/retrieval/api/documentQueryApi'
+import type { DocumentQueryResponse } from '../../features/retrieval/api/documentQueryApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession } from '../../features/session/model/session'
+
+const CITATION = /\[\s*(s\d{1,3}(?:\s*,\s*s\d{1,3})*)\s*\]/g
+
+/** The model cites with source keys ([s1]); the evidence list is numbered [1], [2] in citation order. */
+export function numberCitations(answer: string, sources: DocumentQueryResponse['sources']) {
+  const order = new Map(sources.map((source, index) => [source.citation_key, index + 1]))
+  return answer.replace(CITATION, (match, keys: string) => {
+    const numbers = keys.split(',').map((key) => order.get(key.trim()))
+    return numbers.every((number) => number != null) ? '[' + numbers.join(', ') + ']' : match
+  })
+}
 
 /** S06 문서·지식 질의 (design 08 evidence / no evidence / ACL changed). `?q=` comes from the header and home AI band. */
 export function DocumentQueryPage() {
@@ -84,7 +97,8 @@ function Query({ session }: { session: Session }) {
       </div>
       <div className="card__body stack">
         {result.degraded && <Notice tone="neutral">벡터 색인을 사용할 수 없는 근거에 키워드 검색을 적용했습니다.</Notice>}
-        <p className="refined-voc__body">{result.answer}</p>
+        {result.outcome_reason === 'OUTPUT_BLOCKED' && <Notice tone="neutral">답변에 포함된 외부 링크나 이미지를 보안 정책에 따라 제거했습니다.</Notice>}
+        <p className="refined-voc__body">{numberCitations(result.answer ?? '', result.sources)}</p>
         {result.sources.length > 0 && <div className="stack query-sources">
           <h2 className="field-label">근거 자료</h2>
           <ul className="inspector-list">{result.sources.map((source, index) => <li key={source.citation_key} id={'ev-' + (index + 1)} className="inspector-item">
@@ -124,6 +138,7 @@ function Query({ session }: { session: Session }) {
       <button type="button" className="btn btn--primary" onClick={() => ask(asked.current)}>다시 질문하기</button>
     </section>}
     {result && !answered && !noEvidence && !aclChanged && <Notice tone="warning" announce>
-      답변을 준비할 수 없습니다. 잠시 후 다시 질문해 주세요.</Notice>}
+      {result.status === 'TIMEOUT' ? '답변 생성 시간이 초과되었습니다. 잠시 후 다시 질문해 주세요.'
+        : '답변을 준비할 수 없습니다. 잠시 후 다시 질문해 주세요.'}</Notice>}
   </main>
 }

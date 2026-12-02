@@ -4,7 +4,7 @@
 // [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
 import { apiRequest } from '../../../common/api/client'
 
-type DocumentQueryResponse = {
+export type DocumentQueryResponse = {
   request_id: string
   status: string
   outcome_reason: string | null

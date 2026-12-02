@@ -27,8 +27,11 @@ ekl:
   blob-root: ${EKL_BLOB_ROOT:./var/blobs}
   ai:
     enabled: ${EKL_AI_ENABLED:false}
-    base-url: ${EKL_AI_BASE_URL:http://127.0.0.1:8001}
-    service-token: ${EKL_AI_SERVICE_TOKEN:}
+    base-url: ${EKL_AI_BASE_URL:https://127.0.0.1:8001}
+    # key_id=base64 (32+ bytes), the same value the AI service gets as EKL_AI_SIGNING_KEY
+    signing-key: ${EKL_AI_SIGNING_KEY:}
+    # CA certificate (PEM) that issued the AI service certificate
+    ca-file: ${EKL_AI_CA_FILE:}
     parse-poll-ms: ${EKL_AI_PARSE_POLL_MS:1000}
   # Development-only demo organization and sample VOCs. Never enable in production.
   demo:

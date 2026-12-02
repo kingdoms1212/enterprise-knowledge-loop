@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "EKL Core–AI internal API",
-    "version": "1"
+    "version": "1",
+    "description": "Served over HTTPS (local or internal CA). Every /internal request is signed with HMAC-SHA256: x-ekl-signature = base64(HMAC(secret[x-ekl-key-id], METHOD\nPATH\nsha256_hex(body)\nx-ekl-timestamp\nx-ekl-nonce)). Timestamp is Unix seconds within 30 s; a header nonce is accepted once. The body envelope nonce and deadline are checked as well."
   },
   "paths": {
     "/internal/parse": {
@@ -49,13 +50,13 @@
             }
           },
           "401": {
-            "description": "Invalid service token"
+            "description": "Missing, unknown, stale or invalid signature"
           },
           "408": {
             "description": "Invalid or expired deadline"
           },
           "409": {
-            "description": "Replayed nonce"
+            "description": "Replayed nonce (header or body)"
           },
           "411": {
             "description": "Content-Length required"
@@ -72,7 +73,8 @@
         },
         "security": [
           {
-            "serviceToken": []
+            "hmacKeyId": [],
+            "hmacSignature": []
           }
         ]
       }
@@ -121,13 +123,13 @@
             }
           },
           "401": {
-            "description": "Invalid service token"
+            "description": "Missing, unknown, stale or invalid signature"
           },
           "408": {
             "description": "Invalid or expired deadline"
           },
           "409": {
-            "description": "Replayed nonce"
+            "description": "Replayed nonce (header or body)"
           },
           "411": {
             "description": "Content-Length required"
@@ -136,12 +138,16 @@
             "description": "Request exceeds limits"
           },
           "503": {
-            "description": "Service temporarily unavailable"
+            "description": "GENERATION_BUSY (queue full), MODEL_BUSY or MODEL_ERROR"
+          },
+          "504": {
+            "description": "TIMEOUT (model did not answer in time)"
           }
         },
         "security": [
           {
-            "serviceToken": []
+            "hmacKeyId": [],
+            "hmacSignature": []
           }
         ]
       }
@@ -170,6 +176,12 @@
             "type": "string",
             "format": "uuid",
             "title": "Nonce"
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Question"
           },
           "context": {
             "items": {
@@ -206,6 +218,7 @@
           "schema_version",
           "deadline",
           "nonce",
+          "question",
           "context",
           "source_map",
           "token_budget",
@@ -236,6 +249,18 @@
               "MODEL"
             ],
             "title": "Mode"
+          },
+          "flags": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "NO_EVIDENCE",
+                "OUTPUT_BLOCKED",
+                "INJECTION_SUSPECTED"
+              ]
+            },
+            "type": "array",
+            "title": "Flags"
           }
         },
         "type": "object",
@@ -243,7 +268,8 @@
           "answer",
           "citation_keys",
           "usage",
-          "mode"
+          "mode",
+          "flags"
         ],
         "title": "GenerateResponse"
       },
@@ -450,9 +476,16 @@
       }
     },
     "securitySchemes": {
-      "serviceToken": {
-        "type": "http",
-        "scheme": "bearer"
+      "hmacKeyId": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-ekl-key-id"
+      },
+      "hmacSignature": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-ekl-signature",
+        "description": "Sent with x-ekl-timestamp and x-ekl-nonce; see info.description"
       }
     }
   }

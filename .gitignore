@@ -62,3 +62,4 @@ desktop.ini
 
 # ── 로컬 LLM 런타임 비밀: 서명 키
 /llm/runtime/.env
+/llm/runtime/compose.debug.yaml

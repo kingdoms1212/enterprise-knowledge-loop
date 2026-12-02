@@ -1,18 +1,38 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
+// [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 package com.ekl.core.ai;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpTimeoutException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.MessageDigest;
+import java.security.cert.CertificateFactory;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
+
 import com.ekl.common.document.port.DocumentParsingPort;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -21,25 +41,71 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.json.JsonMapper;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/**
+ * Core → AI service client. Every request goes over HTTPS (verified against the configured CA) and carries an
+ * HMAC-SHA256 signature over method, path, body hash, timestamp and nonce (LLM security strategy 4.3).
+ */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
 class InternalAiClient implements DocumentParsingPort, GenerationPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
+    public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
 
     private final RestClient client;
     private final JsonMapper json;
+    private final String keyId;
+    private final byte[] secret;
 
-    InternalAiClient(@Value("${ekl.ai.base-url}") String url, @Value("${ekl.ai.service-token}") String token,
-                     JsonMapper json) {
-        if (token.isBlank()) {
-            throw new IllegalArgumentException("EKL_AI_SERVICE_TOKEN is required");
+    @Autowired
+    InternalAiClient(@Value("${ekl.ai.base-url}") String url, @Value("${ekl.ai.signing-key}") String signingKey,
+                     @Value("${ekl.ai.ca-file:}") String caFile, JsonMapper json) {
+        this(url, signingKey, httpClient(url, caFile), json);
+    }
+
+    InternalAiClient(String url, String signingKey, HttpClient http, JsonMapper json) {
+        int separator = signingKey.indexOf('=');
+        byte[] decoded;
+        try {
+            decoded = separator > 0 ? Base64.getDecoder().decode(signingKey.substring(separator + 1)) : new byte[0];
+        } catch (IllegalArgumentException invalid) {
+            decoded = new byte[0];
         }
-        var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-                .version(HttpClient.Version.HTTP_1_1).connectTimeout(Duration.ofSeconds(3)).build());
-        factory.setReadTimeout(DEADLINE);
-        this.client = RestClient.builder().baseUrl(url).requestFactory(factory)
-                .defaultHeaders(headers -> headers.setBearerAuth(token)).build();
+        if (decoded.length < 32) {
+            throw new IllegalArgumentException("EKL_AI_SIGNING_KEY must be key_id=base64 with at least 32 bytes");
+        }
+        this.keyId = signingKey.substring(0, separator);
+        this.secret = decoded;
+        var factory = new JdkClientHttpRequestFactory(http);
+        factory.setReadTimeout(GENERATION_DEADLINE.plusSeconds(5));
+        this.client = RestClient.builder().baseUrl(url).requestFactory(factory).build();
         this.json = json;
+    }
+
+    private static HttpClient httpClient(String url, String caFile) {
+        if (!"https".equals(URI.create(url).getScheme())) {
+            throw new IllegalArgumentException("EKL_AI_BASE_URL must use https");
+        }
+        if (caFile.isBlank()) {
+            throw new IllegalArgumentException("EKL_AI_CA_FILE is required to verify the AI service certificate");
+        }
+        try (InputStream pem = Files.newInputStream(Path.of(caFile))) {
+            var trust = KeyStore.getInstance(KeyStore.getDefaultType());
+            trust.load(null, null);
+            int index = 0;
+            for (var certificate : CertificateFactory.getInstance("X.509").generateCertificates(pem)) {
+                trust.setCertificateEntry("ekl-ca-" + index++, certificate);
+            }
+            var managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            managers.init(trust);
+            var tls = SSLContext.getInstance("TLS");
+            tls.init(null, managers.getTrustManagers(), null);
+            return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).sslContext(tls)
+                    .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(3)).build();
+        } catch (IOException | GeneralSecurityException failure) {
+            throw new IllegalStateException("cannot load EKL_AI_CA_FILE", failure);
+        }
     }
 
     @Override
@@ -54,15 +120,17 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort {
     }
 
     @Override
-    public GeneratedAnswer generate(List<String> context, Map<String, String> sourceMap, int tokenBudget,
-                                    String promptVersionId) {
-        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(DEADLINE), UUID.randomUUID());
+    public GeneratedAnswer generate(String question, List<String> context, Map<String, String> sourceMap,
+                                    int tokenBudget, String promptVersionId) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("question", question);
         data.put("context", context);
         data.put("source_map", sourceMap);
         data.put("token_budget", tokenBudget);
         data.put("prompt_version_id", promptVersionId);
         var result = send("/internal/generate", data, GeneratedAnswer.class);
-        if (result.citationKeys() == null || !sourceMap.keySet().containsAll(result.citationKeys())) {
+        if (result.citationKeys() == null || result.flags() == null
+                || !sourceMap.keySet().containsAll(result.citationKeys())) {
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return result;
@@ -79,18 +147,40 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort {
 
     private <T> T send(String path, Map<String, Object> payload, Class<T> type) {
         try {
+            byte[] body = json.writeValueAsBytes(payload);
+            var timestamp = Long.toString(Instant.now().getEpochSecond());
+            var nonce = UUID.randomUUID().toString();
             var response = client.post().uri(path).contentType(MediaType.APPLICATION_JSON)
-                    .body(json.writeValueAsBytes(payload)).retrieve().body(type);
+                    .header("x-ekl-key-id", keyId).header("x-ekl-timestamp", timestamp)
+                    .header("x-ekl-nonce", nonce).header("x-ekl-signature", sign(path, body, timestamp, nonce))
+                    .body(body).retrieve().body(type);
             if (response == null) {
                 throw new AiCallFailure("AI_INVALID_RESPONSE", false);
             }
             return response;
         } catch (RestClientResponseException failure) {
             int status = failure.getStatusCode().value();
+            if (status == 504) {
+                throw new AiCallFailure("AI_TIMEOUT", true);
+            }
             boolean retryable = status == 408 || status == 429 || status >= 500;
             throw new AiCallFailure(retryable ? "AI_UNAVAILABLE" : "AI_REQUEST_REJECTED", retryable);
         } catch (RestClientException failure) {
-            throw new AiCallFailure("AI_UNAVAILABLE", true);
+            boolean timeout = NestedExceptionUtils.getMostSpecificCause(failure) instanceof HttpTimeoutException;
+            throw new AiCallFailure(timeout ? "AI_TIMEOUT" : "AI_UNAVAILABLE", true);
+        }
+    }
+
+    /** base64(HMAC-SHA256(secret, METHOD \n PATH \n sha256_hex(body) \n timestamp \n nonce)). */
+    String sign(String path, byte[] body, String timestamp, String nonce) {
+        try {
+            var digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));
+            var mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret, "HmacSHA256"));
+            var canonical = String.join("\n", "POST", path, digest, timestamp, nonce);
+            return Base64.getEncoder().encodeToString(mac.doFinal(canonical.getBytes(UTF_8)));
+        } catch (GeneralSecurityException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 }

@@ -2363,9 +2363,9 @@ class CoreBootstrapTest {
     static class DummyGenerationConfiguration {
         @Bean
         GenerationPort dummyGeneration() {
-            return (context, sources, tokenBudget, promptVersion) -> new GenerationPort.GeneratedAnswer(
+            return (question, context, sources, tokenBudget, promptVersion) -> new GenerationPort.GeneratedAnswer(
                     "Dummy response", sources.keySet().stream().limit(1).toList(),
-                    new GenerationPort.Usage(0, 0), "DUMMY");
+                    new GenerationPort.Usage(0, 0), "DUMMY", List.of());
         }
     }
 

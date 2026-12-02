@@ -43,7 +43,7 @@ com.ekl
 
 로컬 인증 계정의 `iam.users.login`은 재직의 `employee_no`와 일치해야 합니다. 비밀번호는 `iam.account_credentials`에 `{bcrypt}` 해시로 저장합니다. 변경 요청에는 세션 쿠키와 CSRF 헤더가 필요합니다. 로그인으로 세션이 바뀌면 새 CSRF 토큰을 조회합니다. 클라이언트는 HTTPS에서 Secure 세션 쿠키를 전송합니다.
 
-문서 파싱은 `common.document.port.DocumentParsingPort`의 HTTP 어댑터로 [내부 AI 서비스](../ai/README.md)에 연결됩니다. `EKL_AI_ENABLED=true`와 AI 서비스와 같은 `EKL_AI_SERVICE_TOKEN`을 설정하면 Core의 작업자가 업로드 outbox를 처리합니다. 기본 AI 주소는 `http://127.0.0.1:8001`이며 `EKL_AI_BASE_URL`로 바꿀 수 있습니다. 생성 인터페이스는 현재 더미 응답을 받습니다.
+문서 파싱은 `common.document.port.DocumentParsingPort`의 HTTP 어댑터로 [내부 AI 서비스](../ai/README.md)에 연결됩니다. `EKL_AI_ENABLED=true`, AI 서비스와 같은 `EKL_AI_SIGNING_KEY`(`key_id=base64`), AI 서비스 인증서를 발급한 CA 파일 `EKL_AI_CA_FILE`을 설정하면 Core의 작업자가 업로드 outbox를 처리합니다. Core는 HTTPS로만 연결하고 요청마다 HMAC 서명(메서드·경로·본문 해시·시각·nonce)을 붙입니다. 기본 AI 주소는 `https://127.0.0.1:8001`이며 `EKL_AI_BASE_URL`로 바꿀 수 있습니다. 생성은 AI 서비스의 모드(`DUMMY` 또는 로컬 LLM `MODEL`)를 따르고, Core는 질문과 출처 키를 넘긴 뒤 인용 키·링크·권한을 다시 확인합니다. 근거 없음은 `NO_EVIDENCE`, 모델 시간 초과는 `TIMEOUT`, 링크 제거·인젝션 의심은 답변의 `outcome_reason`으로 남습니다.
 
 게시된 문서는 `IndexRequested` 작업으로 파싱 결과를 페이지·문단 위치와 함께 PostgreSQL 키워드 색인에 저장합니다. 조직에 활성 파이프라인이 있어야 합니다. 비어 있으면 색인 작업이 대기 후 재시도하며, 예전에 파싱 상태만 넣은 버전은 실제 파싱 결과가 필요합니다.
 
@@ -125,7 +125,7 @@ docker run --rm --network host \
 
 - Web의 `/operations` 메뉴는 현재 업무 소속에서 운영 권한을 갖고 있을 때 표시됩니다. `RETRY_JOB`과 원본 변경 권한이 있는 사용자는 실패 작업을 재요청할 수 있습니다. `MANAGE_IDENTITY`는 폐지 부서 승계 신청·적용, `MANAGE_POLICY`는 정책 승인, `MANAGE_PIPELINE`은 평가 결과 조회·활성화·롤백에 사용합니다.
 - 개발용 벡터 경로는 `ops.model_versions`의 EMBEDDING 등록에 런타임 `ekl-dummy-hash-v1`, 차원 16~1024를 사용한 파이프라인과 PostgreSQL의 pgvector를 사용합니다. 실제 임베딩 모델의 등록 정보만으로 더미 벡터가 생성되지는 않습니다.
-- `EKL_AI_ENABLED=true`인 환경에서 파싱·색인 작업자가 시작됩니다. 실제 질의의 더미 생성도 Core–AI HTTP 계약을 사용합니다. 파이프라인 전환에는 같은 조직·버전의 HOLDOUT 평가 통과 결과가 필요합니다. 전환이나 롤백에 따른 재색인 대기 동안 조회할 수 있는 자료가 줄어들 수 있습니다.
+- `EKL_AI_ENABLED=true`인 환경에서 파싱·색인 작업자가 시작됩니다. 실제 질의의 생성도 Core–AI HTTPS 계약을 사용합니다. 파이프라인 전환에는 같은 조직·버전의 HOLDOUT 평가 통과 결과가 필요합니다. 전환이나 롤백에 따른 재색인 대기 동안 조회할 수 있는 자료가 줄어들 수 있습니다.
 
 ## 테스트
 
