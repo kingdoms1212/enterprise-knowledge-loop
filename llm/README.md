@@ -105,3 +105,19 @@ Core ──HTTPS + HMAC(키 A)──▶ AI 서비스 127.0.0.1:8001 ──HTTPS 
 
 - WSL이 유휴로 꺼지면 컨테이너도 멈춘다(Exited 0). 다시 켠 직후 첫 생성은 모델 적재로 오래 걸릴 수 있다(이번에 54초로 시간 초과 1회).
 - 질의 트랜잭션이 생성이 끝날 때까지 조직 검색 게이트(공유 잠금)를 잡는다. 생성 시간이 길어지면 검색 자격을 바꾸는 명령이 그동안 `ORGANIZATION_BUSY`가 된다. 생성 호출을 트랜잭션 밖으로 빼는 정리는 후속이다.
+
+## 6. 새 PC에서 구성 재현
+
+이 PC에서 손으로 한 설치·설정(.wslconfig, NVIDIA Container Toolkit, Docker 런타임, 모델 반입, 인증서·키)은 git에 남지 않는다. 아래 두 스크립트가 같은 상태를 다시 만든다. 여러 번 실행해도 되고, 이미 있는 것은 건너뛴다.
+
+| 순서 | 실행 위치 | 명령 | 하는 일 |
+|---|---|---|---|
+| 1 | Windows PowerShell (저장소 루트) | `.\llm\scripts\setup-windows.ps1` | `.wslconfig`(memory 24GB, mirrored) 확인·수정(백업 남김), Windows Ollama에 모델 원본 확인, `infra/.env`에 Core–AI 서명 키 생성, 이어서 WSL 구성 실행 |
+| 2 | (1에서 자동) WSL | `bash llm/scripts/setup-wsl.sh` | WSL2·systemd·Docker·GPU 점검 → NVIDIA Container Toolkit 설치와 Docker `nvidia` 런타임 → 모델 sha256 검증 반입 → 로컬 CA·게이트웨이·AI 서비스 인증서, 게이트웨이 키 → 기동, GPU 적재 확인 → `verify_offline` |
+| 3 | Windows PowerShell | `ai\run.ps1` | AI 서비스 HTTPS 기동 (MODEL) |
+
+- 점검만 하려면 `setup-windows.ps1 -CheckOnly` 또는 `setup-wsl.sh check`. 단계별로 `setup-wsl.sh toolkit|models|secrets|start`.
+- 미리 있어야 하는 것: Windows NVIDIA 드라이버(WSL 지원), WSL2 Ubuntu(`/etc/wsl.conf`에 `systemd=true`), WSL 안의 Docker Engine, Windows Ollama로 받아 둔 `qwen3:8b`·`bge-m3`(반입 후 Windows Ollama는 꺼도 된다).
+- `.wslconfig`를 고치면 스크립트가 멈추고 `wsl --shutdown` 후 다시 실행하라고 알려 준다.
+- 모델 버전이 registry의 sha256과 다르면 반입이 멈춘다. 다른 버전을 쓰려면 `llm/models/registry.json`을 먼저 갱신한다.
+- 디버깅용 Ollama 직접 포트는 `llm/runtime/compose.debug.yaml`(git 제외)로 따로 연다. 기본 구성에서는 열리지 않는다.
