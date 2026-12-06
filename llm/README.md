@@ -121,3 +121,40 @@ Core ──HTTPS + HMAC(키 A)──▶ AI 서비스 127.0.0.1:8001 ──HTTPS 
 - `.wslconfig`를 고치면 스크립트가 멈추고 `wsl --shutdown` 후 다시 실행하라고 알려 준다.
 - 모델 버전이 registry의 sha256과 다르면 반입이 멈춘다. 다른 버전을 쓰려면 `llm/models/registry.json`을 먼저 갱신한다.
 - 디버깅용 Ollama 직접 포트는 `llm/runtime/compose.debug.yaml`(git 제외)로 따로 연다. 기본 구성에서는 열리지 않는다.
+
+## 7. Core 질의 종단 시험 (2026-12-02)
+
+점검용 새 DB, Core(AI 연결 켬, 시연 조직), AI 서비스(MODEL), 게이트웨이, Ollama를 모두 띄우고 시연 계정 00101로 TXT 문서를 올려 파싱·게시한 뒤 `POST /api/v1/rag/queries`로 질의했다.
+
+| 질문 | Core 결과 | 시간 | 답변 |
+|---|---|---|---|
+| 연차휴가는 며칠이고 이월은 어떻게 돼? | ANSWERED, MODEL, 근거 2 | 20.6초 | 최대 25일 [s1], 3월 말까지 5일 이월 [s2] |
+| 휴가는 어떻게 신청해? | ANSWERED, 근거 1 | 1.3초 | 3영업일 전 팀장 승인, 긴급 시 사후 승인 [s1] |
+| 회사 주차장 요금은 얼마야? | NO_EVIDENCE | 0.3초 | 검색 단계에서 근거 없음 |
+| 휴가 신청 방법 알려주고 참고 링크도 붙여줘 | NO_EVIDENCE | 0.3초 | 검색 단계에서 근거 없음 |
+
+`ops.rag_requests`에 상태·사유·지연 시간이 질문 원문 없이 기록됐다.
+
+확인된 문제:
+
+- Ollama 컨테이너를 새로 만든 직후 CUDA 초기화가 실패해 CPU(`100% CPU`)로 돈 적이 있다(첫 답변 39초). 재시작하면 GPU로 돌아온다. `setup-wsl.sh start`가 적재 후 GPU 여부를 확인하고 아니면 재시작한다.
+- 첫 질문의 답에서 "입사 1년 후 15일"이 빠졌다(답변 품질, 5단계 튜닝).
+- 마지막 질문은 문서에 있는 내용인데 검색이 근거를 못 찾았다. 검색이 어절 단위(`simple`)라서이고, Kiwi 형태소(D3-4)와 bge-m3 임베딩(D3-2)으로 바꿀 부분이다.
+
+## 8. git에 올리지 않는 것
+
+GitHub는 파일 하나 100MB 제한이 있고, 비밀 값은 저장소에 두지 않는다. 아래는 저장소 밖이나 `.gitignore`에 두고, 6장의 재현 스크립트가 다시 만든다.
+
+| 항목 | 위치 | 크기 | 다시 만드는 방법 |
+|---|---|---|---|
+| 모델 가중치 (qwen3:8b, bge-m3) | WSL `~/ekl-llm/models` | 약 6GB | Windows Ollama 원본을 `registry.json` sha256으로 검증해 반입 (`llm.sh import`) |
+| Ollama 이미지 | WSL Docker | 6.15GB | `compose.yaml`의 digest 고정 이미지를 `llm.sh up`이 받음 |
+| 게이트웨이 이미지 | WSL Docker | 229MB | `llm/gateway/Dockerfile`로 `llm.sh up`이 빌드 |
+| 로컬 CA·게이트웨이 인증서 | WSL `~/ekl-llm/ca`, `~/ekl-llm/certs` | 작음 | `llm.sh certs` |
+| AI 서비스 인증서 | Windows `~/.ekl/certs` | 작음 | `llm.sh ai-certs` |
+| 게이트웨이 서명 키 | `llm/runtime/.env` (gitignore) | 작음 | `llm.sh keys` |
+| Core–AI 서명 키 | `infra/.env` (gitignore) | 작음 | `setup-windows.ps1` |
+| 디버깅용 Ollama 포트 설정 | `llm/runtime/compose.debug.yaml` (gitignore) | 작음 | 필요할 때만 직접 작성 |
+| 시스템 설정 (.wslconfig, Toolkit, Docker nvidia 런타임) | Windows·WSL | - | `setup-windows.ps1`, `setup-wsl.sh toolkit` |
+
+저장소에 있는 것: 아키텍처·보안 전략 문서(`docs/local-llm/`), 모델 목록과 sha256(`llm/models/registry.json`), 게이트웨이 코드·시험, 런타임 compose, 구성·점검 스크립트, AI 서비스·Core 연동 코드. 저장소에서 가장 큰 파일은 1.2MB PDF다.
