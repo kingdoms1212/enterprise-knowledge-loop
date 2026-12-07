@@ -41,7 +41,7 @@ async function shot(page: Page, name: string) {
 }
 
 async function signIn(browser: Browser, employee: string, department: RegExp) {
-  const context = await browser.newContext({ baseURL: base, ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
+  const context = await browser.newContext({ baseURL: base, ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })
   const page = await context.newPage()
   const seen = watch(page, [/GET \/api\/v1\/me → 401/, /GET \/api\/v1\/operations\/capabilities → 40[34]/])
   await page.goto('/login')

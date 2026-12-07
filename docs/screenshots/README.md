@@ -1,0 +1,23 @@
+# 실제 실행 화면 (2026-12-07)
+
+로컬 전체 스택(`scripts/local-stack.ps1`: Core, AI 서비스, 로컬 LLM qwen3:8b, Web)을 띄우고 `web/e2e/live.spec.ts` 실제 연동 점검(9/9 통과)이 진행 중에 찍은 화면이다. 모의 응답 없이 실제 API와 로컬 모델 답변이다. 1440×900, 2배 해상도. 제목 끝의 영숫자(예: mxd42m0c)는 점검 실행마다 붙는 구분값이다.
+
+| 파일 | 화면 | 계정·소속 |
+|---|---|---|
+| 00-main.png | 업무 현황 | 00101 고객지원팀 |
+| 03-triage.png | VOC 이슈 접수·분류 확정 | 00101 |
+| 04-in-progress.png | 이슈 처리(메인 부서 결정, 협업 대기) | 00101 |
+| 05-collab-view.png | 관련 부서 협업 요청 처리 | 관련 부서 |
+| 06-closed.png | 지식으로 남기기 종결 | 00101 |
+| 07a-drafter.png | 지식 초안 작성 | 00101 |
+| 07b-agreement.png | 관련 부서 합의 | 관련 부서 |
+| 07b-approver.png | 승인자 승인·게시 | 승인자 |
+| 07c-distribution.png | 게시 지식 추가 배포(공유 범위 안) | 승인자 |
+| 08-query.png | 문서·지식 질의, 로컬 LLM 답변과 인용 근거 | 00101 |
+| 08-no-evidence.png | 권한 밖 문서는 근거 없음 | 00105 영업팀 |
+| 02-work-sales.png | 내 업무 | 00105 영업팀 |
+| 09-inbox.png | 부서 지식함 | 수신 부서 |
+| 10-documents.png | 문서함(업로드·파싱 완료) | 00101 |
+| 11-operations.png | 운영 관리 | 운영 관리자 |
+
+다시 찍기: 스택을 띄운 뒤 `web`에서 `EKL_LIVE_URL=https://localhost:5173`, `EKL_LIVE_PASSWORD`(web/.env.local), `EKL_SHOTS=<폴더>`를 주고 `npm run test:live`.
