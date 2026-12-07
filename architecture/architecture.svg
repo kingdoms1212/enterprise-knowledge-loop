@@ -4,18 +4,18 @@
 <text x="32" y="147" font-size="16" font-weight="700" fill="#2f659e" text-anchor="start">권한을 바꾸면 재색인 없이 다음 질문부터 답과 근거가 바뀐다. 외부 AI 없음.</text>
 <rect x="32" y="177" width="14" height="14" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="53" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">업무 Core(파랑)</text>
-<rect x="162.0" y="177" width="14" height="14" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
-<text x="183.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">AI 서비스(보라)</text>
-<rect x="286.0" y="177" width="14" height="14" rx="12" fill="#fff7e8" stroke="#bf8a36" stroke-width="1.4"/>
-<text x="307.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">저장소·색인(주황)</text>
-<rect x="428.0" y="177" width="14" height="14" rx="12" fill="#edf8f0" stroke="#4a9662" stroke-width="1.4"/>
-<text x="449.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">로컬 모델(초록)</text>
-<rect x="554.0" y="177" width="14" height="14" rx="12" fill="#edf8f8" stroke="#40918f" stroke-width="1.4"/>
-<text x="575.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">사내 연동(청록)</text>
-<rect x="680.0" y="177" width="14" height="14" rx="12" fill="#f8fafc" stroke="#8b99a9" stroke-width="1.4" stroke-dasharray="6 5"/>
-<text x="701.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">고도화 인터페이스만(회색 점선)</text>
-<rect x="893.0" y="177" width="14" height="14" rx="12" fill="#fff6f5" stroke="#cf6862" stroke-width="1.4" stroke-dasharray="6 5"/>
-<text x="914.0" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">사용 안 함(빨강 점선)</text>
+<rect x="160.234375" y="177" width="14" height="14" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
+<text x="181.234375" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">AI 서비스(보라)</text>
+<rect x="284.453125" y="177" width="14" height="14" rx="12" fill="#fff7e8" stroke="#bf8a36" stroke-width="1.4"/>
+<text x="305.453125" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">저장소·색인(주황)</text>
+<rect x="425.78125" y="177" width="14" height="14" rx="12" fill="#edf8f0" stroke="#4a9662" stroke-width="1.4"/>
+<text x="446.78125" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">로컬 모델(초록)</text>
+<rect x="551.921875" y="177" width="14" height="14" rx="12" fill="#edf8f8" stroke="#40918f" stroke-width="1.4"/>
+<text x="572.921875" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">사내 연동(청록)</text>
+<rect x="678.0625" y="177" width="14" height="14" rx="12" fill="#f8fafc" stroke="#8b99a9" stroke-width="1.4" stroke-dasharray="6 5"/>
+<text x="699.0625" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">고도화 인터페이스만(회색 점선)</text>
+<rect x="891.515625" y="177" width="14" height="14" rx="12" fill="#fff6f5" stroke="#cf6862" stroke-width="1.4" stroke-dasharray="6 5"/>
+<text x="912.515625" y="190" font-size="13" font-weight="400" fill="#334155" text-anchor="start">사용 안 함(빨강 점선)</text>
 <rect x="320" y="218" width="1248" height="1440" rx="18" fill="#fcfdff" stroke="#a7b1be" stroke-dasharray="8 6"/>
 <text x="340" y="245" font-size="15" font-weight="700" fill="#334155" text-anchor="start">사내 온프렘 시스템</text>
 <rect x="32" y="263" width="260" height="348" rx="12" fill="#fff" stroke="#a4aeba" stroke-width="1.4"/>
@@ -47,12 +47,13 @@
 <path d="M299 1162 l15 15 m0 -15 l-15 15" stroke="#c64e4e" stroke-width="3"/>
 <rect x="32" y="1415" width="260" height="195" rx="12" fill="#fff" stroke="#a4aeba" stroke-width="1.4"/>
 <text x="48" y="1444" font-size="18" font-weight="700" fill="#20354d" text-anchor="start">실행 장비(개발)</text>
-<text x="48" y="1479.9" font-size="16" font-weight="400" fill="#475569" text-anchor="start">Ryzen 9800X3D · RAM 64GB ·</text>
-<text x="48" y="1504.7" font-size="16" font-weight="400" fill="#475569" text-anchor="start">RTX 5080 16GB</text>
-<text x="48" y="1533.5" font-size="16" font-weight="400" fill="#475569" text-anchor="start">Compose 단일 노드</text>
+<text x="48" y="1479.9" font-size="16" font-weight="400" fill="#475569" text-anchor="start">RTX Spark N1X · 통합 메모리</text>
+<text x="48" y="1504.7" font-size="16" font-weight="400" fill="#475569" text-anchor="start">64GB · SSD 1TB</text>
+<text x="48" y="1533.5" font-size="16" font-weight="400" fill="#475569" text-anchor="start">Windows 11 ARM64 + WSL2</text>
+<text x="48" y="1558.3" font-size="16" font-weight="400" fill="#475569" text-anchor="start">Docker 단일 노드</text>
 <rect x="342" y="263" width="555" height="110" rx="12" fill="#fff" stroke="#a4aeba" stroke-width="1.4"/>
 <text x="358" y="292" font-size="20" font-weight="700" fill="#20354d" text-anchor="start">Web(kl-web, React/TypeScript)</text>
-<text x="358" y="331.0" font-size="15" font-weight="400" fill="#475569" text-anchor="start">문서 LLM · VOC 처리 · AI 지식화</text>
+<text x="358" y="331.0" font-size="15" font-weight="400" fill="#475569" text-anchor="start">문서 LLM · VOC 이슈 · 지식 승인</text>
 <rect x="934" y="263" width="612" height="116" rx="12" fill="#fff" stroke="#a4aeba" stroke-width="1.4"/>
 <text x="950" y="292" font-size="20" font-weight="700" fill="#20354d" text-anchor="start">내부 HTTPS Reverse Proxy</text>
 <text x="950" y="331.0" font-size="15" font-weight="400" fill="#475569" text-anchor="start">TLS·HttpOnly 세션 쿠키·CSRF</text>
@@ -74,16 +75,17 @@
 <text x="376" y="661" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Document · 문서함</text>
 <text x="376" y="695.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">폴더 권한 상속, 객체 예외(사유), 넓히는 변경은 승인</text>
 <rect x="834" y="632" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
-<text x="850" y="661" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Intake · Triage</text>
-<text x="850" y="695.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">VOC 반입·정제, AI 분류 제안(유형·긴급도·메인 부서·관련 부서) → 사람</text>
-<text x="850" y="717.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">확정 → Case</text>
+<text x="850" y="661" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Issue · 접수·분류</text>
+<text x="850" y="695.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">VOC 한 건 = 이슈 한 건. 반입·정제, AI 분류 제안 → 같은 이슈에서 사람이</text>
+<text x="850" y="717.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">분류 확정(상태 전이), 이슈 연결(중복·관련·선행·원인)</text>
 <rect x="360" y="764" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
-<text x="376" y="793" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Casework</text>
-<text x="376" y="827.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">메인·관련 부서 협업, 종결 유형 3가지(AI 지식 참조·일반 종결·종료), AI</text>
-<text x="376" y="849.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">지식화 설정</text>
+<text x="376" y="793" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Issue · 처리·종결</text>
+<text x="376" y="827.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">메인·관련 부서 협업, 결정·조치·결과, 종결 유형 3가지(AI 지식</text>
+<text x="376" y="849.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">참조·일반 종결·종료)와 지식으로 남기기</text>
 <rect x="834" y="764" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
-<text x="850" y="793" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Knowledge · 결재</text>
-<text x="850" y="827.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">AI 초안, 결재선 자동 구성(합의 → 최종 승인), 최종 승인 = 결과 검증 + 게시</text>
+<text x="850" y="793" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Knowledge · 승인</text>
+<text x="850" y="827.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">AI 초안, 결재선 자동 구성(협업한 부서만 합의 → 최종 승인 1명), 최종</text>
+<text x="850" y="849.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">승인 = 결과 검증 + 게시</text>
 <rect x="360" y="896" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="376" y="925" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Distribution</text>
 <text x="376" y="959.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">승인 시 배포 예약, 조직도 대상 규칙, 색인 준비 후 부서 지식함 전달</text>
@@ -127,7 +129,7 @@
 <text x="376" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">파싱·마스킹</text>
 <rect x="518" y="1515" width="148" height="102" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
 <text x="534" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">analyze·triage</text>
-<text x="534" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">분류·부서·종결 유형</text>
+<text x="534" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">분류·부서·중복 후보</text>
 <text x="534" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">제안</text>
 <rect x="676" y="1515" width="148" height="102" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
 <text x="692" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">draft</text>
@@ -148,46 +150,51 @@
 <path d="M1322 1500 H1338 V1140 H1322" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
 <rect x="1352" y="1435" width="194" height="200" rx="12" fill="#edf8f0" stroke="#4a9662" stroke-width="1.4"/>
 <text x="1368" y="1464" font-size="18" font-weight="700" fill="#20354d" text-anchor="start">로컬 모델 런타임</text>
-<text x="1368" y="1499.9" font-size="14" font-weight="400" fill="#475569" text-anchor="start">Ollama 생성 모델</text>
-<text x="1368" y="1525.6000000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">로컬 임베딩·Reranker</text>
-<text x="1368" y="1551.3000000000002" font-size="14" font-weight="400" fill="#475569" text-anchor="start">NO_CLOUD</text>
+<text x="1368" y="1499.9" font-size="14" font-weight="400" fill="#475569" text-anchor="start">검증 게이트웨이(HTTPS+H</text>
+<text x="1368" y="1521.6000000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">MAC)</text>
+<text x="1368" y="1547.3000000000002" font-size="14" font-weight="400" fill="#475569" text-anchor="start">Ollama qwen3:8b ·</text>
+<text x="1368" y="1569.0000000000002" font-size="14" font-weight="400" fill="#475569" text-anchor="start">bge-m3</text>
+<text x="1368" y="1594.7000000000003" font-size="14" font-weight="400" fill="#475569" text-anchor="start">격리 네트워크 ·</text>
+<text x="1368" y="1616.4000000000003" font-size="14" font-weight="400" fill="#475569" text-anchor="start">NO_CLOUD</text>
 <path d="M1322 1560 H1352" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
-<text x="32" y="1700" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">VOC는 처리와 지식화를 분리 · AI는 제안, 사람이 확정</text>
-<polygon points="32,1722 174,1722 186,1786.0 174,1850 32,1850 42,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="109.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">① 접수 · AI 분류</text>
-<text x="109.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">제안</text>
-<polygon points="192,1722 362,1722 374,1786.0 362,1850 192,1850 202,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="283.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">② 담당 지정 ·</text>
-<text x="283.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">Case(메인·관련 부서)</text>
-<polygon points="380,1722 528,1722 540,1786.0 528,1850 380,1850 390,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="460.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">③ 처리 · 관련 부서</text>
-<text x="460.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">협업</text>
-<polygon points="546,1722 750,1722 762,1786.0 750,1850 546,1850 556,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="654.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ 종결(유형 3가지: AI 지식</text>
-<text x="654.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">참조 / 일반 종결 / 종료)</text>
-<polygon points="768,1722 983,1722 995,1786.0 983,1850 768,1850 778,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="881.5" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑤ AI 지식화 설정(처리 중이나</text>
-<text x="881.5" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">종결 후, 종결 유형과 별개)</text>
-<polygon points="1001,1722 1174,1722 1186,1786.0 1174,1850 1001,1850 1011,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1093.5" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑥ AI 초안 + 결재선 자동</text>
-<text x="1093.5" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">구성</text>
-<polygon points="1192,1722 1279,1722 1291,1786.0 1279,1850 1192,1850 1202,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1241.5" y="1791.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑦ 상신</text>
-<polygon points="1297,1722 1384,1722 1396,1786.0 1384,1850 1297,1850 1307,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1346.5" y="1791.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑧ 결재</text>
-<polygon points="1402,1722 1556,1722 1568,1786.0 1556,1850 1402,1850 1412,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1485.0" y="1791.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑨ 게시 · ACL 적용</text>
-<path d="M454 1850 V1870 H855 V1850" fill="none" stroke="#8091a7" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr)"/>
-<text x="32" y="1901" font-size="15" font-weight="400" fill="#475569" text-anchor="start">AI 지식 참조로 끝낸 건은 보통 지식화하지 않음(정책 안내, 차단 없음) · 지식화하지 않은 VOC도 종결은 그대로</text>
-<text x="32" y="1961" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">종결되면 결재선 자동 구성 · 같은 순서는 병렬</text>
+<text x="32" y="1700" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">VOC 한 건 = 이슈 한 건 · AI는 제안, 사람이 확정</text>
+<polygon points="32,1722 170,1722 182,1786.0 170,1850 32,1850 42,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="107.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">① 접수 · 원문</text>
+<text x="107.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">영역(READ_RAW)</text>
+<polygon points="188,1722 336,1722 348,1786.0 336,1850 188,1850 198,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="268.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">② 정제 · AI 분류</text>
+<text x="268.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">제안</text>
+<polygon points="354,1722 542,1722 554,1786.0 542,1850 354,1850 364,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="454.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">③ 같은 이슈에서 분류</text>
+<text x="454.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">확정(메인·관련 부서)</text>
+<polygon points="560,1722 748,1722 760,1786.0 748,1850 560,1850 570,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="660.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ 처리 · 관련 부서 협업 ·</text>
+<text x="660.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">이슈 연결</text>
+<polygon points="766,1722 974,1722 986,1786.0 974,1850 766,1850 776,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="876.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑤ 종결(유형 3가지: AI 지식</text>
+<text x="876.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">참조 / 일반 종결 / 종료)</text>
+<polygon points="992,1722 1140,1722 1152,1786.0 1140,1850 992,1850 1002,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="1072.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑥ 지식으로</text>
+<text x="1072.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">남기기(종결 옵션)</text>
+<polygon points="1158,1722 1316,1722 1328,1786.0 1316,1850 1158,1850 1168,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="1243.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑦ AI 초안 + 결재선</text>
+<text x="1243.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">자동 구성</text>
+<polygon points="1334,1722 1422,1722 1434,1786.0 1422,1850 1334,1850 1344,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="1384.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑧ 상신 ·</text>
+<text x="1384.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">승인</text>
+<polygon points="1440,1722 1556,1722 1568,1786.0 1556,1850 1440,1850 1450,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
+<text x="1504.0" y="1780.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑨ 게시 · ACL</text>
+<text x="1504.0" y="1802.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">적용</text>
+<text x="32" y="1901" font-size="15" font-weight="400" fill="#475569" text-anchor="start">분류 확정은 새 번호를 만들지 않음 · 여러 건의 관계는 이슈 연결, 중복 종결은 중복 연결 필수 · 지식으로 남기지 않은 이슈도 종결은 그대로</text>
+<text x="32" y="1961" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">지식으로 남기고 종결하면 결재선 자동 구성 · 같은 순서는 병렬</text>
 <polygon points="32,1983 285,1983 297,2025.5 285,2068 32,2068 42,2025.5" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="164.5" y="2030.5" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">기안(담당자 상신)</text>
 <polygon points="303,1983 1051,1983 1063,2025.5 1051,2068 303,2068 313,2025.5" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="683.0" y="2030.5" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">합의(관련 부서별, 병렬) ‖ 공유 확대 승인(원본 소유·정책, 조건부·병렬)</text>
+<text x="683.0" y="2030.5" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">합의(실제로 협업한 관련 부서만, 병렬) ‖ 공유 확대 승인(원본 소유·정책, 조건부·병렬)</text>
 <polygon points="1069,1983 1556,1983 1568,2025.5 1556,2068 1069,2068 1079,2025.5" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1318.5" y="2030.5" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">최종 승인하고 게시(메인 부서, 결과 검증 겸함)</text>
+<text x="1318.5" y="2030.5" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">최종 승인하고 게시(메인 부서 승인자, 결과 검증 겸함)</text>
 <text x="32" y="2097" font-size="15" font-weight="400" fill="#475569" text-anchor="start">상신 전 수기 조정: 합의 부서 추가·제외(사유 필수, 제외 기록은 최종 승인자에게 표시)</text>
-<text x="32" y="2126" font-size="15" font-weight="400" fill="#475569" text-anchor="start">각 단계 결정: 승인 / 보완 요청(고쳐 재상신) / 반려(AI 지식화 반려됨, 초안은 기록만)</text>
+<text x="32" y="2126" font-size="15" font-weight="400" fill="#475569" text-anchor="start">각 단계 결정: 승인 / 보완 요청(고쳐 재상신) / 반려(지식화 반려, 초안은 기록만)</text>
 <text x="32" y="2155" font-size="15" font-weight="700" fill="#475569" text-anchor="start">기안자 결재 금지 · 한 사람 한 단계</text>
 <text x="32" y="2210" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">공유</text>
 <polygon points="32,2232 399.5,2232 411.5,2264.0 399.5,2296 32,2296 42,2264.0" fill="#fff7e8" stroke="#bf8a36" stroke-width="1.2"/>
@@ -238,14 +245,14 @@
 <polygon points="417.5,2662 592.25,2662 604.25,2704.0 592.25,2746 417.5,2746 427.5,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="510.875" y="2709.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">③ 상태 허용</text>
 <polygon points="610.25,2662 785.0,2662 797.0,2704.0 785.0,2746 610.25,2746 620.25,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="703.625" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ 보안등급(clearance</text>
-<text x="703.625" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">≥ 등급)</text>
+<text x="703.625" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ 보안등급(clearance ≥</text>
+<text x="703.625" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">등급)</text>
 <polygon points="803.0,2662 977.75,2662 989.75,2704.0 977.75,2746 803.0,2746 813.0,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="896.375" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑤ 업무 범위(부서·고객·</text>
 <text x="896.375" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">프로젝트)</text>
 <polygon points="995.75,2662 1170.5,2662 1182.5,2704.0 1170.5,2746 995.75,2746 1005.75,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1089.125" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑥ ALLOW 존재(직접</text>
-<text x="1089.125" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">또는 폴더 상속)</text>
+<text x="1089.125" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑥ ALLOW 존재(직접 또는</text>
+<text x="1089.125" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">폴더 상속)</text>
 <polygon points="1188.5,2662 1363.25,2662 1375.25,2704.0 1363.25,2746 1188.5,2746 1198.5,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="1281.875" y="2698.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑦ 출처 의존(복수 출처</text>
 <text x="1281.875" y="2720.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">교집합)</text>

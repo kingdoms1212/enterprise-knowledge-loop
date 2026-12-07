@@ -6,6 +6,8 @@ import base64,json
 BASE=Path(__file__).parent
 W,H=1600,2830
 FONT=Path('C:/Windows/Fonts/NotoSansKR-VF.ttf')
+import os
+if os.environ.get('EKL_FONT'):FONT=Path(os.environ['EKL_FONT'])
 C={'core':('#f0f5ff','#3774cf'),'ai':('#f5f0ff','#8658c9'),'store':('#fff7e8','#bf8a36'),'model':('#edf8f0','#4a9662'),'ext':('#edf8f8','#40918f'),'future':('#f8fafc','#8b99a9'),'no':('#fff6f5','#cf6862'),'plain':('#fff','#a4aeba')}
 O=[]; LABELS=[]; CHECK=[]
 def text(x,y,s,size=15,bold=False,color='#334155',anchor='start'):
@@ -68,9 +70,9 @@ box(32,637,260,220,'사내 연동 시스템',['인사·조직 원천(초기 CSV 
 box(32,883,260,122,'메일·메신저',['고도화(인터페이스만)'],'future',dash=True)
 box(32,1093,260,168,'외부 AI·클라우드',['외부 LLM·임베딩 API','클라우드 모델 사용 안 함','외부 fallback 없음'],'no',dash=True)
 O.append('<path d="M299 1162 l15 15 m0 -15 l-15 15" stroke="#c64e4e" stroke-width="3"/>')
-box(32,1415,260,195,'실행 장비(개발)',['Ryzen 9800X3D · RAM 64GB · RTX 5080 16GB','Compose 단일 노드'],fs=16)
+box(32,1415,260,195,'실행 장비(개발)',['RTX Spark N1X · 통합 메모리 64GB · SSD 1TB','Windows 11 ARM64 + WSL2 Docker 단일 노드'],fs=16)
 
-box(342,263,555,110,'Web(kl-web, React/TypeScript)',['문서 LLM · VOC 처리 · AI 지식화'],ts=20)
+box(342,263,555,110,'Web(kl-web, React/TypeScript)',['문서 LLM · VOC 이슈 · 지식 승인'],ts=20)
 box(934,263,612,116,'내부 HTTPS Reverse Proxy',['TLS·HttpOnly 세션 쿠키·CSRF','AI·DB·모델 포트 비노출'],ts=20)
 arrow('M292 316 H342');arrow('M897 316 H934');arrow('M1235 379 V405')
 
@@ -80,8 +82,8 @@ para(360,438,'Spring Core(kl-core) · Modular Monolith',940,23,True,'#204b81')
 para(360,470,'Java 21 · 업무 원장 단일 소유 · Flyway(Core 단독) · 낙관적 잠금 · Idempotency-Key',940,15)
 rows=[
  [('Identity · Organization',['사번 로그인, 조직·발령 동기화, 겸직, 조직 변경 승계']),('Permission · AuthorizationService',['권한 판단은 Core만. 네 지점 = 요청 필터 · 메서드 보안 AOP · 질의 사전 필터(목록·검색·RAG) · 단계별 재검사. DB는 판단하지 않음'])],
- [('Document · 문서함',['폴더 권한 상속, 객체 예외(사유), 넓히는 변경은 승인']),('Intake · Triage',['VOC 반입·정제, AI 분류 제안(유형·긴급도·메인 부서·관련 부서) → 사람 확정 → Case'])],
- [('Casework',['메인·관련 부서 협업, 종결 유형 3가지(AI 지식 참조·일반 종결·종료), AI 지식화 설정']),('Knowledge · 결재',['AI 초안, 결재선 자동 구성(합의 → 최종 승인), 최종 승인 = 결과 검증 + 게시'])],
+ [('Document · 문서함',['폴더 권한 상속, 객체 예외(사유), 넓히는 변경은 승인']),('Issue · 접수·분류',['VOC 한 건 = 이슈 한 건. 반입·정제, AI 분류 제안 → 같은 이슈에서 사람이 분류 확정(상태 전이), 이슈 연결(중복·관련·선행·원인)'])],
+ [('Issue · 처리·종결',['메인·관련 부서 협업, 결정·조치·결과, 종결 유형 3가지(AI 지식 참조·일반 종결·종료)와 지식으로 남기기']),('Knowledge · 승인',['AI 초안, 결재선 자동 구성(협업한 부서만 합의 → 최종 승인 1명), 최종 승인 = 결과 검증 + 게시'])],
  [('Distribution',['승인 시 배포 예약, 조직도 대상 규칙, 색인 준비 후 부서 지식함 전달']),('Retrieval · Reuse',['ACL 사전 필터 하이브리드 검색(FTS + pgvector, RRF), 출처, 재사용 기록'])],
  [('Job · outbox worker',['재시도·멱등, 게시 → 색인 → 배포 연쇄, ACL_CHANGED 이벤트']),('Audit · Evaluation',['감사 이벤트(수정·삭제 금지), 고정 평가셋·평가 관문·롤백'])]
 ]
@@ -101,23 +103,22 @@ arrow('M585 1180 V1220');arrow('M1080 1180 V1220')
 rect(342,1435,980,200,'ai')
 para(360,1465,'FastAPI AI(kl-ai, 내부 전용)',940,22,True,'#614399')
 para(360,1495,'원장을 직접 바꾸지 않고 결과를 Core에 반환, 검색 SQL·권한 판단 안 함.',940,15)
-ai=[('parse·clean','파싱·마스킹'),('analyze·triage','분류·부서·종결 유형 제안'),('draft','종결 결과 → 지식 초안'),('embed·tokenize','임베딩·검색 토큰'),('rerank','Core가 넘긴 허용 청크만'),('generate·evaluate','허용 문맥만 생성·평가')]
+ai=[('parse·clean','파싱·마스킹'),('analyze·triage','분류·부서·중복 후보 제안'),('draft','종결 결과 → 지식 초안'),('embed·tokenize','임베딩·검색 토큰'),('rerank','Core가 넘긴 허용 청크만'),('generate·evaluate','허용 문맥만 생성·평가')]
 for i,(title,body) in enumerate(ai):box(360+i*158,1515,148,102,title,[body],'ai',ts=13,fs=13)
 arrow('M1322 1110 H1333 V1470 H1322')
 arrow('M1322 1500 H1338 V1140 H1322')
-box(1352,1435,194,200,'로컬 모델 런타임',['Ollama 생성 모델','로컬 임베딩·Reranker','NO_CLOUD'],'model',ts=18,fs=14)
+box(1352,1435,194,200,'로컬 모델 런타임',['검증 게이트웨이(HTTPS+HMAC)','Ollama qwen3:8b · bge-m3','격리 네트워크 · NO_CLOUD'],'model',ts=18,fs=14)
 arrow('M1322 1560 H1352')
 
 # Flow ribbons: preserve supplied wording.
-lane(1700,'VOC는 처리와 지식화를 분리 · AI는 제안, 사람이 확정',[
-'① 접수 · AI 분류 제안','② 담당 지정 · Case(메인·관련 부서)','③ 처리 · 관련 부서 협업','④ 종결(유형 3가지: AI 지식 참조 / 일반 종결 / 종료)','⑤ AI 지식화 설정(처리 중이나 종결 후, 종결 유형과 별개)','⑥ AI 초안 + 결재선 자동 구성','⑦ 상신','⑧ 결재','⑨ 게시 · ACL 적용'],height=128,widths=[154,182,160,216,227,185,99,99,166])
-arrow('M454 1850 V1870 H855 V1850',dash=True)
-para(32,1901,'AI 지식 참조로 끝낸 건은 보통 지식화하지 않음(정책 안내, 차단 없음) · 지식화하지 않은 VOC도 종결은 그대로',1536,15)
+lane(1700,'VOC 한 건 = 이슈 한 건 · AI는 제안, 사람이 확정',[
+'① 접수 · 원문 영역(READ_RAW)','② 정제 · AI 분류 제안','③ 같은 이슈에서 분류 확정(메인·관련 부서)','④ 처리 · 관련 부서 협업 · 이슈 연결','⑤ 종결(유형 3가지: AI 지식 참조 / 일반 종결 / 종료)','⑥ 지식으로 남기기(종결 옵션)','⑦ AI 초안 + 결재선 자동 구성','⑧ 상신 · 승인','⑨ 게시 · ACL 적용'],height=128,widths=[150,160,200,200,220,160,170,100,128])
+para(32,1901,'분류 확정은 새 번호를 만들지 않음 · 여러 건의 관계는 이슈 연결, 중복 종결은 중복 연결 필수 · 지식으로 남기지 않은 이슈도 종결은 그대로',1536,15)
 
-lane(1961,'종결되면 결재선 자동 구성 · 같은 순서는 병렬',[
-'기안(담당자 상신)','합의(관련 부서별, 병렬) ‖ 공유 확대 승인(원본 소유·정책, 조건부·병렬)','최종 승인하고 게시(메인 부서, 결과 검증 겸함)'],height=85,widths=[265,760,499])
+lane(1961,'지식으로 남기고 종결하면 결재선 자동 구성 · 같은 순서는 병렬',[
+'기안(담당자 상신)','합의(실제로 협업한 관련 부서만, 병렬) ‖ 공유 확대 승인(원본 소유·정책, 조건부·병렬)','최종 승인하고 게시(메인 부서 승인자, 결과 검증 겸함)'],height=85,widths=[265,760,499])
 para(32,2097,'상신 전 수기 조정: 합의 부서 추가·제외(사유 필수, 제외 기록은 최종 승인자에게 표시)',1536,15)
-para(32,2126,'각 단계 결정: 승인 / 보완 요청(고쳐 재상신) / 반려(AI 지식화 반려됨, 초안은 기록만)',1536,15)
+para(32,2126,'각 단계 결정: 승인 / 보완 요청(고쳐 재상신) / 반려(지식화 반려, 초안은 기록만)',1536,15)
 para(32,2155,'기안자 결재 금지 · 한 사람 한 단계',1536,15,True)
 
 lane(2210,'공유', ['게시','두 색인 준비(FTS·벡터)','부서 지식함 전달(READ 가능자만)','다음 VOC·질문에서 재사용'],kind='store',height=64)
