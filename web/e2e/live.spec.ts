@@ -14,6 +14,8 @@ const password = process.env.EKL_LIVE_PASSWORD ?? ''
 const shots = process.env.EKL_SHOTS
 const organization = '90000000-0000-0000-0000-000000000001'
 const stamp = Date.now().toString(36)
+// 화면 캡처 때는 빈 점검 DB에서 돌리므로 구분값을 화면에 붙이지 않는다
+const tag = shots ? '' : ' ' + stamp
 
 test.skip(!base || !password, 'EKL_LIVE_URL and EKL_LIVE_PASSWORD are required')
 test.describe.configure({ mode: 'serial' })
@@ -63,7 +65,7 @@ async function signIn(browser: Browser, employee: string, department: RegExp) {
 }
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '주 메뉴' })
-const issueTitle = '문서 검색이 8초 이상 걸립니다 ' + stamp
+const issueTitle = '문서 검색이 8초 이상 걸립니다' + tag
 let issuePath = ''
 const sampleDraft = [
   '## 적용 조건',
@@ -87,7 +89,7 @@ test('담당자: 접수 → 분류 확정 → 결정 → 협업 요청', async (
   const intake = page.getByRole('dialog', { name: '새 VOC 접수' })
   await intake.getByLabel('제목').fill(issueTitle)
   await intake.getByLabel('제품·서비스 코드').fill('DOCS')
-  await intake.getByLabel('VOC 원문').fill('업데이트 이후 문서 검색이 8초 이상 걸립니다. 연락처 010-1234-5678로 회신 바랍니다. 접수 ' + stamp)
+  await intake.getByLabel('VOC 원문').fill('업데이트 이후 문서 검색이 8초 이상 걸립니다. 연락처 010-1234-5678로 회신 바랍니다.' + (shots ? '' : ' 접수' + tag))
   await intake.getByRole('button', { name: '접수', exact: true }).click()
   await expect(page).toHaveURL(/\/issues\/[0-9a-f-]{36}$/)
   issuePath = new URL(page.url()).pathname
@@ -110,9 +112,9 @@ test('담당자: 접수 → 분류 확정 → 결정 → 협업 요청', async (
   const task = page.getByRole('dialog', { name: '협업 요청' })
   await task.getByLabel('대상 부서').selectOption({ label: '개발팀' })
   await task.getByLabel('업무 유형').selectOption('REVIEW')
-  await task.getByLabel('요청 내용').fill('색인 배치와 검색 지연 원인을 확인해 주세요. ' + stamp)
+  await task.getByLabel('요청 내용').fill('색인 배치와 검색 지연 원인을 확인해 주세요.' + tag)
   await task.getByRole('button', { name: '요청 보내기' }).click()
-  await expect(page.getByText('색인 배치와 검색 지연 원인을 확인해 주세요. ' + stamp)).toBeVisible()
+  await expect(page.getByText('색인 배치와 검색 지연 원인을 확인해 주세요.' + tag)).toBeVisible()
   await page.getByRole('tab', { name: '처리' }).click()
   await expect(page.getByRole('button', { name: '종결', exact: true })).toBeDisabled()
   await shot(page, '04-in-progress')
@@ -148,7 +150,7 @@ test('담당자: 처리 결과 기록 → 지식으로 남기기 종결 → 초�
   await expect(page.getByRole('heading', { name: '확정된 종결 결과' })).toBeVisible()
   await shot(page, '06-closed')
   await rail(page).getByRole('link', { name: '지식 승인' }).click()
-  const draftRow = page.locator('.master-row', { hasText: stamp })
+  const draftRow = page.locator('.master-row', { hasText: shots ? issueTitle : stamp })
   await expect(async () => {
     await page.reload()
     await expect(draftRow.first()).toBeVisible({ timeout: 2_000 })
@@ -175,7 +177,7 @@ async function approve(browser: Browser, employee: string, department: RegExp, l
   const { page, seen } = await signIn(browser, employee, department)
   await rail(page).getByRole('link', { name: '지식 승인' }).click()
   await page.getByRole('button', { name: '승인 대기' }).click()
-  const row = page.locator('.master-row', { hasText: stamp })
+  const row = page.locator('.master-row', { hasText: shots ? issueTitle : stamp })
   await expect(async () => {
     await page.reload()
     await expect(row.first()).toBeVisible({ timeout: 2_000 })
@@ -198,7 +200,7 @@ test('관련 부서 합의 → 승인자 승인·게시', async ({ browser }) =>
 test('부서 지식함: 배포된 지식 열람 확인과 보완 필요', async ({ browser }) => {
   const { page, seen } = await signIn(browser, '00101', /고객지원팀/)
   await rail(page).getByRole('link', { name: '부서 지식함' }).click()
-  const row = page.locator('.master-row', { hasText: stamp })
+  const row = page.locator('.master-row', { hasText: shots ? issueTitle : stamp })
   await expect(async () => {
     await page.reload()
     await expect(row.first()).toBeVisible({ timeout: 2_000 })
@@ -217,7 +219,7 @@ test('부서 지식함: 배포된 지식 열람 확인과 보완 필요', async 
 test('승인자: 게시 지식 추가 배포는 공유 범위 안에서만', async ({ browser }) => {
   const { page, seen } = await signIn(browser, '00103', /고객지원팀/)
   await rail(page).getByRole('link', { name: '부서 지식함' }).click()
-  const row = page.locator('.master-row', { hasText: stamp })
+  const row = page.locator('.master-row', { hasText: shots ? issueTitle : stamp })
   await expect(async () => {
     await page.reload()
     await expect(row.first()).toBeVisible({ timeout: 2_000 })
@@ -242,11 +244,11 @@ test('문서 등록 → 파싱 → 게시 → 질의 근거와 피드백', async
   await page.getByRole('button', { name: '업로드' }).click()
   const dialog = page.getByRole('dialog', { name: '문서 업로드' })
   await dialog.getByLabel('파일').setInputFiles({ name: 'search-' + stamp + '.txt', mimeType: 'text/plain',
-    buffer: Buffer.from('검색 운영 매뉴얼 ' + stamp + '\n\n검색이 느릴 때는 먼저 야간 색인 작업의 종료 시각을 확인합니다.\n\n오전 검색 지연과 겹치면 색인 스케줄을 분리합니다.\n') })
-  await dialog.getByLabel('제목').fill('검색 운영 매뉴얼 ' + stamp)
+    buffer: Buffer.from('검색 운영 매뉴얼' + tag + '\n\n검색이 느릴 때는 먼저 야간 색인 작업의 종료 시각을 확인합니다.\n\n오전 검색 지연과 겹치면 색인 스케줄을 분리합니다.\n') })
+  await dialog.getByLabel('제목').fill('검색 운영 매뉴얼' + tag)
   await dialog.getByRole('button', { name: '등록', exact: true }).click()
   const detail = page.getByRole('complementary', { name: '선택 문서 상세 및 권한 설정' })
-  await expect(detail.getByText('검색 운영 매뉴얼 ' + stamp)).toBeVisible()
+  await expect(detail.getByText('검색 운영 매뉴얼' + tag)).toBeVisible()
   await expect(async () => {
     await page.reload()
     await expect(detail.getByText('파싱 완료').first()).toBeVisible({ timeout: 2_000 })
@@ -257,7 +259,7 @@ test('문서 등록 → 파싱 → 게시 → 질의 근거와 피드백', async
   await expect(detail.getByText('게시하고 색인 작업을 요청했습니다.')).toBeVisible()
 
   await rail(page).getByRole('link', { name: '문서·지식 질의' }).click()
-  await page.getByRole('textbox', { name: '문서·지식 질문' }).fill('검색이 느릴 때 색인 작업 종료 시각 ' + stamp)
+  await page.getByRole('textbox', { name: '문서·지식 질문' }).fill('검색이 느릴 때 색인 작업 종료 시각' + tag)
   await expect(async () => {
     await page.getByRole('button', { name: '질문하기' }).click()
     await expect(page.getByText('근거 자료')).toBeVisible({ timeout: 3_000 })
@@ -271,9 +273,9 @@ test('문서 등록 → 파싱 → 게시 → 질의 근거와 피드백', async
 
 test('근거 없는 질문과 내 업무·업무 현황', async ({ browser }) => {
   const { page, seen } = await signIn(browser, '00105', /영업팀/)
-  await page.goto('/query?q=' + encodeURIComponent('검색이 느릴 때 색인 작업 종료 시각 ' + stamp))
+  await page.goto('/query?q=' + encodeURIComponent('검색이 느릴 때 색인 작업 종료 시각' + tag))
   await expect(page.getByText('확인된 근거가 없습니다.')).toBeVisible()
-  await expect(page.getByText('검색 운영 매뉴얼 ' + stamp)).toHaveCount(0)
+  await expect(page.getByText('검색 운영 매뉴얼' + tag)).toHaveCount(0)
   await shot(page, '08-no-evidence')
   await rail(page).getByRole('link', { name: '내 업무' }).click()
   await expect(page.getByRole('heading', { name: '내 업무', level: 1 })).toBeVisible()
