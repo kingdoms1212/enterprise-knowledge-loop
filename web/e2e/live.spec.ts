@@ -65,6 +65,19 @@ async function signIn(browser: Browser, employee: string, department: RegExp) {
 const rail = (page: Page) => page.getByRole('complementary', { name: '주 메뉴' })
 const issueTitle = '문서 검색이 8초 이상 걸립니다 ' + stamp
 let issuePath = ''
+const sampleDraft = [
+  '## 적용 조건',
+  '- 업데이트 이후 오전 시간대 문서 검색이 5초 이상 걸릴 때',
+  '- 야간 색인 배치가 업무 시작 시각 이후까지 이어질 때',
+  '',
+  '## 조치 순서',
+  '1. 운영 관리 > 파이프라인에서 야간 색인 작업의 종료 시각을 확인한다.',
+  '2. 종료 시각이 09:00 이후면 색인 시작을 02:00으로 앞당긴다.',
+  '3. 문서 양이 많으면 개발팀에 문서 유형별 배치 분할을 요청한다.',
+  '',
+  '## 검증 결과',
+  '- 검색 시간이 8초에서 2초로 줄었습니다. (개발팀 협업 회신으로 원인 확인)',
+].join('\n')
 
 test('담당자: 접수 → 분류 확정 → 결정 → 협업 요청', async ({ browser }) => {
   const { page, seen } = await signIn(browser, '00101', /고객지원팀/)
@@ -142,6 +155,12 @@ test('담당자: 처리 결과 기록 → 지식으로 남기기 종결 → 초�
   }).toPass({ timeout: 60_000 })
   await draftRow.first().click()
   await expect(page.getByRole('textbox', { name: /^적용 조건/ })).toBeVisible()
+  // 화면 캡처 때만 담당자가 AI 초안을 검토·보완한 모습을 보여 주는 예시 본문으로 바꾼다
+  if (shots) {
+    await page.getByRole('textbox', { name: /^적용 조건/ }).fill(sampleDraft)
+    await page.getByRole('button', { name: '임시 저장', exact: true }).click()
+    await expect(page.getByRole('button', { name: '올리기', exact: true })).toBeEnabled()
+  }
   await shot(page, '07a-drafter')
   await page.getByRole('button', { name: '올리기', exact: true }).click()
   const submit = page.getByRole('dialog', { name: '지식 올리기' })
