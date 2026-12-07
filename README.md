@@ -30,9 +30,9 @@ Enterprise AI Knowledge Platform입니다.
 
 로컬 전체 구성을 띄워 실제 API와 로컬 모델로 찍은 화면입니다(가상 시연 데이터). 전체 15장은 [docs/screenshots](./docs/screenshots/)에 있습니다.
 
-| VOC 이슈 접수·분류 확정 | 이슈 처리(관련 부서 협업) |
+| AI 분류 제안 검토(분류 확정) | AI 지식 초안 검토 |
 |---|---|
-| ![VOC 이슈 접수·분류](./docs/screenshots/03-triage.png) | ![이슈 처리](./docs/screenshots/04-in-progress.png) |
+| ![AI 분류 제안 검토](./docs/screenshots/03-triage.png) | ![AI 지식 초안 검토](./docs/screenshots/07a-drafter.png) |
 | **지식 승인(승인하고 게시)** | **문서·지식 질의(로컬 LLM 답변과 인용)** |
 | ![지식 승인](./docs/screenshots/07b-approver.png) | ![문서·지식 질의](./docs/screenshots/08-query.png) |
 
