@@ -1,5 +1,6 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
+# [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 import asyncio
 import base64
 import json
@@ -19,7 +20,8 @@ KEY = "test-1"
 
 def config(**overrides) -> Config:
     base = dict(keys={KEY: SECRET}, models={
-        "qwen3:8b": Model("qwen3:8b", "GENERATION", 8192), "bge-m3:latest": Model("bge-m3:latest", "EMBEDDING")})
+        "qwen3:8b": Model("qwen3:8b", "GENERATION", 8192), "bge-m3:latest": Model("bge-m3:latest", "EMBEDDING"),
+        "bge-reranker-v2-m3": Model("bge-reranker-v2-m3", "RERANKER")}, rerank_upstream="http://reranker:8080")
     base.update(overrides)
     return Config(**base)
 
@@ -34,6 +36,8 @@ class Upstream:
             return httpx.Response(200, json={"version": "test"})
         if request.url.path == "/api/embed":
             return httpx.Response(200, json={"embeddings": [[0.1, 0.2]]})
+        if request.url.path == "/v1/rerank":
+            return httpx.Response(200, json={"results": [{"index": 0, "relevance_score": 0.9}]})
         return httpx.Response(200, json={"message": {"role": "assistant", "content": "답 [S1]"}, "done": True})
 
 
@@ -161,3 +165,39 @@ def test_keys_must_be_long_and_well_formed():
         parse_keys("short=" + base64.b64encode(b"s" * 8).decode())
     with pytest.raises(ValueError):
         create_app(config(keys={}))
+
+
+def rerank_body(**overrides) -> dict:
+    body = {"model": "bge-reranker-v2-m3", "query": "질문", "documents": ["문서 하나", "문서 둘"], "top_n": 9}
+    body.update(overrides)
+    return body
+
+
+def test_rerank_goes_to_the_rerank_server_with_top_n_capped(client, upstream):
+    response, nonce = signed(client, "/api/rerank", rerank_body())
+    assert response.status_code == 200
+    call = upstream.calls[0]
+    assert (call.url.host, call.url.path) == ("reranker", "/v1/rerank")
+    assert json.loads(call.content)["top_n"] == 2
+    assert response.headers[signing.RESPONSE_SIGNATURE] == signing.response_signature(SECRET, nonce, 200, response.content)
+
+
+@pytest.mark.parametrize("change, status, code", [
+    (dict(model="bge-m3:latest"), 403, "MODEL_NOT_ALLOWED"),
+    (dict(documents=[]), 400, "INVALID_INPUT"),
+    (dict(documents=["x"] * 65), 400, "INVALID_INPUT"),
+    (dict(query=" "), 400, "INVALID_INPUT"),
+    (dict(top_n=True), 400, "INVALID_INPUT"),
+    (dict(return_text=True), 400, "FIELD_NOT_ALLOWED"),
+])
+def test_invalid_rerank_requests_never_reach_the_server(client, upstream, change, status, code):
+    response, _ = signed(client, "/api/rerank", rerank_body(**change))
+    assert (response.status_code, response.json()["detail"]) == (status, code)
+    assert not upstream.calls
+
+
+def test_rerank_without_a_configured_server_is_unavailable(upstream):
+    with TestClient(create_app(config(rerank_upstream=""), httpx.MockTransport(upstream.handler))) as test_client:
+        response, _ = signed(test_client, "/api/rerank", rerank_body())
+    assert (response.status_code, response.json()["detail"]) == (503, "RERANK_UNAVAILABLE")
+    assert not upstream.calls

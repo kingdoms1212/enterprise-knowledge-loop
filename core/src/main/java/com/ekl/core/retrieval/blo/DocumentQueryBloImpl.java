@@ -5,6 +5,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -27,7 +28,10 @@ import com.ekl.common.support.service.CommandService;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.GenerationPort;
+import com.ekl.core.ai.RetrievalModelPort;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
+import com.ekl.core.retrieval.KeywordQuery;
+import com.ekl.core.retrieval.TextEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -52,14 +56,19 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final DocumentQueryDao dao;
     private final CommandService commands;
     private final ObjectProvider<GenerationPort> generation;
+    private final ObjectProvider<RetrievalModelPort> retrievalModels;
+    private final TextEmbedding embedding;
 
     DocumentQueryBloImpl(LoginService login, AuthorizationService authorization, DocumentQueryDao dao, CommandService commands,
-                         ObjectProvider<GenerationPort> generation) {
+                         ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
+                         TextEmbedding embedding) {
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
         this.commands = commands;
         this.generation = generation;
+        this.retrievalModels = retrievalModels;
+        this.embedding = embedding;
     }
 
     @Override
@@ -87,23 +96,33 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         }
         var scopes = SOURCE_TYPES.stream().flatMap(type -> authorization
                 .searchableScopes(session, dao.indexed(session.organizationId(), type), type).stream()).toList();
-        var vector = pipeline.model() == null ? null : DevelopmentEmbedding.vector(question, pipeline.model().dimensions());
-        var retrieved = scopes.isEmpty() ? List.<Hit>of() : dao.search(session.organizationId(), scopes, question, pipeline, vector, 20);
-        var hits = vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
-        boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady());
+        // The question vector comes from the same model the active pipeline indexed with; no vector means
+        // keyword-only search, shown to the user as degraded.
+        var vector = scopes.isEmpty() ? null : embedding.query(pipeline.model(), question);
+        var retrieved = scopes.isEmpty() ? List.<Hit>of()
+                : dao.search(session.organizationId(), scopes, KeywordQuery.of(question), pipeline, vector, 20);
         var sent = new LinkedHashMap<String, Hit>();
+        var config = vector == null ? "FTS" : "HYBRID_RULE";
         Response result;
-        if (hits.isEmpty()) {
+        if (retrieved.isEmpty()) {
             result = response(id, "NO_EVIDENCE", "NO_EVIDENCE");
-        } else if (!stillAllowed(actor, session, hits)) {
+        } else if (!stillAllowed(actor, session, retrieved)) {
+            // Checked again right before any chunk text leaves Core for the reranker.
             result = response(id, "DENIED", "ACL_CHANGED");
         } else {
-            result = generate(id, actor, session, question, hits, sent, degraded);
+            var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK);
+            if (reranked != null) config = "HYBRID_MODEL";
+            var hits = reranked != null ? reranked
+                    : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+            boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
+                    || (pipeline.reranker() != null && reranked == null);
+            result = stillAllowed(actor, session, hits) ? generate(id, actor, session, question, hits, sent, degraded)
+                    : response(id, "DENIED", "ACL_CHANGED");
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         var auditReason = scopes.isEmpty() ? "ALL_FILTERED" : result.outcomeReason();
         dao.record(session, pipeline, request.issueId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
-                latency, result, auditReason, retrieved, sent);
+                latency, result, auditReason, config, retrieved, sent);
         return result;
     }
 
@@ -165,10 +184,35 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 hit.resource(), hit.acl(), hit.policyRevision())) && dao.isCurrent(current.organizationId(), hit));
     }
 
+    /**
+     * Orders candidates with the pipeline's rerank model. Returns null when the pipeline has no reranker or the model
+     * fails, and the caller uses the rule-based order instead (the answer is then marked degraded).
+     */
+    private List<Hit> modelRerank(String model, String question, List<Hit> candidates, int limit) {
+        var port = model == null ? null : retrievalModels.getIfAvailable();
+        if (port == null) return null;
+        List<Double> scores;
+        try {
+            scores = port.rerank(model, question, candidates.stream().map(Hit::text).toList());
+        } catch (AiCallFailure failure) {
+            return null;
+        }
+        var score = new HashMap<UUID, Double>();
+        for (int i = 0; i < candidates.size(); i++) score.put(candidates.get(i).chunk(), scores.get(i));
+        return diversify(candidates.stream().sorted(Comparator.comparingDouble((Hit hit) -> score.get(hit.chunk()))
+                .reversed().thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk))
+                .toList(), limit);
+    }
+
+    /** Development fallback: how many question words a chunk contains. */
     private List<Hit> rerank(String question, List<Hit> candidates, int limit) {
-        var ranked = candidates.stream().sorted(Comparator.comparingDouble(
+        return diversify(candidates.stream().sorted(Comparator.comparingDouble(
                 (Hit hit) -> DevelopmentEmbedding.tokenCoverage(question, hit.text())).reversed()
-                .thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk)).toList();
+                .thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk)).toList(), limit);
+    }
+
+    /** At most two chunks per document, so one long document cannot fill the whole context. */
+    private List<Hit> diversify(List<Hit> ranked, int limit) {
         var counts = new HashMap<UUID, Integer>();
         var selected = new ArrayList<Hit>();
         for (var hit : ranked) {

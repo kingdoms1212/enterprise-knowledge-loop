@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -49,9 +50,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class InternalAiClient implements DocumentParsingPort, GenerationPort {
+class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
+    /** Rerank runs inside a user's question, so it gets a short deadline and the caller falls back on failure. */
+    public static final Duration RERANK_DEADLINE = Duration.ofSeconds(8);
 
     private final RestClient client;
     private final JsonMapper json;
@@ -134,6 +137,41 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort {
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return result;
+    }
+
+    @Override
+    public List<float[]> embed(String model, int dimensions, List<String> texts) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(DEADLINE), UUID.randomUUID());
+        data.put("model", model);
+        data.put("texts", texts);
+        var result = send("/internal/embed", data, Embedded.class);
+        // A missing or short vector would be stored against the wrong chunk, so the whole batch is rejected.
+        if (!model.equals(result.model()) || result.dimensions() != dimensions || result.vectors() == null
+                || result.vectors().size() != texts.size()
+                || result.vectors().stream().anyMatch(vector -> vector == null || vector.length != dimensions)) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result.vectors();
+    }
+
+    @Override
+    public List<Double> rerank(String model, String query, List<String> documents) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(RERANK_DEADLINE), UUID.randomUUID());
+        data.put("model", model);
+        data.put("query", query);
+        data.put("documents", documents);
+        var result = send("/internal/rerank", data, Reranked.class);
+        if (!model.equals(result.model()) || result.scores() == null || result.scores().size() != documents.size()
+                || result.scores().stream().anyMatch(score -> score == null || !Double.isFinite(score))) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result.scores();
+    }
+
+    record Embedded(String model, int dimensions, List<float[]> vectors) {
+    }
+
+    record Reranked(String model, List<Double> scores) {
     }
 
     private Map<String, Object> envelope(UUID id, String version, Instant deadline, UUID nonce) {

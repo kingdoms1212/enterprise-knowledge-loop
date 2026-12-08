@@ -1,17 +1,21 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.job.dao;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.Source;
 import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
+import com.ekl.core.retrieval.EmbeddingModel;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
@@ -141,16 +145,28 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
         else publishDocument(job.document(), source.version(), revision);
     }
 
-    private boolean writeVectors(UUID pipeline, List<Chunk> chunks) {
-        var model = jdbc.sql("""
-                select m.id, m.embedding_dim from ops.pipeline_versions p
+    /** The embedding model of a pipeline version, when pgvector is installed and the runtime is known. */
+    private Optional<EmbeddingModel> embeddingModel(UUID pipeline) {
+        return jdbc.sql("""
+                select m.id, m.name, m.runtime, m.embedding_dim from ops.pipeline_versions p
                  join ops.model_versions m on m.id = p.embedding_model_id and m.role = 'EMBEDDING'
-                 where p.id = :pipeline and m.runtime = :runtime and m.embedding_dim between 16 and 1024
+                 where p.id = :pipeline and m.runtime in (:runtime, :modelRuntime) and m.embedding_dim between 16 and 1024
                    and exists (select 1 from pg_extension where extname = 'vector')
                    and exists (select 1 from information_schema.columns where table_schema = 'knowledge'
                                and table_name = 'chunk_embeddings' and column_name = 'embedding')
                 """).param("pipeline", pipeline).param("runtime", DevelopmentEmbedding.RUNTIME)
-                .query((row, i) -> new DevelopmentEmbedding.Model(row.getObject(1, UUID.class), row.getInt(2))).optional();
+                .param("modelRuntime", EmbeddingModel.MODEL_RUNTIME)
+                .query((row, i) -> new EmbeddingModel(row.getObject(1, UUID.class), row.getString(2), row.getString(3),
+                        row.getInt(4))).optional();
+    }
+
+    /**
+     * Development hash vectors are cheap and written in the same transaction. Model vectors are not: the index
+     * transaction holds the organization lock, so the revision stays vector PENDING (keyword search works at once)
+     * and the vector backfill job embeds it later without holding any lock.
+     */
+    private boolean writeVectors(UUID pipeline, List<Chunk> chunks) {
+        var model = embeddingModel(pipeline).filter(EmbeddingModel::local);
         if (model.isEmpty()) return false;
         var selected = model.get();
         var vectors = new LinkedHashMap<UUID, String>();
@@ -159,6 +175,11 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
             if (vector == null) return false;
             vectors.put(chunk.id(), vector);
         }
+        insertVectors(selected, vectors);
+        return true;
+    }
+
+    private void insertVectors(EmbeddingModel selected, Map<UUID, String> vectors) {
         jdbc.sql("""
                 insert into knowledge.chunk_embeddings (chunk_id, embedding_model_version_id, dims, embedding)
                 select cast(entry.key as uuid), :model, :dimensions, cast(entry.value as vector)
@@ -166,7 +187,40 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 on conflict (chunk_id, embedding_model_version_id) do nothing
                 """).param("model", selected.id()).param("dimensions", selected.dimensions())
                 .param("rows", json.writeValueAsString(vectors)).update();
-        return true;
+    }
+
+    @Override
+    public Optional<PendingVectors> nextPendingVectors(List<UUID> skipped) {
+        // Only revisions still in use and built for a model that runs outside Core; oldest first.
+        var revision = jdbc.sql("""
+                select i.id, i.pipeline_version_id from knowledge.index_revisions i
+                  join ops.pipeline_versions p on p.id = i.pipeline_version_id
+                  join ops.model_versions m on m.id = p.embedding_model_id
+                 where i.vector_state = 'PENDING' and i.keyword_state = 'READY' and i.superseded_at is null
+                   and m.runtime = :modelRuntime and not (i.id = any(cast(:skipped as uuid[])))
+                 order by i.created_at, i.id limit 1
+                """).param("modelRuntime", EmbeddingModel.MODEL_RUNTIME).param("skipped", skipped.toArray(UUID[]::new))
+                .query((row, i) -> new UUID[] {row.getObject(1, UUID.class), row.getObject(2, UUID.class)}).optional();
+        if (revision.isEmpty()) return Optional.empty();
+        var model = embeddingModel(revision.get()[1]);
+        if (model.isEmpty()) return Optional.empty();
+        var chunks = jdbc.sql("""
+                select id, ordinal, text from knowledge.chunks where index_revision_id = :revision order by ordinal
+                """).param("revision", revision.get()[0])
+                .query((row, i) -> new Chunk(row.getObject(1, UUID.class), row.getInt(2), row.getString(3), Map.of()))
+                .list();
+        return Optional.of(new PendingVectors(revision.get()[0], model.get(), chunks));
+    }
+
+    @Override
+    public boolean completeVectors(PendingVectors pending, Map<UUID, String> vectors) {
+        // A revision superseded while the model was running keeps its state; its chunks are no longer searched.
+        var updated = jdbc.sql("""
+                update knowledge.index_revisions set vector_state = 'READY'
+                 where id = :revision and vector_state = 'PENDING' and superseded_at is null
+                """).param("revision", pending.revision()).update();
+        if (updated == 1) insertVectors(pending.model(), vectors);
+        return updated == 1;
     }
 
     private void publishDocument(UUID document, UUID version, UUID revision) {

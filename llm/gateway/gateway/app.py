@@ -1,10 +1,12 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
+# [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 """Verification gateway in front of Ollama (LLM security strategy 5).
 
 Ollama has no authentication, so it lives on an internal network with no published port and this gateway is the only
 thing that can reach it. Every request must carry an HMAC signature over method, path, body hash, timestamp, nonce and
-model. Only chat, embed and version are forwarded; model management APIs never are.
+model. Only chat, embed, rerank and version are forwarded; model management APIs never are. Rerank goes to a separate
+llama.cpp server on the same internal network, because Ollama has no rerank API.
 """
 import asyncio
 import base64
@@ -30,6 +32,7 @@ log = logging.getLogger("ekl.gateway")
 NONCE_PATTERN = re.compile(r"^[A-Za-z0-9-]{16,128}$")
 CHAT_FIELDS = {"model", "messages", "stream", "options", "format", "keep_alive", "think"}
 EMBED_FIELDS = {"model", "input", "truncate", "options", "keep_alive", "dimensions"}
+RERANK_FIELDS = {"model", "query", "documents", "top_n"}
 MESSAGE_FIELDS = {"role", "content"}
 ROLES = {"system", "user", "assistant"}
 
@@ -51,24 +54,31 @@ class Config:
     keys: dict[str, bytes]
     models: dict[str, Model]
     upstream: str = "http://ollama:11434"
+    rerank_upstream: str = ""
     max_body: int = 2_000_000
     skew_seconds: int = 30
     nonce_capacity: int = 100_000
     max_predict: int = 2048
     max_embed_inputs: int = 128
+    max_rerank_documents: int = 64
+    max_rerank_chars: int = 8000
     chat_concurrency: int = 1
     chat_queue: int = 4
     embed_concurrency: int = 2
     embed_queue: int = 8
+    rerank_concurrency: int = 1
+    rerank_queue: int = 8
     queue_wait_seconds: float = 30.0
     chat_timeout_seconds: float = 180.0
     embed_timeout_seconds: float = 60.0
+    rerank_timeout_seconds: float = 30.0
 
     @staticmethod
     def from_env() -> "Config":
         return Config(keys=parse_keys(os.environ.get("EKL_GW_KEYS", "")),
                       models=load_registry(Path(os.environ.get("EKL_GW_REGISTRY", "/etc/ekl/registry.json"))),
                       upstream=os.environ.get("EKL_GW_UPSTREAM", "http://ollama:11434"),
+                      rerank_upstream=os.environ.get("EKL_GW_RERANK_UPSTREAM", ""),
                       chat_concurrency=int(os.environ.get("EKL_GW_CHAT_CONCURRENCY", "1")),
                       chat_queue=int(os.environ.get("EKL_GW_CHAT_QUEUE", "4")),
                       max_predict=int(os.environ.get("EKL_GW_MAX_PREDICT", "2048")))
@@ -138,9 +148,13 @@ def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None
         raise ValueError("EKL_GW_KEYS is required")
     nonces = NonceStore(config.nonce_capacity)
     limiters = {"/api/chat": Limiter(config.chat_concurrency, config.chat_queue, config.queue_wait_seconds),
-                "/api/embed": Limiter(config.embed_concurrency, config.embed_queue, config.queue_wait_seconds)}
+                "/api/embed": Limiter(config.embed_concurrency, config.embed_queue, config.queue_wait_seconds),
+                "/api/rerank": Limiter(config.rerank_concurrency, config.rerank_queue, config.queue_wait_seconds)}
     timeouts = {"/api/chat": config.chat_timeout_seconds, "/api/embed": config.embed_timeout_seconds,
-                "/api/version": 10.0}
+                "/api/rerank": config.rerank_timeout_seconds, "/api/version": 10.0}
+    # Where each allowed path goes. Rerank is served by llama.cpp's /v1/rerank on its own internal host.
+    targets = {"/api/chat": "/api/chat", "/api/embed": "/api/embed", "/api/version": "/api/version",
+               "/api/rerank": config.rerank_upstream.rstrip("/") + "/v1/rerank" if config.rerank_upstream else ""}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -234,14 +248,31 @@ def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None
             raise Rejected(400, "INVALID_INPUT")
         return payload
 
+    def check_rerank(payload: dict) -> dict:
+        if not config.rerank_upstream:
+            raise Rejected(503, "RERANK_UNAVAILABLE")
+        if set(payload) - RERANK_FIELDS:
+            raise Rejected(400, "FIELD_NOT_ALLOWED")
+        check_model(payload["model"], "RERANKER")
+        query, documents = payload.get("query"), payload.get("documents")
+        if not isinstance(query, str) or not query.strip() or len(query) > config.max_rerank_chars:
+            raise Rejected(400, "INVALID_INPUT")
+        if not isinstance(documents, list) or not documents or len(documents) > config.max_rerank_documents or any(
+                not isinstance(item, str) or len(item) > config.max_rerank_chars for item in documents):
+            raise Rejected(400, "INVALID_INPUT")
+        top_n = payload.get("top_n", len(documents))
+        if not isinstance(top_n, int) or isinstance(top_n, bool) or top_n < 1:
+            raise Rejected(400, "INVALID_INPUT")
+        return {**payload, "top_n": min(top_n, len(documents))}
+
     async def forward(request: Request, path: str, key_id: str, nonce: str, payload: dict | None) -> Response:
         started = time.monotonic()
         client: httpx.AsyncClient = request.app.state.client
         try:
             if payload is None:
-                upstream = await client.get(path, timeout=timeouts[path])
+                upstream = await client.get(targets[path], timeout=timeouts[path])
             else:
-                upstream = await client.post(path, json=payload, timeout=timeouts[path])
+                upstream = await client.post(targets[path], json=payload, timeout=timeouts[path])
         except httpx.TimeoutException as error:
             raise Rejected(504, "UPSTREAM_TIMEOUT") from error
         except httpx.HTTPError as error:
@@ -279,6 +310,15 @@ def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None
         checked = check_embed(payload)
         async with limiters["/api/embed"].slot():
             return await forward(request, "/api/embed", key_id, nonce, checked)
+
+    @app.post("/api/rerank")
+    async def rerank(request: Request):
+        body = await read_body(request)
+        payload = parse(body)
+        key_id, nonce = verify(request, body, payload["model"])
+        checked = check_rerank(payload)
+        async with limiters["/api/rerank"].slot():
+            return await forward(request, "/api/rerank", key_id, nonce, checked)
 
     @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
     def blocked(path: str):

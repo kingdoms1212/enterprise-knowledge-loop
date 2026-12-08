@@ -1,6 +1,7 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 # [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+# [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 import base64
 import binascii
 from collections import OrderedDict
@@ -26,6 +27,7 @@ from . import signing
 from .gateway_client import GatewayClient, ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, ModelTextGenerator, TextGenerator
 from .parsing import MAX_INPUT
+from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
 
 MAX_REQUEST = ((MAX_INPUT + 2) // 3) * 4 + 65_536
 SKEW_SECONDS = 30
@@ -84,6 +86,31 @@ class GenerateResponse(BaseModel):
     flags: list[Literal["NO_EVIDENCE", "OUTPUT_BLOCKED", "INJECTION_SUSPECTED"]]
 
 
+class EmbedRequest(InternalRequest):
+    model: str = Field(min_length=1, max_length=100)
+    texts: list[str] = Field(min_length=1, max_length=64)
+
+
+class EmbedResponse(BaseModel):
+    model: str
+    dimensions: int
+    vectors: list[list[float]]
+
+
+class RerankRequest(InternalRequest):
+    model: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=1000)
+    documents: list[str] = Field(min_length=1, max_length=40)
+
+
+class RerankResponse(BaseModel):
+    model: str
+    scores: list[float]
+
+
+MAX_RETRIEVAL_TEXT = 4000
+
+
 class GenerationSlots:
     """Generation concurrency (initially 1) with a bounded queue. A full queue is rejected at once with 503."""
 
@@ -111,7 +138,8 @@ class GenerationSlots:
 
 
 def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None = None, *,
-               generation_concurrency: int = 1, generation_queue: int = 4) -> FastAPI:
+               generation_concurrency: int = 1, generation_queue: int = 4, embedder: Embedder | None = None,
+               reranker: Reranker | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
     mode = getattr(generator, "mode", "DUMMY")
@@ -120,6 +148,7 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
     header_nonces: OrderedDict[str, float] = OrderedDict()
     parser_slots = BoundedSemaphore(2)
     generation_slots = GenerationSlots(generation_concurrency, generation_queue)
+    retrieval_slots = GenerationSlots(2, 8)
 
     def reject(status: int, code: str) -> JSONResponse:
         return JSONResponse({"detail": code}, status)
@@ -189,7 +218,8 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
     def health():
         if not signing_keys:
             raise HTTPException(503, "SIGNING_KEY_REQUIRED")
-        return {"status": "UP", "generation_mode": mode}
+        return {"status": "UP", "generation_mode": mode, "embedding_model": getattr(embedder, "model", None),
+                "rerank_model": getattr(reranker, "model", None)}
 
     @app.post("/internal/parse", response_model=ParseResponse)
     def parse(payload: ParseRequest):
@@ -244,24 +274,95 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                  (time.monotonic() - started) * 1000)
         return result
 
+    def run_retrieval(remaining: float, call):
+        """Shared by embed and rerank: bounded slots, model errors mapped like generation (never 'no evidence')."""
+        started = time.monotonic()
+        if not retrieval_slots.acquire(timeout=min(remaining - 1, 10)):
+            raise HTTPException(503, "MODEL_BUSY")
+        try:
+            return call(max(remaining - (time.monotonic() - started) - 0.5, 1))
+        except ModelTimeout:
+            raise HTTPException(504, "TIMEOUT") from None
+        except ModelBusy:
+            raise HTTPException(503, "MODEL_BUSY") from None
+        except ModelError:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        finally:
+            retrieval_slots.release()
+
+    def check_model(configured, requested: str):
+        if configured is None:
+            raise HTTPException(503, "MODEL_UNAVAILABLE")
+        # Core names the model its pipeline was indexed with; a different model would mix vector spaces.
+        if configured.model != requested:
+            raise HTTPException(422, "MODEL_MISMATCH")
+
+    @app.post("/internal/embed", response_model=EmbedResponse)
+    def embed(payload: EmbedRequest):
+        remaining = validate_envelope(payload)
+        check_model(embedder, payload.model)
+        if any(not text.strip() or len(text) > MAX_RETRIEVAL_TEXT for text in payload.texts):
+            raise HTTPException(422, "INVALID_REQUEST")
+        vectors = run_retrieval(remaining, lambda timeout: embedder.embed(payload.texts, timeout))
+        log.info("embedded request=%s model=%s count=%d", payload.request_id, embedder.model, len(vectors))
+        return {"model": embedder.model, "dimensions": embedder.dimensions, "vectors": vectors}
+
+    @app.post("/internal/rerank", response_model=RerankResponse)
+    def rerank(payload: RerankRequest):
+        remaining = validate_envelope(payload)
+        check_model(reranker, payload.model)
+        if any(not text.strip() or len(text) > MAX_RETRIEVAL_TEXT for text in payload.documents):
+            raise HTTPException(422, "INVALID_REQUEST")
+        scores = run_retrieval(remaining, lambda timeout: reranker.rerank(payload.query, payload.documents, timeout))
+        log.info("reranked request=%s model=%s count=%d", payload.request_id, reranker.model, len(scores))
+        return {"model": reranker.model, "scores": scores}
+
     return app
+
+
+def _registry() -> dict:
+    return json.loads(Path(os.environ.get("EKL_LLM_REGISTRY", REGISTRY)).read_text(encoding="utf-8"))
+
+
+def _gateway() -> GatewayClient:
+    return GatewayClient(os.environ.get("EKL_LLM_GATEWAY_URL", "https://127.0.0.1:11443"),
+                         os.environ["EKL_LLM_GATEWAY_CA"], os.environ["EKL_LLM_GATEWAY_KEY"])
+
+
+def _pick(registry: dict, role: str, variable: str) -> dict | None:
+    models = {model["name"]: model for model in registry["models"] if model["role"] == role}
+    name = os.environ.get(variable) or next(iter(models), None)
+    if name is None:
+        return None
+    if name not in models:
+        raise ValueError(f"{role.lower()} model {name} is not in the registry")
+    return models[name]
+
+
+def retrieval_from_env() -> tuple[Embedder | None, Reranker | None]:
+    """Embedding and rerank run only in MODEL mode; in DUMMY mode Core keeps its development hash embedding."""
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return None, None
+    registry, client = _registry(), _gateway()
+    embedding = _pick(registry, "EMBEDDING", "EKL_LLM_EMBEDDING_MODEL")
+    rerank = _pick(registry, "RERANKER", "EKL_LLM_RERANK_MODEL")
+    return (ModelEmbedder(client, embedding["name"], int(embedding["dimensions"])) if embedding else None,
+            ModelReranker(client, rerank["name"]) if rerank else None)
 
 
 def generator_from_env() -> TextGenerator:
     if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
         return DummyTextGenerator()
-    registry = json.loads(Path(os.environ.get("EKL_LLM_REGISTRY", REGISTRY)).read_text(encoding="utf-8"))
-    models = {model["name"]: model for model in registry["models"] if model["role"] == "GENERATION"}
-    name = os.environ.get("EKL_LLM_GENERATION_MODEL") or next(iter(models))
-    if name not in models:
-        raise ValueError(f"generation model {name} is not in the registry")
-    client = GatewayClient(os.environ.get("EKL_LLM_GATEWAY_URL", "https://127.0.0.1:11443"),
-                           os.environ["EKL_LLM_GATEWAY_CA"], os.environ["EKL_LLM_GATEWAY_KEY"])
-    return ModelTextGenerator(client, name, context_max=int(models[name].get("context_max") or 8192))
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelTextGenerator(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
 
 
 def main() -> FastAPI:
     """uvicorn factory: `uvicorn app.main:main --factory`."""
+    embedder, reranker = retrieval_from_env()
     return create_app(signing.parse_keys(os.environ.get("EKL_AI_SIGNING_KEY", "")), generator_from_env(),
                       generation_concurrency=int(os.environ.get("EKL_AI_GENERATION_CONCURRENCY", "1")),
-                      generation_queue=int(os.environ.get("EKL_AI_GENERATION_QUEUE", "4")))
+                      generation_queue=int(os.environ.get("EKL_AI_GENERATION_QUEUE", "4")),
+                      embedder=embedder, reranker=reranker)

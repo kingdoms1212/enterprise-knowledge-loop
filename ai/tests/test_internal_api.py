@@ -133,7 +133,7 @@ def test_shared_contract_matches_service_models():
     contract = json.loads((Path(__file__).resolve().parents[2] / "contracts" / "core-ai.openapi.json")
                           .read_text(encoding="utf-8"))
     generated = create_app({KEY_ID: SECRET}).openapi()
-    for path in ("/internal/parse", "/internal/generate"):
+    for path in ("/internal/parse", "/internal/generate", "/internal/embed", "/internal/rerank"):
         expected = contract["paths"][path]["post"]
         actual = generated["paths"][path]["post"]
         assert expected["requestBody"] == actual["requestBody"]

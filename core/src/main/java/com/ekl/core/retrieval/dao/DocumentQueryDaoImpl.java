@@ -5,6 +5,7 @@
 // [S014] 2026-11-29 파이프라인 전환 중 이전 색인으로 검색 유지
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.retrieval.dao;
 
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
+import com.ekl.core.retrieval.EmbeddingModel;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -28,8 +30,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Repository
 class DocumentQueryDaoImpl implements DocumentQueryDao {
-    private static final byte[] FTS_CONFIG = LocalBlobStore.sha256("content-fts-v1:simple".getBytes(UTF_8));
-    private static final byte[] HYBRID_CONFIG = LocalBlobStore.sha256("content-hybrid-v1:rrf60:coverage".getBytes(UTF_8));
+    /** Retrieval configurations recorded per request (hashes of these labels go to ops.rag_requests). */
+    private static final Map<String, byte[]> CONFIGS = Map.of(
+            "FTS", LocalBlobStore.sha256("content-fts-v2:simple:prefix".getBytes(UTF_8)),
+            "HYBRID_RULE", LocalBlobStore.sha256("content-hybrid-v2:rrf60:coverage".getBytes(UTF_8)),
+            "HYBRID_MODEL", LocalBlobStore.sha256("content-hybrid-v2:rrf60:model-rerank".getBytes(UTF_8)));
     /**
      * Search candidates. During a pipeline switch the previous pipeline's index stays searchable until the reindex
      * worker replaces the active index revision with one built by the new pipeline, so search never goes empty.
@@ -74,19 +79,23 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     @Override
     public Optional<Pipeline> pipeline(UUID organization) {
         return jdbc.sql("""
-                select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim
+                select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim, m.name, m.runtime, r.name
                   from ops.active_pipeline p join ops.pipeline_versions version on version.id = p.pipeline_version_id
                   left join iam.policy_epoch e on e.organization_id = p.organization_id
+                  left join ops.model_versions r on r.id = version.reranker_model_id and r.role = 'RERANKER'
+                     and r.runtime = :rerankRuntime
                   left join ops.model_versions m on m.id = version.embedding_model_id
-                     and m.runtime = :runtime and m.role = 'EMBEDDING' and m.embedding_dim between 16 and 1024
+                     and m.runtime in (:runtime, :modelRuntime) and m.role = 'EMBEDDING' and m.embedding_dim between 16 and 1024
                      and exists (select 1 from pg_extension where extname = 'vector')
                      and exists (select 1 from information_schema.columns where table_schema = 'knowledge'
                                  and table_name = 'chunk_embeddings' and column_name = 'embedding')
                  where p.organization_id = :org
-                """).param("org", organization).param("runtime", DevelopmentEmbedding.RUNTIME).query((row, index) -> {
+                """).param("org", organization).param("runtime", DevelopmentEmbedding.RUNTIME)
+                .param("modelRuntime", EmbeddingModel.MODEL_RUNTIME).param("rerankRuntime", EmbeddingModel.RERANK_RUNTIME)
+                .query((row, index) -> {
                     var model = row.getObject(3, UUID.class);
-                    return new Pipeline(row.getObject(1, UUID.class), row.getLong(2),
-                            model == null ? null : new DevelopmentEmbedding.Model(model, row.getInt(4)));
+                    return new Pipeline(row.getObject(1, UUID.class), row.getLong(2), model == null ? null
+                            : new EmbeddingModel(model, row.getString(5), row.getString(6), row.getInt(4)), row.getString(7));
                 }).optional();
     }
 
@@ -97,7 +106,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
-    public List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question,
+    public List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String keywords,
                             Pipeline pipeline, String vector, int limit) {
         var allowed = json.writeValueAsString(scopes.stream().map(scope -> Map.of("resource_id", scope.resourceId(),
                 "acl_id", scope.aclId(), "revision", scope.policyRevision())).toList());
@@ -125,7 +134,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 ), keyword_rank as (
                     select c.id, row_number() over (order by ts_rank(c.search_tsv, term.q) desc, c.id) as position
                       from eligible i join knowledge.chunks c on c.index_revision_id = i.revision_id and c.acl_id = i.acl_id
-                      cross join plainto_tsquery('simple', :question) as term(q)
+                      cross join to_tsquery('simple', cast(:keywords as text)) as term(q)
                      where c.search_tsv @@ term.q order by position limit 20
                 ), vector_rank as (
                 """ + vectorRank + """
@@ -141,7 +150,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   join eligible i on i.revision_id = c.index_revision_id and i.acl_id = c.acl_id
                  order by f.score desc, c.id limit :limit
                 """;
-        var statement = jdbc.sql(sql).param("allowed", allowed).param("question", question).param("org", organization)
+        var statement = jdbc.sql(sql).param("allowed", allowed).param("keywords", keywords).param("org", organization)
                 .param("limit", limit);
         if (vector != null) statement = statement.param("vector", vector).param("dimensions", pipeline.model().dimensions())
                 .param("model", pipeline.model().id());
@@ -164,7 +173,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
 
     @Override
     public void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
-                       Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context) {
+                       Response response, String auditReason, String retrievalConfig, List<Hit> retrieved,
+                       Map<String, Hit> context) {
         jdbc.sql("""
                 insert into ops.rag_requests (id, organization_id, actor_id, issue_id, policy_epoch,
                     pipeline_version_id, status, question_hash, latency_ms, retrieval_config_hash, outcome_reason)
@@ -172,7 +182,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 """).param("id", response.requestId()).param("org", session.organizationId())
                 .param("actor", session.accountId()).param("issueId", issueId).param("epoch", pipeline.epoch())
                 .param("pipeline", pipeline.id()).param("status", response.status()).param("hash", questionHash)
-                .param("latency", latency).param("config", pipeline.model() == null || response.degraded() ? FTS_CONFIG : HYBRID_CONFIG).param("reason", auditReason).update();
+                .param("latency", latency).param("config", CONFIGS.get(retrievalConfig)).param("reason", auditReason).update();
         int rank = 0;
         for (var hit : retrieved) {
             source(response.requestId(), "RETRIEVED", ++rank, hit, null);

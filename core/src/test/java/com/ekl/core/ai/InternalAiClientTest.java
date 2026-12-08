@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -86,6 +87,63 @@ class InternalAiClientTest {
                 JSON)).hasMessageContaining("32 bytes");
     }
 
+    @Test
+    void embedsThroughTheSignedContractAndRejectsShortVectors() throws Exception {
+        var request = new AtomicReference<JsonNode>();
+        var body = new AtomicReference<byte[]>();
+        var headers = new AtomicReference<Headers>();
+        var server = server("/internal/embed", 200, """
+                {"model":"bge-m3:latest","dimensions":3,"vectors":[[0.5,0.25,0.0],[1.0,0.0,-1.0]]}
+                """, request, body, headers);
+        try {
+            var vectors = client(server).embed("bge-m3:latest", 3, List.of("휴가 규정", "출장비"));
+            var sent = headers.get();
+            assertThat(sent.getFirst("x-ekl-signature")).isEqualTo(expectedSignature("/internal/embed", body.get(),
+                    sent.getFirst("x-ekl-timestamp"), sent.getFirst("x-ekl-nonce")));
+            assertThat(request.get().get("model").asString()).isEqualTo("bge-m3:latest");
+            assertThat(request.get().get("texts").get(1).asString()).isEqualTo("출장비");
+            assertThat(vectors).hasSize(2);
+            assertThat(vectors.get(1)).containsExactly(1.0f, 0.0f, -1.0f);
+            assertThatThrownBy(() -> client(server).embed("bge-m3:latest", 4, List.of("a", "b")))
+                    .isInstanceOf(AiCallFailure.class).hasMessage("AI_INVALID_RESPONSE");
+            assertThatThrownBy(() -> client(server).embed("bge-m3:latest", 3, List.of("only one")))
+                    .isInstanceOf(AiCallFailure.class).hasMessage("AI_INVALID_RESPONSE");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void rerankReturnsScoresInOrderAndRejectsAnotherModel() throws Exception {
+        var request = new AtomicReference<JsonNode>();
+        var server = server("/internal/rerank", 200, """
+                {"model":"bge-reranker-v2-m3","scores":[-2.5,0.9]}
+                """, request, new AtomicReference<>(), new AtomicReference<>());
+        try {
+            assertThat(client(server).rerank("bge-reranker-v2-m3", "휴가는?", List.of("출장비", "연차 15일")))
+                    .containsExactly(-2.5, 0.9);
+            assertThat(request.get().get("documents").size()).isEqualTo(2);
+            assertThatThrownBy(() -> client(server).rerank("other", "q", List.of("a", "b")))
+                    .isInstanceOf(AiCallFailure.class).hasMessage("AI_INVALID_RESPONSE");
+            assertThatThrownBy(() -> client(server).rerank("bge-reranker-v2-m3", "q", List.of("a")))
+                    .isInstanceOf(AiCallFailure.class).hasMessage("AI_INVALID_RESPONSE");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void unavailableRerankModelIsRetryable() throws Exception {
+        var server = server("/internal/rerank", 503, "{\"detail\":\"MODEL_UNAVAILABLE\"}", new AtomicReference<>(),
+                new AtomicReference<>(), new AtomicReference<>());
+        try {
+            assertThatThrownBy(() -> client(server).rerank("m", "q", List.of("a")))
+                    .isInstanceOf(AiCallFailure.class).hasMessage("AI_UNAVAILABLE");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     private static InternalAiClient client(HttpServer server) {
         return new InternalAiClient("http://127.0.0.1:" + server.getAddress().getPort(), KEY,
                 HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build(), JSON);
@@ -93,8 +151,13 @@ class InternalAiClientTest {
 
     private static HttpServer server(int status, String reply, AtomicReference<JsonNode> request,
                                      AtomicReference<byte[]> body, AtomicReference<Headers> headers) throws IOException {
+        return server("/internal/generate", status, reply, request, body, headers);
+    }
+
+    private static HttpServer server(String path, int status, String reply, AtomicReference<JsonNode> request,
+                                     AtomicReference<byte[]> body, AtomicReference<Headers> headers) throws IOException {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/internal/generate", exchange -> {
+        server.createContext(path, exchange -> {
             try (exchange) {
                 headers.set(exchange.getRequestHeaders());
                 body.set(exchange.getRequestBody().readAllBytes());

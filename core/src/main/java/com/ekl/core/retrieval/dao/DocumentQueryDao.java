@@ -3,6 +3,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.retrieval.dao;
 
 import java.util.List;
@@ -19,8 +20,9 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 public interface DocumentQueryDao {
     Optional<Pipeline> pipeline(UUID organization);
     List<UUID> indexed(UUID organization, String type);
-    List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String question, Pipeline pipeline, String vector, int limit);
+    List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String keywords, Pipeline pipeline, String vector, int limit);
     boolean isCurrent(UUID organization, Hit hit);
     void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
-                Response response, String auditReason, List<Hit> retrieved, Map<String, Hit> context);
+                Response response, String auditReason, String retrievalConfig, List<Hit> retrieved,
+                Map<String, Hit> context);
 }

@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.retrieval;
 
 import java.util.List;
@@ -39,6 +40,7 @@ public final class DocumentQuery {
         }
     }
 
-    public record Pipeline(UUID id, long epoch, DevelopmentEmbedding.Model model) {
+    /** reranker: model name served by the AI service, or null to use the rule-based order. */
+    public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker) {
     }
 }

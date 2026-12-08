@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
+// [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 package com.ekl.core.demo;
 
 import java.util.UUID;
@@ -63,6 +64,8 @@ class DemoSeedRunner implements ApplicationRunner {
                         org.springframework.jdbc.datasource.DataSourceUtils.getConnection(dataSource));
                 LOGGER.info("Demo organization created");
             }
+            new ResourceDatabasePopulator(new ClassPathResource("demo/demo-model-pipeline.sql")).populate(
+                    org.springframework.jdbc.datasource.DataSourceUtils.getConnection(dataSource));
             var hash = passwords.encode(password);
             for (var account : ACCOUNTS) {
                 jdbc.sql("""
