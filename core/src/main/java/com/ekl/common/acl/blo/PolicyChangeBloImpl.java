@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.PolicyChange;
 import com.ekl.common.acl.PolicyChange.Rule;
 import com.ekl.common.acl.dao.PolicyChangeDao;
@@ -48,9 +50,12 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     private final PolicyRegistrationDao registration;
     private final JsonMapper json;
     private final NoReaderBlo noReaders;
+    private final PolicyGraphDao graph;
 
     PolicyChangeBloImpl(LoginService login, AuthorizationService auth, CommandService commands, PolicyChangeDao dao,
-                        PolicyRegistrationDao registration, JsonMapper json, NoReaderBlo noReaders) {
+                        PolicyRegistrationDao registration, JsonMapper json, NoReaderBlo noReaders,
+                        PolicyGraphDao graph) {
+        this.graph = graph;
         this.login = login;
         this.auth = auth;
         this.commands = commands;
@@ -254,6 +259,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
         }
         commands.bumpPolicyEpoch(session.organizationId());
         dao.syncIndexes(session.organizationId(), changed);
+        graph.refreshPaths(changed);
         noReaders.check(session.organizationId(), changed, "ACL_CHANGE", null);
         dao.audit(session, source.id(), source.type(), plan.move() ? "DOCUMENT_LIBRARY_MOVE" : "ACL_CHANGE", "APPLIED");
     }

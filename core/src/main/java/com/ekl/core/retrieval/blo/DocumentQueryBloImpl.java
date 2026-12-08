@@ -6,6 +6,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -94,13 +95,15 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (pipeline == null) {
             return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
         }
-        var scopes = SOURCE_TYPES.stream().flatMap(type -> authorization
-                .searchableScopes(session, dao.indexed(session.organizationId(), type), type).stream()).toList();
+        // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
+        // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
+        var filter = authorization.searchFilter(session);
         // The question vector comes from the same model the active pipeline indexed with; no vector means
         // keyword-only search, shown to the user as degraded.
-        var vector = scopes.isEmpty() ? null : embedding.query(pipeline.model(), question);
-        var retrieved = scopes.isEmpty() ? List.<Hit>of()
-                : dao.search(session.organizationId(), scopes, KeywordQuery.of(question), pipeline, vector, 20);
+        var vector = filter.isEmpty() ? null : embedding.query(pipeline.model(), question);
+        var retrieved = filter.isEmpty() ? List.<Hit>of()
+                : dao.search(filter, KeywordQuery.of(question), pipeline, vector, 20);
+        boolean allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
         var sent = new LinkedHashMap<String, Hit>();
         var config = vector == null ? "FTS" : "HYBRID_RULE";
         Response result;
@@ -120,7 +123,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                     : response(id, "DENIED", "ACL_CHANGED");
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-        var auditReason = scopes.isEmpty() ? "ALL_FILTERED" : result.outcomeReason();
+        var auditReason = allFiltered ? "ALL_FILTERED" : result.outcomeReason();
         dao.record(session, pipeline, request.issueId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
                 latency, result, auditReason, config, retrieved, sent);
         return result;

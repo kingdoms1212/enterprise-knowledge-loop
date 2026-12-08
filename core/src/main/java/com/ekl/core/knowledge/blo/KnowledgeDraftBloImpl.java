@@ -4,6 +4,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
@@ -13,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.ekl.common.acl.service.PolicyGraphService;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.acl.service.PolicyRegistrationService;
@@ -37,9 +39,12 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     private final CommandService commands;
     private final KnowledgeDraftDao dao;
     private final KnowledgeRevisionBlo revisions;
+    private final PolicyGraphService graph;
 
     KnowledgeDraftBloImpl(LoginService login, AuthorizationService auth, PolicyRegistrationService policies,
-                         CommandService commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions) {
+                         CommandService commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions,
+                         PolicyGraphService graph) {
+        this.graph = graph;
         this.revisions = revisions;
         this.login = login;
         this.auth = auth;
@@ -105,6 +110,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             dao.insert(session, knowledge, version, normalized,
                     LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
             sourcePolicies.forEach((source, policy) -> dao.addSource(version, source, policy));
+            graph.dependenciesChanged(List.of(version));
             return new CommandResult(knowledge, null, 0L);
         });
         return new NewKnowledge.Created(result.id(), dao.initialVersion(result.id()));

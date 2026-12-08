@@ -6,15 +6,18 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.retrieval.dao;
 
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
-import com.ekl.common.acl.ResourceSearchScope;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
@@ -24,7 +27,6 @@ import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.json.JsonMapper;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -38,7 +40,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     /**
      * Search candidates. During a pipeline switch the previous pipeline's index stays searchable until the reindex
      * worker replaces the active index revision with one built by the new pipeline, so search never goes empty.
-     * The same allowed-pair filter applies to both.
+     * The same search filter applies to both.
      */
     private static final String INDEXED = """
             select d.id as resource_id, 'DOCUMENT' as resource_type, v.id as version_id, v.version_no, d.title,
@@ -68,12 +70,90 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 and (v.effective_from is null or v.effective_from <= statement_timestamp())
                 and (v.expires_at is null or v.expires_at > statement_timestamp())
             """;
+    /**
+     * Search filter as plain comparisons (ADR15, design 6.5.2). Core computed the ACL id sets, clearance and scope
+     * values (SearchFilter); this condition only compares policy columns with them. It decides like
+     * AuthorizationBlo.evaluatePolicy for READ and SEARCH together: allowed ACL, not blocked, classification within
+     * clearance, scope values under RESTRICTED modes, no DENY, blocked, archived or missing policy on the ancestor
+     * path, and every source (closure) readable under the same conditions for its required action. Missing lookup
+     * rows for the current parent or a direct dependency make the resource not allowed.
+     */
+    private static final String PERMITTED = " " + """
+            p.organization_id = :org
+            and p.acl_id in (select unnest(cast(:search_acls as uuid[])))
+            and not p.blocked
+            and coalesce(p.classification_level <= :clearance, false)
+            and %s
+            and %s
+            and %s
+            and not exists (
+                select 1 from iam.resource_dependencies dep
+                 where dep.resource_id = p.resource_id and dep.released_by_review_id is null
+                   and not exists (select 1 from iam.resource_dependency_closure dc
+                                    where dc.resource_id = dep.resource_id
+                                      and dc.source_resource_id = dep.depends_on_resource_id
+                                      and dc.action = dep.required_action))
+            and not exists (
+                select 1 from iam.resource_dependency_closure c
+                  left join iam.resource_policies sp on sp.resource_id = c.source_resource_id
+                       and sp.organization_id = p.organization_id
+                 where c.resource_id = p.resource_id
+                   and (sp.resource_id is null or sp.resource_id = p.resource_id or sp.blocked
+                        or not coalesce(sp.classification_level <= :clearance, false)
+                        or (c.action || ':' || cast(sp.acl_id as text)) not in (select unnest(cast(:source_grants as text[])))
+                        or not (%s) or not (%s) or not (%s)))
+            """.formatted(live("p"), scoped("p"), path("p", "pp", "ap", "ap.acl_id in (select unnest(cast(:denied_acls as uuid[])))"),
+            live("sp"), scoped("sp"),
+            path("sp", "spp", "sap", "(c.action || ':' || cast(sap.acl_id as text)) in (select unnest(cast(:source_denials as text[])))"));
+    private static final String ELIGIBLE = """
+            select i.* from (
+            """ + INDEXED + """
+            ) i join iam.resource_policies p on p.resource_id = i.resource_id and p.acl_id = i.acl_id
+                and p.policy_revision = i.policy_revision
+              join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id
+                and sr.resource_type = i.resource_type
+             where """ + PERMITTED;
     private final JdbcClient jdbc;
-    private final JsonMapper json;
 
-    DocumentQueryDaoImpl(JdbcClient jdbc, JsonMapper json) {
+    /** The policy row exists for the organization like AuthorizationDao.loadPolicy reads it. */
+    private static String live(String policy) {
+        return """
+                exists (select 1 from iam.secured_resources s_%1$s where s_%1$s.id = %1$s.resource_id
+                         and s_%1$s.organization_id = %1$s.organization_id)
+                and exists (select 1 from iam.acls a_%1$s where a_%1$s.id = %1$s.acl_id
+                         and a_%1$s.organization_id = %1$s.organization_id)
+                and not exists (select 1 from intake.documents d_%1$s where d_%1$s.id = %1$s.resource_id
+                         and d_%1$s.disposed_at is not null)
+                and not exists (select 1 from intake.document_folders f_%1$s where f_%1$s.id = %1$s.resource_id
+                         and f_%1$s.archived_at is not null)""".formatted(policy);
+    }
+
+    /** RESTRICTED dimensions need one of the subject's values; NOT_APPLICABLE needs none. */
+    private static String scoped(String policy) {
+        return java.util.stream.Stream.of("DEPARTMENT", "CUSTOMER", "PROJECT").map(dimension -> """
+                (%1$s.%2$s_scope_mode = 'NOT_APPLICABLE' or (%1$s.%2$s_scope_mode = 'RESTRICTED' and exists (
+                    select 1 from iam.resource_scope_values v_%1$s
+                     where v_%1$s.resource_id = %1$s.resource_id and v_%1$s.dimension = '%3$s'
+                       and coalesce(v_%1$s.department_id, v_%1$s.customer_id, v_%1$s.project_id)
+                           = any(cast(:%2$s_scopes as uuid[])))))""".formatted(policy, dimension.toLowerCase(), dimension))
+                .collect(Collectors.joining("\n and "));
+    }
+
+    /** Every policy ancestor exists, is not blocked or archived, and carries no DENY for the subject. */
+    private static String path(String policy, String paths, String ancestor, String denied) {
+        return """
+                (%1$s.parent_resource_id is null or exists (select 1 from iam.resource_policy_paths %2$s_p
+                     where %2$s_p.resource_id = %1$s.resource_id and %2$s_p.ancestor_resource_id = %1$s.parent_resource_id))
+                and not exists (select 1 from iam.resource_policy_paths %2$s
+                     left join iam.resource_policies %3$s on %3$s.resource_id = %2$s.ancestor_resource_id
+                          and %3$s.organization_id = %1$s.organization_id
+                    where %2$s.resource_id = %1$s.resource_id
+                      and (%3$s.resource_id is null or %3$s.blocked or %4$s or not (%5$s)))"""
+                .formatted(policy, paths, ancestor, denied, live(ancestor));
+    }
+
+    DocumentQueryDaoImpl(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.json = json;
     }
 
     @Override
@@ -106,10 +186,44 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
-    public List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String keywords,
-                            Pipeline pipeline, String vector, int limit) {
-        var allowed = json.writeValueAsString(scopes.stream().map(scope -> Map.of("resource_id", scope.resourceId(),
-                "acl_id", scope.aclId(), "revision", scope.policyRevision())).toList());
+    public List<UUID> eligible(SearchFilter filter) {
+        if (filter.isEmpty()) return List.of();
+        return bind(jdbc.sql("select resource_id from (" + ELIGIBLE + ") eligible"), filter).query(UUID.class).list();
+    }
+
+    @Override
+    public List<UUID> permitted(SearchFilter filter, String type) {
+        if (filter.isEmpty()) return List.of();
+        return bind(jdbc.sql("""
+                select p.resource_id from iam.resource_policies p
+                  join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id
+                 where sr.resource_type = :type and """ + PERMITTED), filter).param("type", type).query(UUID.class).list();
+    }
+
+    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec statement, SearchFilter filter) {
+        return statement.param("org", filter.organizationId())
+                .param("search_acls", uuids(filter.searchAclIds()))
+                .param("denied_acls", uuids(filter.deniedAclIds()))
+                .param("clearance", filter.clearance())
+                .param("department_scopes", uuids(filter.scopeValues("DEPARTMENT")))
+                .param("customer_scopes", uuids(filter.scopeValues("CUSTOMER")))
+                .param("project_scopes", uuids(filter.scopeValues("PROJECT")))
+                .param("source_grants", pairs(filter.sourceAclIds()))
+                .param("source_denials", pairs(filter.sourceDeniedAclIds()));
+    }
+
+    /** PostgreSQL array literal; the values are UUIDs and permission codes, so no quoting is needed. */
+    private static String uuids(Collection<UUID> values) {
+        return values.stream().map(UUID::toString).sorted().collect(Collectors.joining(",", "{", "}"));
+    }
+
+    private static String pairs(Map<String, java.util.Set<UUID>> values) {
+        return values.entrySet().stream().flatMap(entry -> entry.getValue().stream().map(acl -> entry.getKey() + ":" + acl))
+                .sorted().collect(Collectors.joining(",", "{", "}"));
+    }
+
+    @Override
+    public List<Hit> search(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit) {
         var vectorRank = vector == null ? "select null::uuid as id, null::bigint as position where false" : """
                 select scored.id, row_number() over (order by scored.distance, scored.id) as position
                   from (
@@ -123,14 +237,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   ) scored
                 """;
         var sql = """
-                with allowed as (
-                    select * from jsonb_to_recordset(cast(:allowed as jsonb))
-                        as a(resource_id uuid, acl_id uuid, revision bigint)
-                ), eligible as (
-                    select i.* from (
-                """ + INDEXED + """
-                    ) i join allowed a on a.resource_id = i.resource_id and a.acl_id = i.acl_id
-                        and a.revision = i.policy_revision
+                with eligible as (
+                """ + ELIGIBLE + """
                 ), keyword_rank as (
                     select c.id, row_number() over (order by ts_rank(c.search_tsv, term.q) desc, c.id) as position
                       from eligible i join knowledge.chunks c on c.index_revision_id = i.revision_id and c.acl_id = i.acl_id
@@ -150,8 +258,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   join eligible i on i.revision_id = c.index_revision_id and i.acl_id = c.acl_id
                  order by f.score desc, c.id limit :limit
                 """;
-        var statement = jdbc.sql(sql).param("allowed", allowed).param("keywords", keywords).param("org", organization)
-                .param("limit", limit);
+        var statement = bind(jdbc.sql(sql), filter).param("keywords", keywords).param("limit", limit);
         if (vector != null) statement = statement.param("vector", vector).param("dimensions", pipeline.model().dimensions())
                 .param("model", pipeline.model().id());
         return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),

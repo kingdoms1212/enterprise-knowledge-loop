@@ -3,12 +3,14 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S019] 2026-11-29 조직 승계 시 폐지 부서 규칙을 승계 부서로 이관
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.organization.blo;
 
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.blo.NoReaderBlo;
 import com.ekl.common.acl.dao.PolicyChangeDao;
 import com.ekl.common.acl.service.AuthorizationService;
@@ -33,9 +35,12 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     private final DepartmentSuccessionDao dao;
     private final PolicyChangeDao policy;
     private final NoReaderBlo noReaders;
+    private final PolicyGraphDao graph;
 
     DepartmentSuccessionBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                                DepartmentSuccessionDao dao, PolicyChangeDao policy, NoReaderBlo noReaders) {
+                                DepartmentSuccessionDao dao, PolicyChangeDao policy, NoReaderBlo noReaders,
+                                PolicyGraphDao graph) {
+        this.graph = graph;
         this.login = login;
         this.auth = auth;
         this.commands = commands;
@@ -136,7 +141,10 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         commands.bumpPolicyEpoch(session.organizationId());
         var transferred = dao.transferred(id);
         handOverAccess(session, event, transferred);
-        if (!transferred.isEmpty()) policy.syncIndexes(session.organizationId(), transferred);
+        if (!transferred.isEmpty()) {
+            policy.syncIndexes(session.organizationId(), transferred);
+            graph.refreshPaths(transferred);
+        }
         noReaders.check(session.organizationId(), transferred, "ORG_CHANGE", id);
         dao.audit(session, id, "ORG_SUCCESSION_APPLIED");
         return find(session, id);

@@ -5,6 +5,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S037] 2026-11-30 허용 범위 일괄 계산
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.blo;
 
 import java.util.HashMap;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import com.ekl.common.acl.AccessDecision;
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ResourceSearchScope;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.dao.AuthorizationDao;
 import com.ekl.common.acl.dao.AuthorizationDao.DimensionValue;
 import com.ekl.common.acl.dao.AuthorizationDao.Policy;
@@ -93,6 +95,48 @@ class AuthorizationBloImpl implements AuthorizationBlo {
             }
         }
         return List.copyOf(scopes);
+    }
+
+    /**
+     * Folds the ACEs that name the subject's principals into ACL id sets. Same rules as evaluatePolicy: a DENY on an
+     * ACL wins over its ALLOW, an emergency ACE is never a normal grant, and search needs both READ and SEARCH. Rules
+     * that depend on the resource (blocked, classification, scope values, ancestor DENY, sources) are compared by
+     * the search SQL with the values returned here.
+     */
+    @Override
+    public SearchFilter searchFilter(SessionContext session) {
+        var organization = session.organizationId();
+        var epoch = dao.loadEpoch(organization);
+        var actor = loadActor(session);
+        if (actor == null || actor.clearance() == null || actor.principals().isEmpty()
+                || !actor.actions().containsAll(Set.of("READ", "SEARCH"))) {
+            return SearchFilter.empty(organization, epoch);
+        }
+        Map<String, Set<UUID>> allowed = new HashMap<>();
+        Map<String, Set<UUID>> denied = new HashMap<>();
+        for (var ace : dao.loadAces(organization, actor.principals(), actor.actions())) {
+            if ("DENY".equals(ace.effect())) {
+                denied.computeIfAbsent(ace.action(), key -> new HashSet<>()).add(ace.aclId());
+            } else if ("ALLOW".equals(ace.effect()) && ace.emergencyGrantId() == null) {
+                allowed.computeIfAbsent(ace.action(), key -> new HashSet<>()).add(ace.aclId());
+            }
+        }
+        Map<String, Set<UUID>> granted = new HashMap<>();
+        allowed.forEach((action, acls) -> {
+            var kept = new HashSet<>(acls);
+            kept.removeAll(denied.getOrDefault(action, Set.of()));
+            if (!kept.isEmpty()) granted.put(action, Set.copyOf(kept));
+        });
+        var search = new HashSet<>(granted.getOrDefault("READ", Set.of()));
+        search.retainAll(granted.getOrDefault("SEARCH", Set.of()));
+        var deniedPath = new HashSet<>(denied.getOrDefault("READ", Set.of()));
+        deniedPath.addAll(denied.getOrDefault("SEARCH", Set.of()));
+        var scopes = actor.scopes().stream().map(value -> new SearchFilter.Scope(value.dimension(), value.id()))
+                .collect(java.util.stream.Collectors.toSet());
+        Map<String, Set<UUID>> deniedCopy = new HashMap<>();
+        denied.forEach((action, acls) -> deniedCopy.put(action, Set.copyOf(acls)));
+        return new SearchFilter(organization, search, granted.getOrDefault("READ", Set.of()), deniedPath, granted,
+                deniedCopy, actor.clearance(), scopes, epoch);
     }
 
     @Override

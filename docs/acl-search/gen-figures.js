@@ -38,10 +38,10 @@ svg+=scatter(0,false,'(a) 필터 없음 (평가용 대조 실험)')+scatter(368,
 svg+=`<text x="${W/2}" y="${H-6}" text-anchor="middle" font-size="10" fill="#555">청크 임베딩의 2차원 투영(질의 주변 2.4배 확대) · 점선 원 = 8번째 이웃까지 거리 · 설명용 예시 데이터</text></svg>`;
 fs.writeFileSync(OUT+'/acl-prefilter-neighbors.svg',svg);
 /* funnel */
-{const F=[['전체 색인 청크',12480,1],['게시·활성 색인',9870,1],['허용 쌍 일치',3960,0],['키워드+벡터',40,0],['RRF 상위',20,0],['재정렬 상위 k',5,0],['재검사 통과',5,0],['인용',3,0]];
+{const F=[['전체 색인 청크',12480,1],['게시·활성 색인',9870,1],['SearchFilter 통과',3960,0],['키워드+벡터',40,0],['RRF 상위',20,0],['재정렬 상위 k',5,0],['재검사 통과',5,0],['인용',3,0]];
  const W2=560,H2=300,m={l:100,r:50,t:28,b:48},A=axes(0,W2,H2,m,[0,5],[0,F.length],[1,10,100,1000,10000,100000],[],'청크 수(로그 눈금)','',{lx:1,xf:t=>t>=1000?(t/1000)+'k':t});
  let s=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W2} ${H2}" width="${W2}" height="${H2}" font-family="${FONT}"><rect width="100%" height="100%" fill="#fff"/>`+A.s+`<text x="${m.l+A.pw/2}" y="18" text-anchor="middle" font-size="12.5" font-weight="700">단계별 남은 청크 수</text>`;const bh=A.ph/F.length;
  [1,10,100,1000,10000].forEach(t=>{const x=A.sx(Math.log10(t));s+=`<line x1="${x}" y1="${m.t}" x2="${x}" y2="${m.t+A.ph}" stroke="#e5e5e5" stroke-width=".6"/>`});
  F.forEach(([n,v,g],i)=>{const y=m.t+i*bh+bh*.2,w=A.sx(Math.log10(v))-m.l;s+=`<rect x="${m.l}" y="${y}" width="${Math.max(1.5,w)}" height="${bh*.6}" fill="${g?'#bdbdbd':B}"/><text x="${m.l-6}" y="${y+bh*.3+3.5}" text-anchor="end" font-size="10.5">${n}</text><text x="${m.l+w+4}" y="${y+bh*.3+3.5}" font-size="10">${v.toLocaleString('en-US')}</text>`});
- s+=`<rect x="${m.l}" y="${m.t}" width="${A.pw}" height="${A.ph}" fill="none" stroke="#000" stroke-width=".8"/><text x="${W2/2}" y="${H2-4}" text-anchor="middle" font-size="10" fill="#555">회색 = 게시·색인 상태 필터, 파랑 = 허용 쌍 적용 이후 · 예시 값</text></svg>`;
+ s+=`<rect x="${m.l}" y="${m.t}" width="${A.pw}" height="${A.ph}" fill="none" stroke="#000" stroke-width=".8"/><text x="${W2/2}" y="${H2-4}" text-anchor="middle" font-size="10" fill="#555">회색 = 게시·색인 상태 필터, 파랑 = SearchFilter(ACL OID 집합) 적용 이후 · 예시 값</text></svg>`;
  fs.writeFileSync(OUT+'/acl-prefilter-funnel.svg',s);}

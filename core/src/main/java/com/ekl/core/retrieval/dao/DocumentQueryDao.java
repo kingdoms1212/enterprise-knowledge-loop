@@ -4,6 +4,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.retrieval.dao;
 
 import java.util.List;
@@ -11,7 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.ResourceSearchScope;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
@@ -20,7 +21,12 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 public interface DocumentQueryDao {
     Optional<Pipeline> pipeline(UUID organization);
     List<UUID> indexed(UUID organization, String type);
-    List<Hit> search(UUID organization, List<ResourceSearchScope> scopes, String keywords, Pipeline pipeline, String vector, int limit);
+    /** Hybrid search over the indexed resources the filter allows (one SQL statement). */
+    List<Hit> search(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit);
+    /** Indexed resources the filter allows, without ranking (equivalence checks and the ALL_FILTERED reason). */
+    List<UUID> eligible(SearchFilter filter);
+    /** Every resource of a type the filter allows, indexed or not (equivalence checks with per-resource evaluation). */
+    List<UUID> permitted(SearchFilter filter, String type);
     boolean isCurrent(UUID organization, Hit hit);
     void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
                 Response response, String auditReason, String retrievalConfig, List<Hit> retrieved,

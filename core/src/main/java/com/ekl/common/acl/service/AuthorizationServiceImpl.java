@@ -3,6 +3,7 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.service;
 
 import java.util.List;
@@ -12,6 +13,7 @@ import java.util.UUID;
 import com.ekl.common.acl.AccessDecision;
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ResourceSearchScope;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.auth.SessionContext;
 import org.springframework.stereotype.Service;
@@ -36,6 +38,12 @@ class AuthorizationServiceImpl implements AuthorizationService {
     @Transactional(readOnly = true)
     public List<ResourceSearchScope> searchableScopes(SessionContext session, List<UUID> ids, String type) {
         return blo.searchableScopes(session, ids, type);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public SearchFilter searchFilter(SessionContext session) {
+        return blo.searchFilter(session);
     }
 
     @Override

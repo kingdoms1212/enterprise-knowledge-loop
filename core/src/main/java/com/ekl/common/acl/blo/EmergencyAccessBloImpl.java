@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -10,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.EmergencyAccess;
 import com.ekl.common.acl.PolicyChange;
 import com.ekl.common.acl.dao.EmergencyAccessDao;
@@ -48,14 +50,16 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     private final CommandService commands;
     private final EmergencyAccessDao dao;
     private final PolicyChangeDao policies;
+    private final PolicyGraphDao graph;
 
     EmergencyAccessBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                           EmergencyAccessDao dao, PolicyChangeDao policies) {
+                           EmergencyAccessDao dao, PolicyChangeDao policies, PolicyGraphDao graph) {
         this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
         this.policies = policies;
+        this.graph = graph;
     }
 
     @Override
@@ -181,6 +185,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
                 resource.directAcl(), "OVERRIDE".equals(resource.origin()) ? policies.overrideReason(resource.id()) : null);
         commands.bumpPolicyEpoch(session.organizationId());
         policies.syncIndexes(session.organizationId(), List.of(resource.id()));
+        graph.refreshPaths(List.of(resource.id()));
     }
 
     private Grant open(SessionContext session, UUID id, Long expected, String state) {

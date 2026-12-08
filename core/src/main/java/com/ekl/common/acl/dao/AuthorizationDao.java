@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S037] 2026-11-30 허용 범위 일괄 계산
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.dao;
 
 import java.util.List;
@@ -39,6 +40,11 @@ public interface AuthorizationDao {
 
     java.util.Map<UUID, List<Dependency>> loadDependenciesFor(List<UUID> resourceIds);
 
+    /** Current ACEs that name one of the principals, for the given actions (search filter). */
+    List<Ace> loadAces(UUID organizationId, java.util.Collection<UUID> principals, java.util.Collection<String> actions);
+
+    long loadEpoch(UUID organizationId);
+
     record Subject(UUID personId, UUID departmentId, Integer clearance) {
     }
 
@@ -53,5 +59,8 @@ public interface AuthorizationDao {
     }
 
     record Dependency(UUID resourceId, String action) {
+    }
+
+    record Ace(UUID aclId, String action, String effect, UUID emergencyGrantId) {
     }
 }

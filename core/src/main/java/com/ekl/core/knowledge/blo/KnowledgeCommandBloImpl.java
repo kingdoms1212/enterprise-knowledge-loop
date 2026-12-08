@@ -3,11 +3,14 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
+import com.ekl.common.acl.service.PolicyGraphService;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.auth.RequestActor;
 import com.ekl.common.auth.service.LoginService;
@@ -33,10 +36,13 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     private final DistributionCommandService distributions;
     private final AuditService audit;
     private final KnowledgeCommandDao dao;
+    private final PolicyGraphService graph;
     private final com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts;
 
     KnowledgeCommandBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                            DistributionCommandService distributions, AuditService audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts) {
+                            DistributionCommandService distributions, AuditService audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts,
+                            PolicyGraphService graph) {
+        this.graph = graph;
         this.drafts = drafts;
         this.login = login;
         this.auth = auth;
@@ -82,6 +88,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         dao.addRelatedSource(version, input.documentVersion(), policy.resourceId(), locator);
+        graph.dependenciesChanged(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
     }
@@ -92,6 +99,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, expectedVersion);
         if (!dao.removeRelatedSource(version, source)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        graph.dependenciesChanged(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
     }

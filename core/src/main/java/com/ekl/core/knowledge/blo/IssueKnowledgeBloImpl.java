@@ -5,11 +5,13 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import com.ekl.common.acl.service.PolicyGraphService;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.acl.service.PolicyRegistrationService;
@@ -37,9 +39,12 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     private final CommandService commands;
     private final IssueKnowledgeDao cases;
     private final KnowledgeDraftDao drafts;
+    private final PolicyGraphService graph;
 
     IssueKnowledgeBloImpl(LoginService login, AuthorizationService authorization, PolicyRegistrationService policies,
-                         CommandService commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts) {
+                         CommandService commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts,
+                         PolicyGraphService graph) {
+        this.graph = graph;
         this.login = login;
         this.authorization = authorization;
         this.policies = policies;
@@ -139,6 +144,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
                 LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
         drafts.addSource(version, source, new KnowledgeDraftDao.SourcePolicy(row.id(), "ISSUE", row.department(),
                 row.classification()));
+        graph.dependenciesChanged(List.of(version));
         cases.register(row.id(), version);
         cases.requested(row.id(), session.accountId());
         return knowledge;

@@ -31,6 +31,7 @@
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S037] 2026-11-30 허용 범위 일괄 계산
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.core;
 
 import java.net.URI;
@@ -218,7 +219,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 30).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 31).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -303,6 +304,46 @@ class CoreBootstrapTest {
             }
         }
         assertThat(compared).isPositive();
+        assertSearchFilterMatchesEvaluation();
+    }
+
+    @Autowired
+    private com.ekl.core.retrieval.dao.DocumentQueryDao documentQueries;
+
+    /**
+     * The search filter (ACL id sets compared in SQL) allows exactly what per-resource evaluation allows, for every
+     * active assignment and every resource in the database, and for the indexed candidates search starts from.
+     */
+    private void assertSearchFilterMatchesEvaluation() {
+        var sessions = jdbc.query("""
+                select a.organization_id, u.id, e.id, e.employee_no, u.display_name, a.id
+                  from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id
+                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
+                 where a.status = 'ACTIVE'
+                """, (rs, i) -> new com.ekl.common.auth.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), 0));
+        for (var session : sessions) {
+            var filter = authorization.searchFilter(session);
+            var indexedExpected = new java.util.HashSet<UUID>();
+            for (var type : List.of("DOCUMENT", "KNOWLEDGE_VERSION", "ISSUE", "FOLDER")) {
+                var ids = jdbc.queryForList("""
+                        select p.resource_id from iam.resource_policies p join iam.secured_resources r on r.id = p.resource_id
+                         where p.organization_id = ? and r.resource_type = ? order by p.resource_id
+                        """, UUID.class, session.organizationId(), type);
+                var expected = authorization.searchableScopes(session, ids, type).stream()
+                        .map(ResourceSearchScope::resourceId).collect(java.util.stream.Collectors.toSet());
+                assertThat(new java.util.HashSet<>(documentQueries.permitted(filter, type)))
+                        .as("search filter %s for %s", type, session.assignmentId()).isEqualTo(expected);
+                if (!type.equals("ISSUE") && !type.equals("FOLDER")) {
+                    indexedExpected.addAll(authorization.searchableScopes(session,
+                            documentQueries.indexed(session.organizationId(), type), type).stream()
+                            .map(ResourceSearchScope::resourceId).toList());
+                }
+            }
+            assertThat(new java.util.HashSet<>(documentQueries.eligible(filter)))
+                    .as("indexed candidates for %s", session.assignmentId()).isEqualTo(indexedExpected);
+        }
     }
 
     /** Every API handler declares its access rule; only sign-in routes are public (review P3-5, D0-6). */
@@ -573,6 +614,8 @@ class CoreBootstrapTest {
             exerciseNoReader(client, authenticatedCookie, authenticatedCsrf, documentId);
             exerciseWriteFlows(client, authenticatedCookie, authenticatedCsrf);
             exerciseSuccession(client, authenticatedCookie, authenticatedCsrf);
+            // Data written by the service flows above (moves, inheritance, sources, emergency access, succession).
+            assertSearchFilterMatchesEvaluation();
 
             jdbc.update("update iam.assignments set status = 'ENDED', valid_to = now() where id = ?", loginFixtureId(41));
             var ended = authRequest(client, "GET", "/api/v1/documents", null, authenticatedCookie, null);

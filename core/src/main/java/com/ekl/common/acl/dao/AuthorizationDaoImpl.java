@@ -4,6 +4,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S037] 2026-11-30 허용 범위 일괄 계산
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.dao;
 
 import java.util.List;
@@ -253,6 +254,29 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                     .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
         }
         return result;
+    }
+
+    @Override
+    public List<Ace> loadAces(UUID organizationId, java.util.Collection<UUID> principals,
+                              java.util.Collection<String> actions) {
+        if (principals.isEmpty() || actions.isEmpty()) return List.of();
+        return jdbc.sql("""
+                select distinct a.acl_id, a.action, a.effect, a.emergency_grant_id
+                  from iam.aces a
+                  join iam.principals p on p.id = a.principal_id and p.organization_id = :orgId
+                 where a.principal_id in (:principals) and a.action in (:actions)
+                   and a.valid_from <= statement_timestamp()
+                   and (a.expires_at is null or a.expires_at > statement_timestamp())
+                """).param("orgId", organizationId).param("principals", List.copyOf(principals))
+                .param("actions", List.copyOf(actions))
+                .query((row, index) -> new Ace(row.getObject("acl_id", UUID.class), row.getString("action"),
+                        row.getString("effect"), row.getObject("emergency_grant_id", UUID.class))).list();
+    }
+
+    @Override
+    public long loadEpoch(UUID organizationId) {
+        return jdbc.sql("select revision from iam.policy_epoch where organization_id = :orgId")
+                .param("orgId", organizationId).query(Long.class).optional().orElse(0L);
     }
 
     private static <T> List<List<T>> chunks(List<T> values) {

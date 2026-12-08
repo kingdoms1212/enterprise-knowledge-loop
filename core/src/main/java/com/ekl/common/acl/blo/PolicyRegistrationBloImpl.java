@@ -3,11 +3,13 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S007] 2026-11-29 교차 부서 VOC 분류·Case 연결 시 정책 재계산
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.blo;
 
 import java.util.stream.Collectors;
 import java.util.List;
 
+import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
@@ -20,9 +22,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     private final PolicyRegistrationDao dao;
+    private final PolicyGraphDao graph;
 
-    PolicyRegistrationBloImpl(PolicyRegistrationDao dao) {
+    PolicyRegistrationBloImpl(PolicyRegistrationDao dao, PolicyGraphDao graph) {
         this.dao = dao;
+        this.graph = graph;
     }
 
     @Override
@@ -33,12 +37,14 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
             if (!dao.inherit(registration)) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             }
+            graph.refreshPaths(List.of(registration.resourceId()));
             return;
         }
         var selected = selectTemplate(registration);
         var template = selected.template();
         var acl = writeAcl(registration, selected.rules());
         dao.assignTemplate(registration, template, acl.id(), policyHash(registration, template, acl.hash()));
+        graph.refreshPaths(List.of(registration.resourceId()));
     }
 
     @Override
@@ -63,6 +69,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
             return false;
         }
         dao.replaceAcl(registration, acl.id(), policyHash(registration, template, acl.hash()));
+        graph.refreshPaths(List.of(registration.resourceId()));
         return true;
     }
 
@@ -79,6 +86,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         var selected = selectTemplate(registration);
         var acl = writeAcl(registration, selected.rules());
         dao.moveTemplate(registration, selected.template(), acl.id(), policyHash(registration, selected.template(), acl.hash()));
+        graph.refreshPaths(List.of(registration.resourceId()));
     }
 
     private Acl writeAcl(ResourcePolicyRegistration registration, List<Rule> rules) {
