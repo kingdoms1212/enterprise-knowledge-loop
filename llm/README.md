@@ -141,6 +141,12 @@ Core ──HTTPS + HMAC(키 A)──▶ AI 서비스 127.0.0.1:8001 ──HTTPS 
 - 첫 질문의 답에서 "입사 1년 후 15일"이 빠졌다(답변 품질, 5단계 튜닝).
 - 마지막 질문은 문서에 있는 내용인데 검색이 근거를 못 찾았다. 검색이 어절 단위(`simple`)라서이고, Kiwi 형태소(D3-4)와 bge-m3 임베딩(D3-2)으로 바꿀 부분이다.
 
+## 7-1. 재정렬 서버 (2026-12-08)
+
+- Ollama 0.40.19에는 재정렬 API가 없어서 `bge-reranker-v2-m3`(GGUF Q8_0)를 llama.cpp 서버(`reranker` 서비스, CPU, 내부망만)로 띄운다. 게이트웨이는 `/api/rerank`만 받아 `http://reranker:8080/v1/rerank`로 넘긴다(`EKL_GW_RERANK_UPSTREAM`).
+- 모델 파일은 `~/ekl-llm/rerank/`에 둔다. `registry.json`의 RERANKER 항목(`file.sha256`)과 다르면 `llm.sh up`이 멈춘다(`llm.sh rerank-check`). 원본: huggingface.co/gpustack/bge-reranker-v2-m3-GGUF
+- 실측: 문서 4개 재정렬 145ms, bge-m3 임베딩 5문장 1.2초(첫 적재 35초).
+
 ## 8. git에 올리지 않는 것
 
 GitHub는 파일 하나 100MB 제한이 있고, 비밀 값은 저장소에 두지 않는다. 아래는 저장소 밖이나 `.gitignore`에 두고, 6장의 재현 스크립트가 다시 만든다.

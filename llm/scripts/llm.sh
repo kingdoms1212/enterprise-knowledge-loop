@@ -14,6 +14,8 @@ LLM="$(dirname "$HERE")"
 HOME_DIR="${EKL_LLM_HOME:-$HOME/ekl-llm}"
 GATEWAY_UID=10001
 export EKL_LLM_MODELS="$HOME_DIR/models" EKL_LLM_CERTS="$HOME_DIR/certs"
+# 재정렬 모델(GGUF)은 llama.cpp 서버가 읽는다. 받은 파일은 registry.json의 sha256과 맞아야 서버가 뜬다(rerank-check).
+export EKL_LLM_RERANK="$HOME_DIR/rerank"
 SOURCE_MODELS="${EKL_OLLAMA_SOURCE:-/mnt/c/Users/$(cmd.exe /c 'echo %USERNAME%' 2>/dev/null | tr -d '\r')/.ollama/models}"
 compose() { docker compose -f "$LLM/runtime/compose.yaml" "$@"; }
 
@@ -56,7 +58,24 @@ case "${1:-}" in
     image="$(grep -oP 'image: \Kollama/ollama\S+' "$LLM/runtime/compose.yaml")"
     docker run --rm --network none -e OLLAMA_MODELS=/models -e OLLAMA_NO_CLOUD=1 -v "$EKL_LLM_MODELS:/models" \
       --entrypoint sh "$image" -c 'ollama serve >/dev/null 2>&1 & sleep 4; ollama list';;
-  up)   compose up -d --build --wait;;
+  rerank-check)
+    # registry.json의 RERANKER 파일을 sha256으로 확인하고 읽기 전용으로 둔다. 내려받기는 하지 않는다.
+    python3 - "$LLM/models/registry.json" "$EKL_LLM_RERANK" <<'PY'
+import hashlib, json, os, stat, sys
+registry, root = json.load(open(sys.argv[1], encoding="utf-8")), sys.argv[2]
+for model in (m for m in registry["models"] if m["role"] == "RERANKER"):
+    path = os.path.join(root, model["file"]["path"])
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != model["file"]["sha256"]:
+        sys.exit(f"checksum mismatch: {path}")
+    os.chmod(path, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+    print(f"  ok {model['name']}")
+PY
+    ;;
+  up)   bash "$0" rerank-check && compose up -d --build --wait;;
   down) compose down;;
   verify) python3 "$HERE/verify_offline.py";;
   *) sed -n '4,11p' "$0"; exit 1;;

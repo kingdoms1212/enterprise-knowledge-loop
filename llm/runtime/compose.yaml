@@ -33,6 +33,25 @@ services:
       timeout: 5s
       retries: 12
 
+  reranker:
+    # Ollama에는 재정렬 API가 없어 llama.cpp 서버로 bge-reranker-v2-m3만 띄운다. CPU로 충분하고 포트를 열지 않는다.
+    image: ghcr.io/ggml-org/llama.cpp:server@sha256:fd349ea1bebb5b2eb1e31987260d955261d6c9f2d72bf7768d7922e76f0dcb1a
+    restart: unless-stopped
+    command: ["-m", "/models/bge-reranker-v2-m3-Q8_0.gguf", "--reranking", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "8192", "-ub", "8192", "-b", "8192", "--parallel", "1", "--threads", "4"]
+    volumes:
+      - ${EKL_LLM_RERANK:?EKL_LLM_RERANK is required}:/models:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [llm-internal]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
   gateway:
     build: ../gateway
     image: ekl-llm-gateway:0.1.0
@@ -41,6 +60,7 @@ services:
     env_file: .env                    # EKL_GW_KEYS (git 제외)
     environment:
       EKL_GW_UPSTREAM: http://ollama:11434
+      EKL_GW_RERANK_UPSTREAM: http://reranker:8080
       EKL_GW_REGISTRY: /etc/ekl/registry.json
     volumes:
       - ../models/registry.json:/etc/ekl/registry.json:ro
@@ -54,6 +74,8 @@ services:
     networks: [llm-internal, llm-edge]
     depends_on:
       ollama:
+        condition: service_healthy
+      reranker:
         condition: service_healthy
 
 networks:

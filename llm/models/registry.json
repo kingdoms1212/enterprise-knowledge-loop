@@ -7,8 +7,10 @@
       "role": "GENERATION",
       "quantization": "Q4_K_M",
       "context_max": 8192,
-      "manifest": {"path": "manifests/registry.ollama.ai/library/qwen3/8b",
-                   "sha256": "b3d9ba7c899cfd112df2574c6a91458a70b724c5e4e50dfffd75574b2d1648e7"},
+      "manifest": {
+        "path": "manifests/registry.ollama.ai/library/qwen3/8b",
+        "sha256": "b3d9ba7c899cfd112df2574c6a91458a70b724c5e4e50dfffd75574b2d1648e7"
+      },
       "blobs": [
         "a3de86cd1c132c822487ededd47a324c50491393e6565cd14bafa40d0b8e686f",
         "05a61d37b08453e59290add468e3bb2f688e23a01e967fecb0e2fa41218cea76",
@@ -22,14 +24,28 @@
       "name": "bge-m3:latest",
       "role": "EMBEDDING",
       "dimensions": 1024,
-      "manifest": {"path": "manifests/registry.ollama.ai/library/bge-m3/latest",
-                   "sha256": "7d6f58682469e9b05a020f9e52cd9ba1abd6c99c4016dae95ade7d94b7420083"},
+      "manifest": {
+        "path": "manifests/registry.ollama.ai/library/bge-m3/latest",
+        "sha256": "7d6f58682469e9b05a020f9e52cd9ba1abd6c99c4016dae95ade7d94b7420083"
+      },
       "blobs": [
         "daec91ffb5dd0c27411bd71f29932917c49cf529a641d0168496c3a501e3062c",
         "0c4c9c2a325fb1cdafec606e6809cb745f1cb26a6d919994400d27372303e276",
         "a406579cd136771c705c521db86ca7d60a6f3de7c9b5460e6193a2df27861bde",
         "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab"
       ]
+    },
+    {
+      "name": "bge-reranker-v2-m3",
+      "role": "RERANKER",
+      "runtime": "llama.cpp",
+      "quantization": "Q8_0",
+      "context_max": 8192,
+      "source": "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF",
+      "file": {
+        "path": "bge-reranker-v2-m3-Q8_0.gguf",
+        "sha256": "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3"
+      }
     }
   ]
 }

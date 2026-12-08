@@ -47,6 +47,8 @@ def place(source: Path, target: Path, expected: str) -> None:
 def main(source_root: Path, destination_root: Path) -> None:
     registry = json.loads(REGISTRY.read_text(encoding="utf-8"))
     for model in registry["models"]:
+        if "manifest" not in model:
+            continue  # llama.cpp GGUF (RERANKER): checked by `llm.sh rerank-check`, not an Ollama store file
         print(model["name"])
         manifest = model["manifest"]
         place(source_root / manifest["path"], destination_root / manifest["path"], manifest["sha256"])
