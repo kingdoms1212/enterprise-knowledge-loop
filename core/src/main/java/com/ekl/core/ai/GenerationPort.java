@@ -17,7 +17,9 @@ public interface GenerationPort {
      * images were removed from the answer), INJECTION_SUSPECTED (instructions found in the question or sources).
      */
     record GeneratedAnswer(String answer, @JsonProperty("citation_keys") List<String> citationKeys,
-                           Usage usage, String mode, List<String> flags) {
+                           Usage usage, String mode, List<String> flags,
+                           // [S058] 2026-12-09 답변에 적용된 보안 전제 버전(AI 서비스가 모든 생성에 붙이는 고정 규칙)
+                           @JsonProperty("security_policy") String securityPolicy) {
     }
 
     record Usage(@JsonProperty("input_tokens") int inputTokens, @JsonProperty("output_tokens") int outputTokens) {

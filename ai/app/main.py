@@ -84,6 +84,7 @@ class GenerateResponse(BaseModel):
     usage: Usage
     mode: Literal["DUMMY", "MODEL"]
     flags: list[Literal["NO_EVIDENCE", "OUTPUT_BLOCKED", "INJECTION_SUSPECTED"]]
+    security_policy: str  # [S058] 2026-12-09 답변에 적용된 보안 전제 버전
 
 
 class EmbedRequest(InternalRequest):
@@ -268,8 +269,8 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
             raise HTTPException(503, "MODEL_ERROR") from None
         finally:
             generation_slots.release()
-        log.info("generated request=%s mode=%s prompt=%s input_tokens=%s output_tokens=%s flags=%s ms=%d",
-                 payload.request_id, result["mode"], payload.prompt_version_id, result["usage"]["input_tokens"],
+        log.info("generated request=%s mode=%s prompt=%s security=%s input_tokens=%s output_tokens=%s flags=%s ms=%d",
+                 payload.request_id, result["mode"], payload.prompt_version_id, result["security_policy"], result["usage"]["input_tokens"],
                  result["usage"]["output_tokens"], ",".join(result["flags"]),
                  (time.monotonic() - started) * 1000)
         return result

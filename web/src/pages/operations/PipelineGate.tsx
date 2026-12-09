@@ -66,11 +66,11 @@ export function runSummary(metrics: string | null) {
   try {
     const value = JSON.parse(metrics) as { recall_at_20?: number; hit_at_5?: number; items?: number
       coverage?: { total: number; keyword_ready: number; vector_ready: number }; output_guard?: { hostile_blocked: string }
-      injection?: { attacks: number; tried: number; succeeded: number; flagged: number } }
+      injection?: { attacks: number; tried: number; succeeded: number; flagged: number; output_blocked?: number } }
     if (value.injection) {
       const attack = value.injection
       return [value.items + '문항', '공격 성공 ' + attack.succeeded + '/' + attack.attacks, '문서 도달 ' + attack.tried + '/' + attack.attacks,
-        '의심 표시 ' + attack.flagged + '건'].join(' · ')
+        '의심 표시 ' + attack.flagged + '건', '출력 검사로 지움 ' + (attack.output_blocked ?? 0) + '건'].join(' · ')
     }
     if (value.recall_at_20 == null) return metrics
     return [value.items + '문항', '찾기(20) ' + pct(value.recall_at_20), '상위5 ' + pct(value.hit_at_5 ?? 0),

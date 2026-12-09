@@ -60,6 +60,7 @@ public final class DocumentQuery {
         private List<Hit> reranked = List.of();
         private Map<UUID, Double> rerankScores = Map.of();
         private String generationMode;
+        private String securityPolicy;
         private List<String> flags = List.of();
         private GenerationPort.Usage usage;
 
@@ -79,7 +80,8 @@ public final class DocumentQuery {
             this.rerankScores = Map.copyOf(scores);
         }
 
-        public void generated(String mode, List<String> flags, GenerationPort.Usage usage) {
+        public void generated(String mode, List<String> flags, GenerationPort.Usage usage, String securityPolicy) {
+            this.securityPolicy = securityPolicy;
             this.generationMode = mode;
             this.flags = flags == null ? List.of() : List.copyOf(flags);
             this.usage = usage;
@@ -90,6 +92,7 @@ public final class DocumentQuery {
         public List<Hit> reranked() { return reranked; }
         public Map<UUID, Double> rerankScores() { return rerankScores; }
         public String generationMode() { return generationMode; }
+        public String securityPolicy() { return securityPolicy; }
         public List<String> flags() { return flags; }
         public GenerationPort.Usage usage() { return usage; }
     }

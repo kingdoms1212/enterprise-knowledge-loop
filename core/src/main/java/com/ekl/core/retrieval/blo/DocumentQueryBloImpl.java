@@ -159,7 +159,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         try {
             var result = adapter.generate(prepared.question(), prepared.sent().values().stream().map(Hit::text).toList(),
                     sourceMap, TOKEN_BUDGET, PROMPT_VERSION);
-            prepared.trace().generated(result.mode(), result.flags(), result.usage());
+            prepared.trace().generated(result.mode(), result.flags(), result.usage(), result.securityPolicy());
             return new Generation(result, null);
         } catch (AiCallFailure failure) {
             return new Generation(null, failure.getMessage());

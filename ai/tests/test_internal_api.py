@@ -123,7 +123,7 @@ def test_dummy_generation(client):
     assert client.post("/internal/generate", json=payload).json() == {
         "answer": "Dummy response", "citation_keys": ["s1"], "usage": {
             "input_tokens": 0, "output_tokens": 0,
-        }, "mode": "DUMMY", "flags": [],
+        }, "mode": "DUMMY", "flags": [], "security_policy": "security-v1",
     }
     payload["deadline"] = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
     assert client.post("/internal/generate", json=payload).status_code == 408

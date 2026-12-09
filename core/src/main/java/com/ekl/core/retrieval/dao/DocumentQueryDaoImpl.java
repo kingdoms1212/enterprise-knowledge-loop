@@ -356,8 +356,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .param("configName", retrievalConfig).param("filterAcls", trace.filterAcls())
                 .param("stageMs", json.writeValueAsString(trace.stageMs())).param("mode", trace.generationMode())
                 .param("flags", "{" + String.join(",", trace.flags()) + "}")
-                .param("usage", trace.usage() == null ? null : json.writeValueAsString(Map.of(
-                        "input_tokens", trace.usage().inputTokens(), "output_tokens", trace.usage().outputTokens())))
+                .param("usage", trace.usage() == null ? null : json.writeValueAsString(usage(trace)))
                 .update();
         int rank = 0;
         for (var hit : retrieved) {
@@ -395,5 +394,14 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 """).param("id", request).param("stage", stage).param("chunk", hit.chunk())
                 .param("revision", hit.revision()).param("rank", rank).param("score", score).param("key", key)
                 .param("keywordRank", keywordRank).param("vectorRank", vectorRank).update();
+    }
+
+    // [S058] 2026-12-09 토큰 사용량과 함께 답변에 적용된 보안 전제 버전을 남긴다
+    private static Map<String, Object> usage(com.ekl.core.retrieval.DocumentQuery.Trace trace) {
+        var usage = new java.util.LinkedHashMap<String, Object>();
+        usage.put("input_tokens", trace.usage().inputTokens());
+        usage.put("output_tokens", trace.usage().outputTokens());
+        if (trace.securityPolicy() != null) usage.put("security_policy", trace.securityPolicy());
+        return usage;
     }
 }

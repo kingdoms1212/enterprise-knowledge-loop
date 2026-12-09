@@ -1689,6 +1689,10 @@ class CoreBootstrapTest {
                 var during = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
                 assertThat(during.statusCode()).as(during.body()).isEqualTo(200);
                 assertThat(JSON.readTree(during.body()).get("status").asString()).isEqualTo("ANSWERED");
+                // [S058] the security premise version the answer was generated under is kept with the request
+                assertThat(jdbc.queryForObject("select token_usage->>'security_policy' from ops.rag_requests where id = ?",
+                        String.class, UUID.fromString(JSON.readTree(during.body()).get("request_id").asString())))
+                        .isEqualTo("security-test");
                 try (var lock = holder.prepareStatement("select pg_advisory_lock(hashtextextended(cast(? as text), 0))")) {
                     lock.setString(1, organization);
                     lock.execute();
@@ -2573,7 +2577,7 @@ class CoreBootstrapTest {
         GenerationPort dummyGeneration() {
             return (question, context, sources, tokenBudget, promptVersion) -> new GenerationPort.GeneratedAnswer(
                     "Dummy response", sources.keySet().stream().limit(1).toList(),
-                    new GenerationPort.Usage(0, 0), "DUMMY", List.of());
+                    new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
         }
     }
 

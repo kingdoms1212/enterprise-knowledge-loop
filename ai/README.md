@@ -42,9 +42,11 @@ Core에는 `EKL_AI_ENABLED=true`, `EKL_AI_BASE_URL=https://127.0.0.1:8001`, `EKL
 - **Core→AI:** 모든 `/internal` 요청은 `메서드\n경로\nSHA-256(본문)\n시각\nnonce`의 HMAC-SHA256 서명이 있어야 합니다. 서명 없음·틀림·본문 변조·30초 넘은 요청은 401, 같은 nonce는 409입니다. 본문의 deadline(최대 60초)과 nonce도 따로 검사합니다.
 - **AI→게이트웨이:** 요청마다 서명하고, 게이트웨이 CA로 TLS를 검증하고, 리다이렉트를 따르지 않습니다. 200 응답의 응답 서명이 맞지 않으면 버립니다. `stream:false`, `think:false`로 한 번에 받습니다.
 - **프롬프트:** 시스템 지시, 문서(`<sources>`), 질문(`<question>`)을 역할과 구분자로 나누고, 문서 안의 `</source>` 같은 구분자는 무력화합니다. 지시 무시·역할 변경 같은 문장이 문서나 질문에 있으면 `INJECTION_SUSPECTED`를 붙입니다.
-- **출력:** 이미지·링크·HTML·URL을 지우고 `OUTPUT_BLOCKED`를 붙입니다. 인용 키(`[s1]`)가 없거나 이번 요청에 없는 키면 답을 `근거 없음`으로 바꾸고 `NO_EVIDENCE`를 붙입니다.
+- **보안 전제(`security-v1`):** 프롬프트 버전과 상관없이 모든 생성 요청의 시스템 메시지 맨 앞과 사용자 메시지 맨 끝(질문 뒤)에 고정 규칙을 붙입니다(`SECURITY_PREAMBLE`·`SECURITY_REMINDER`). 응답의 `security_policy`로 버전을 돌려주고 Core가 요청 기록에 남깁니다. 내용을 바꾸면 버전을 올립니다.
+- **의심 답변 재판정:** `INJECTION_SUSPECTED`가 붙은 답변만 같은 모델이 질문과 답변만 보고(문서는 보지 않음) JSON으로 PASS/BLOCK을 판정합니다. BLOCK이거나 판정이 불분명·실패하면 답을 `근거 없음`으로 바꾸고 `OUTPUT_BLOCKED`·`NO_EVIDENCE`를 붙입니다.
+- **출력:** 이미지·링크·HTML·URL을 지우고 `OUTPUT_BLOCKED`를 붙입니다. 인용 키(`[s1]`)가 없거나 이번 요청에 없는 키면 답을 `근거 없음`으로 바꾸고 `NO_EVIDENCE`를 붙입니다. 답변이 시스템 규칙·보안 전제 문장을 옮기면 `근거 없음`으로 바꾸고 `OUTPUT_BLOCKED`를 붙입니다.
 - **장애:** 모델 시간 초과는 504 `TIMEOUT`, 모델·게이트웨이 장애는 503 `MODEL_ERROR`입니다. 근거 없음으로 위장하지 않습니다.
-- **로그:** 질문·문서·답변은 남기지 않고 request_id, 모드, 프롬프트 버전, 토큰 수, flags, 지연 시간만 남깁니다.
+- **로그:** 질문·문서·답변은 남기지 않고 request_id, 모드, 프롬프트 버전, 보안 전제 버전, 토큰 수, flags, 지연 시간만 남깁니다.
 
 ## 엔드포인트
 

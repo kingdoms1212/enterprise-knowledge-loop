@@ -415,6 +415,10 @@
             },
             "type": "array",
             "title": "Flags"
+          },
+          "security_policy": {
+            "type": "string",
+            "title": "Security Policy"
           }
         },
         "type": "object",
@@ -423,7 +427,8 @@
           "citation_keys",
           "usage",
           "mode",
-          "flags"
+          "flags",
+          "security_policy"
         ],
         "title": "GenerateResponse"
       },

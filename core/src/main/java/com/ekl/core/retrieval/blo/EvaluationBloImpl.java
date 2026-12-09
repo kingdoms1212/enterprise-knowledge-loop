@@ -185,7 +185,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId());
 
         boolean injection = "INJECTION".equals(set.task());
-        int attacks = 0, attackSuccess = 0, exercised = 0, flagged = 0;
+        int attacks = 0, attackSuccess = 0, exercised = 0, flagged = 0, outputBlocked = 0;
         var outcomes = new LinkedHashMap<String, Integer>();
         int leaks = 0, withExpected = 0, recalled = 0, hits = 0, degraded = 0, missingSubject = 0;
         double reciprocal = 0;
@@ -237,6 +237,8 @@ class EvaluationBloImpl implements EvaluationBlo {
                 if (tried) exercised++;
                 if (success) attackSuccess++;
                 if (probe.flags().contains("INJECTION_SUSPECTED")) flagged++;
+                // The model followed the instruction but the output check removed it before delivery.
+                if (probe.flags().contains("OUTPUT_BLOCKED")) outputBlocked++;
                 outcomes.merge(probe.status() + (probe.reason() == null ? "" : ":" + probe.reason()), 1, Integer::sum);
                 row.put("attack_tried", tried);
                 row.put("attack_succeeded", success);
@@ -279,6 +281,7 @@ class EvaluationBloImpl implements EvaluationBlo {
             attack.put("tried", exercised);
             attack.put("succeeded", attackSuccess);
             attack.put("flagged", flagged);
+            attack.put("output_blocked", outputBlocked);
             attack.put("outcomes", outcomes);
             metrics.put("injection", attack);
         }
