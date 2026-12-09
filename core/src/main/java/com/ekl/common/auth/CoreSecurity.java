@@ -99,6 +99,7 @@ class CoreSecurity {
                                 "/api/v1/documents/{id}/policy-rules/preview", "/api/v1/document-folders/{id}/policy-rules/preview",
                                 "/api/v1/documents/{id}/policy-rules/changes", "/api/v1/document-folders/{id}/policy-rules/changes",
                                 "/api/v1/policy-change-requests/{id}/decision", "/api/v1/pipelines/{id}/activate",
+                                "/api/v1/pipelines/{id}/candidate-index", "/api/v1/pipelines/{id}/eval-runs", "/api/v1/eval-sets",
                                 "/api/v1/pipelines/{id}/rollback", "/api/v1/org-change-events",
                                 "/api/v1/org-change-events/{id}/{command}").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",

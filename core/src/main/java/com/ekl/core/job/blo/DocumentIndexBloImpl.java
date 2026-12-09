@@ -31,7 +31,7 @@ class DocumentIndexBloImpl implements DocumentIndexBlo {
     }
 
     @Override
-    public void write(DocumentOutboxJob job, Source source, boolean knowledge) {
+    public void write(DocumentOutboxJob job, Source source, boolean knowledge, boolean publish) {
         var revision = dao.createRevision(job.document(), source, knowledge);
         var chunks = new ArrayList<Chunk>();
         for (var segment : json.readTree(source.parsedSegments())) {
@@ -47,7 +47,7 @@ class DocumentIndexBloImpl implements DocumentIndexBlo {
         if (chunks.isEmpty()) {
             throw new IllegalStateException("Current parse result has no searchable text");
         }
-        dao.writeKeywordIndex(job, source, revision, chunks, knowledge);
+        dao.writeKeywordIndex(job, source, revision, chunks, knowledge, publish);
     }
 
     private void appendChunks(UUID revision, ArrayList<Chunk> chunks, String text, Map<String, Integer> locator) {

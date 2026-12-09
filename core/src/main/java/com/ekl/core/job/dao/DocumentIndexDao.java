@@ -20,7 +20,11 @@ public interface DocumentIndexDao {
     Optional<Source> publishedKnowledgeSource(DocumentOutboxJob job);
     Optional<Source> publishedSource(DocumentOutboxJob job);
     UUID createRevision(UUID document, Source source, boolean knowledge);
-    void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge);
+    /** Writes chunks of a revision. A candidate revision ({@code publish} false) is never made active. */
+    void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge,
+                           boolean publish);
+    /** The organization's active pipeline version, if any. */
+    Optional<UUID> activePipeline(UUID organization);
     void retireKnowledge(UUID version);
     Optional<PendingVectors> nextPendingVectors(List<UUID> skipped);
     boolean completeVectors(PendingVectors pending, Map<UUID, String> vectors);

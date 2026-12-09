@@ -510,11 +510,18 @@ test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전
   }
   await page.route('**/api/v1/pipelines', (route) => route.fulfill({ json: {
     active, history: [],
+    coverage: [{ pipeline: 'pipeline-1', total: 3, keywordReady: 3, vectorReady: 3 },
+      { pipeline: 'pipeline-2', total: 3, keywordReady: 3, vectorReady: 3 }],
+    sets: [{ id: 'holdout-set', task: 'ACL_LEAK', split: 'HOLDOUT', version: 1, items: 12 }],
     pipelines: [{ id: 'pipeline-1', code: '기존 검색', backend: 'PGVECTOR_FTS' },
       { id: 'pipeline-2', code: '후보 검색', backend: 'PGVECTOR_FTS' }],
     runs: [{ id: 'compliant-run', pipeline: 'pipeline-2', task: 'ACL_LEAK', split: 'HOLDOUT', verdict: 'PASS',
       leaks: 0, securityPassed: true, metrics: null, criteria: null }],
   } }))
+  await page.route('**/api/v1/pipelines/pipeline-2/eval-runs', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ eval_set_id: 'holdout-set' })
+    await route.fulfill({ json: { id: 'compliant-run', verdict: 'PASS', leaks: 0, securityPassed: true, metrics: '{}' } })
+  })
   await page.route('**/api/v1/pipelines/pipeline-2/activate', async (route) => {
     expect(route.request().postDataJSON()).toEqual({
       reason: '격리 평가 통과 확인', expected_active_version: 'pipeline-1', gate_eval_run_id: 'compliant-run',
@@ -535,7 +542,11 @@ test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전
   await shot(page, '11-ops-retry')
   await page.getByRole('tab', { name: '파이프라인·평가 관문' }).click()
   await page.getByLabel('구성 버전').selectOption('pipeline-2')
-  await expect(page.getByRole('button', { name: '활성화 불가 (통과한 평가 없음)' })).toBeDisabled()
+  await expect(page.getByText(/후보 색인 3\/3건 · 벡터 3\/3건 · 평가 준비 완료/)).toBeVisible()
+  await page.getByLabel('평가 질문 묶음').selectOption('holdout-set')
+  await page.getByRole('button', { name: '평가 실행', exact: true }).click()
+  await expect(page.getByText('평가 PASS · 권한 누출 0건')).toBeVisible()
+  await expect(page.getByRole('button', { name: '통과한 평가를 선택하세요' })).toBeDisabled()
   await page.getByLabel(/^통과한 검증 실행/).selectOption('compliant-run')
   await page.getByRole('button', { name: '후보 검색 활성화' }).click()
   const pipeline = page.getByRole('dialog', { name: '검색 파이프라인 활성화' })
@@ -554,7 +565,7 @@ test('검색 검증 화면의 단계별 건수·시간·순위 이동 그래프'
     await page.route('**/api/v1/' + path, (route) => route.fulfill({ status: 403 }))
   }
   await page.route('**/api/v1/pipelines', (route) => route.fulfill({ json: {
-    active: 'pipeline-1', history: [], runs: [], pipelines: [{ id: 'pipeline-1', code: 'demo-v2-model', backend: 'PGVECTOR_FTS' }],
+    active: 'pipeline-1', history: [], runs: [], coverage: [], sets: [], pipelines: [{ id: 'pipeline-1', code: 'demo-v2-model', backend: 'PGVECTOR_FTS' }],
   } }))
   const summary = { id: 'trace-1', createdAt: timestamp, requester: '김지원', status: 'ANSWERED', reason: null,
     config: 'HYBRID_MODEL', latencyMs: 8420, retrieved: 6, reranked: 4, context: 3, cited: 2 }

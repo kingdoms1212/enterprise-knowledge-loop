@@ -8,6 +8,7 @@
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -19,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Pattern;
 
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.service.AuthorizationService;
@@ -33,8 +33,11 @@ import com.ekl.core.ai.GenerationPort;
 import com.ekl.core.ai.RetrievalModelPort;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.KeywordQuery;
+import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.TextEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
+import com.ekl.core.retrieval.DocumentQuery.Ranked;
+import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
@@ -49,8 +52,6 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 @Component
 class DocumentQueryBloImpl implements DocumentQueryBlo {
     private static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
-    private static final Pattern LINKS = Pattern.compile("(?i)(?:[a-z][a-z0-9+.-]*://|www\\.|\\]\\s*(?:\\(|\\[)|!\\[|<[^>]*>)");
-    private static final Pattern CITATIONS = Pattern.compile("\\[\\s*s\\d{1,3}(?:\\s*,\\s*s\\d{1,3})*\\s*]");
     private static final Set<String> MODES = Set.of("DUMMY", "MODEL");
     private static final String PROMPT_VERSION = "content-search-v1";
     private static final int TOKEN_BUDGET = 512;
@@ -138,6 +139,26 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         return result;
     }
 
+    /**
+     * Release gate path: the same filter, search and ordering as {@link #query}, asked with the permissions of the
+     * evaluation subject against the index the given pipeline built. It does not lock, generate or record a request.
+     */
+    @Override
+    public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
+        var filter = authorization.searchFilter(subject);
+        if (filter.isEmpty()) return new Ranked(List.of(), List.of(), "NONE", true);
+        var vector = embedding.query(pipeline.model(), question);
+        var retrieved = dao.searchPipelineIndex(filter, KeywordQuery.of(question), pipeline, vector, 20);
+        if (retrieved.isEmpty()) return new Ranked(retrieved, List.of(), vector == null ? "FTS" : "HYBRID_RULE", vector == null);
+        var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, new Trace());
+        var hits = reranked != null ? reranked
+                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+        var config = reranked != null ? "HYBRID_MODEL" : vector == null ? "FTS" : "HYBRID_RULE";
+        boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
+                || (pipeline.reranker() != null && reranked == null);
+        return new Ranked(retrieved, hits, config, degraded);
+    }
+
     private Response generate(UUID id, RequestActor actor, SessionContext session, String question, List<Hit> hits,
                               Map<String, Hit> sent, boolean degraded, Trace trace) {
         var adapter = generation.getIfAvailable();
@@ -162,8 +183,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 return response(id, "NO_EVIDENCE", "NO_EVIDENCE");
             }
             // The AI service already removes links; this second check stays in case it did not.
-            if (!MODES.contains(result.mode()) || result.answer() == null || result.answer().isBlank()
-                    || LINKS.matcher(CITATIONS.matcher(result.answer()).replaceAll("")).find()) {
+            if (!MODES.contains(result.mode()) || OutputGuard.blocks(result.answer())) {
                 return response(id, "FAILED", "OUTPUT_BLOCKED");
             }
             var keys = result.citationKeys();

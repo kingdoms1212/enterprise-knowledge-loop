@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval.dao;
 
 import java.util.List;
@@ -18,4 +19,8 @@ public interface PipelineManagementDao {
     boolean wasActivated(UUID organization, UUID version);
     UUID switchTo(SessionContext session, UUID version, UUID previous, UUID run, String reason);
     void enqueueReindex(SessionContext session);
+    /** Index jobs that build revisions with a candidate pipeline next to the active index (never published). */
+    void enqueueCandidateIndex(SessionContext session, UUID version);
+    /** Makes ready revisions of the now active pipeline the active index of every resource they still match. */
+    void adoptPipelineIndex(UUID organization, UUID version);
 }

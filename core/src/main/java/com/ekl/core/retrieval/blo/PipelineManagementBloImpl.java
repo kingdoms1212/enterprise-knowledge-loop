@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval.blo;
 
 import java.util.Objects;
@@ -13,6 +14,7 @@ import com.ekl.common.support.CommandResult;
 import com.ekl.common.support.CommandRules;
 import com.ekl.common.support.service.CommandService;
 import com.ekl.core.retrieval.PipelineManagement;
+import com.ekl.core.retrieval.dao.EvaluationDao;
 import com.ekl.core.retrieval.dao.PipelineManagementDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -24,20 +26,23 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     private final AuthorizationService auth;
     private final CommandService commands;
     private final PipelineManagementDao dao;
+    private final EvaluationDao evaluation;
 
     PipelineManagementBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                              PipelineManagementDao dao) {
+                              PipelineManagementDao dao, EvaluationDao evaluation) {
         this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
+        this.evaluation = evaluation;
     }
 
     @Override
     public PipelineManagement.Overview overview(RequestActor actor) {
         var session = manager(actor);
         var org = session.organizationId();
-        return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org));
+        return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org),
+                evaluation.coverage(org), evaluation.sets(org));
     }
 
     @Override
@@ -53,9 +58,26 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
             if (rollback ? input.run() != null || !dao.wasActivated(org, version)
                     : input.run() == null || !dao.hasGate(org, version, input.run())) throw conflict();
             var transition = dao.switchTo(session, version, previous, input.run(), reason);
+            // An index the new pipeline already built (and was evaluated on) becomes active at once; only content
+            // it does not cover yet, or that changed since, is reindexed.
+            dao.adoptPipelineIndex(org, version);
             dao.enqueueReindex(session);
             return new CommandResult(transition, null, null);
         });
+    }
+
+    @Override
+    public CommandResult prepare(RequestActor actor, UUID version, String key) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        commands.lockOrganization(org);
+        return commands.once(session, "POST /pipelines/" + version + "/candidate-index", key,
+                CommandRules.digest(version), 202, () -> {
+                    if (version.equals(dao.active(org).orElse(null)) || dao.versions().stream().noneMatch(v -> v.id().equals(version)
+                            && "PGVECTOR_FTS".equals(v.backend()))) throw conflict();
+                    dao.enqueueCandidateIndex(session, version);
+                    return new CommandResult(version, null, null);
+                });
     }
 
     private SessionContext manager(RequestActor actor) {

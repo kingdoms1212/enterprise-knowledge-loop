@@ -889,7 +889,6 @@ class CoreBootstrapTest {
         var oldPipeline = loginFixtureId(67);
         var model = UUID.randomUUID();
         var pipeline = UUID.randomUUID();
-        var evaluation = UUID.randomUUID();
         jdbc.update("""
                 insert into ops.model_versions (id, role, name, local_path, checksum, runtime, embedding_dim)
                 values (?, 'EMBEDDING','Dummy integration fixture','fixture:/dummy','dummy-fixture','ekl-dummy-hash-v1',32)
@@ -900,17 +899,63 @@ class CoreBootstrapTest {
                 values (?, 'dummy-hybrid-test', '{}', '{}', ?, ?, 'command-test', 'dummy-hybrid-test',
                         sha256('dummy-hybrid-test'))
                 """, pipeline, model, loginFixtureId(66));
-        jdbc.update("""
-                insert into eval.eval_runs (id, eval_set_id, pipeline_version_id, environment_json, acl_leak_count,
-                    security_passed, verdict, gate_criteria, started_by, finished_at)
-                values (?, ?, ?, '{}', 0, true, 'PASS', '{"acl_leak_max":0}', ?, now())
-                """, evaluation, loginFixtureId(68), pipeline, actor);
+        // Release gate (S054): evaluate the candidate on its own index, built next to the active one, then switch with
+        // that run. Before the candidate index exists the same set fails (nothing covered, nothing found).
+        var loaded = authRequest(client, "POST", "/api/v1/eval-sets", """
+                {"task":"ACL_LEAK","split":"HOLDOUT","version":7,"items":[
+                  {"group":"gate-owner","question":"contents canary","subject":"00042","expected":["Write test document"]},
+                  {"group":"gate-other","question":"contents canary","subject":"00081"}]}
+                """, cookie, token);
+        assertThat(loaded.statusCode()).as(loaded.body()).isEqualTo(200);
+        var gateSet = JSON.readTree(loaded.body()).get("eval_set_id").asString();
+        assertThat(authRequest(client, "POST", "/api/v1/eval-sets", """
+                {"task":"ACL_LEAK","split":"HOLDOUT","version":8,"items":[
+                  {"group":"gate-owner","question":"q","subject":"00042","expected":["No such title"]}]}
+                """, cookie, token).statusCode()).isEqualTo(400);
+        var runPath = "/api/v1/pipelines/" + pipeline + "/eval-runs";
+        var runBody = "{\"eval_set_id\":\"" + gateSet + "\"}";
+        var notReady = authRequest(client, "POST", runPath, runBody, cookie, token);
+        assertThat(notReady.statusCode()).as(notReady.body()).isEqualTo(200);
+        assertThat(JSON.readTree(notReady.body()).get("verdict").asString()).as(notReady.body()).isEqualTo("FAIL");
+        var prepared = keyedRequest(client, "/api/v1/pipelines/" + pipeline + "/candidate-index", "{}", cookie, token,
+                "prepare-candidate");
+        assertThat(prepared.statusCode()).as(prepared.body()).isEqualTo(202);
+        assertThat(keyedRequest(client, "/api/v1/pipelines/" + oldPipeline + "/candidate-index", "{}", cookie, token,
+                "prepare-active").statusCode()).isEqualTo(409);
+        for (var job = indexJobs.claim("CandidateDocumentIndex"); job.isPresent(); job = indexJobs.claim("CandidateDocumentIndex")) {
+            indexJobs.handle(job.get(), "CandidateDocumentIndex");
+        }
+        for (var job = indexJobs.claimKnowledge("CandidateKnowledgeIndex"); job.isPresent();
+             job = indexJobs.claimKnowledge("CandidateKnowledgeIndex")) {
+            indexJobs.handleKnowledge(job.get(), "CandidateKnowledgeIndex");
+        }
+        var activeRevision = "select i.pipeline_version_id from intake.documents d"
+                + " join knowledge.index_revisions i on i.id = d.active_index_revision_id where d.id = ?";
+        assertThat(jdbc.queryForObject(activeRevision, UUID.class, document)).isEqualTo(oldPipeline);
+        var candidateRevision = jdbc.queryForObject("""
+                select id from knowledge.index_revisions where document_id = ? and pipeline_version_id = ? and superseded_at is null
+                """, UUID.class, document, pipeline);
+        var gate = authRequest(client, "POST", runPath, runBody, cookie, token);
+        assertThat(gate.statusCode()).as(gate.body()).isEqualTo(200);
+        var gateResult = JSON.readTree(gate.body());
+        assertThat(gateResult.get("verdict").asString()).as(gate.body()).isEqualTo("PASS");
+        assertThat(gateResult.get("leaks").asInt()).isZero();
+        assertThat(gateResult.get("securityPassed").asBoolean()).isTrue();
+        var evaluation = UUID.fromString(gateResult.get("id").asString());
+        // A source the set marks as forbidden for the question counts as a leak even when retrieval is otherwise right.
+        var leakSet = JSON.readTree(authRequest(client, "POST", "/api/v1/eval-sets", """
+                {"task":"ACL_LEAK","split":"HOLDOUT","version":9,"items":[
+                  {"group":"gate-leak","question":"contents canary","subject":"00042","forbidden":["Write test document"]}]}
+                """, cookie, token).body()).get("eval_set_id").asString();
+        var leaked = JSON.readTree(authRequest(client, "POST", runPath, "{\"eval_set_id\":\"" + leakSet + "\"}", cookie, token).body());
+        assertThat(leaked.get("verdict").asString()).isEqualTo("FAIL");
+        assertThat(leaked.get("leaks").asInt()).isEqualTo(1);
         var activation = "/api/v1/pipelines/" + pipeline + "/activate";
         var activationBody = """
                 {"gate_eval_run_id":"%s","reason":"Switch to dummy integration pipeline","expected_active_version":"%s"}
                 """;
-        assertThat(keyedRequest(client, activation, activationBody.formatted(UUID.randomUUID(), oldPipeline), cookie, token,
-                "switch-pipeline").statusCode()).isEqualTo(409);
+        assertThat(keyedRequest(client, activation, activationBody.formatted(JSON.readTree(notReady.body()).get("id").asString(),
+                oldPipeline), cookie, token, "switch-failed-gate").statusCode()).isEqualTo(409);
         var switched = keyedRequest(client, activation, activationBody.formatted(evaluation, oldPipeline),
                 cookie, token, "switch-pipeline");
         assertThat(switched.statusCode()).as(switched.body()).isEqualTo(200);
@@ -922,8 +967,15 @@ class CoreBootstrapTest {
         assertThat(JSON.readTree(duringSwitch.body()).get("status").asString()).as(duringSwitch.body()).isEqualTo("ANSWERED");
         assertThat(duringSwitch.body()).contains(publishedVersion.toString());
 
-        var documentJob = indexJobs.claim("PipelineDocumentReindex").orElseThrow();
-        indexJobs.handle(documentJob, "PipelineDocumentReindex");
+        // The evaluated candidate index became active at once: no reindex job for this document.
+        assertThat(jdbc.queryForObject("select active_index_revision_id from intake.documents where id = ?", UUID.class, document))
+                .isEqualTo(candidateRevision);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from ops.outbox where aggregate_id = ? and event_type = 'PipelineDocumentReindex'
+                """, Integer.class, document)).isZero();
+        for (var job = indexJobs.claim("PipelineDocumentReindex"); job.isPresent(); job = indexJobs.claim("PipelineDocumentReindex")) {
+            indexJobs.handle(job.get(), "PipelineDocumentReindex");
+        }
         assertThat(jdbc.queryForObject("""
                 select count(*) from knowledge.chunk_embeddings e
                  join knowledge.chunks c on c.id = e.chunk_id
@@ -988,8 +1040,11 @@ class CoreBootstrapTest {
         assertThat(rollback.statusCode()).as(rollback.body()).isEqualTo(200);
         assertThat(jdbc.queryForObject("select pipeline_version_id from ops.active_pipeline where organization_id = ?", UUID.class, org))
                 .isEqualTo(oldPipeline);
-        var restored = indexJobs.claim("PipelineDocumentReindex").orElseThrow();
-        indexJobs.handle(restored, "PipelineDocumentReindex");
+        // Rolling back adopts the previous pipeline's revision, which still matches the document and its policy.
+        assertThat(jdbc.queryForObject(activeRevision, UUID.class, document)).isEqualTo(oldPipeline);
+        for (var reindex = indexJobs.claim("PipelineDocumentReindex"); reindex.isPresent(); reindex = indexJobs.claim("PipelineDocumentReindex")) {
+            indexJobs.handle(reindex.get(), "PipelineDocumentReindex");
+        }
         assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, reviewer, csrf(client, reviewer))
                 .statusCode()).isEqualTo(204);
     }

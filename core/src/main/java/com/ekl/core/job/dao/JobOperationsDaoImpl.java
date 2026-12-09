@@ -73,11 +73,12 @@ class JobOperationsDaoImpl implements JobOperationsDao {
                       from intake.documents d where d.id = :resource and d.current_version_id = :version
                        and d.disposed_at is null and v.id = d.current_version_id and v.parse_status = 'FAILED'
                     """).param("resource", job.resourceId()).param("version", job.version()).update() == 1;
-            case "DOCUMENT/IndexRequested", "DOCUMENT/PipelineDocumentReindex" -> jdbc.sql("""
+            case "DOCUMENT/IndexRequested", "DOCUMENT/PipelineDocumentReindex", "DOCUMENT/CandidateDocumentIndex" -> jdbc.sql("""
                     select exists (select 1 from intake.documents
                      where id = :resource and disposed_at is null and published_version_id = :version)
                     """).param("resource", job.resourceId()).param("version", job.version()).query(Boolean.class).single();
-            case "KNOWLEDGE_VERSION/KnowledgeIndexRequested", "KNOWLEDGE_VERSION/PipelineKnowledgeReindex" -> jdbc.sql("""
+            case "KNOWLEDGE_VERSION/KnowledgeIndexRequested", "KNOWLEDGE_VERSION/PipelineKnowledgeReindex",
+                 "KNOWLEDGE_VERSION/CandidateKnowledgeIndex" -> jdbc.sql("""
                     select exists (select 1 from knowledge.knowledge_versions
                      where id = :resource and state = 'PUBLISHED')
                     """).param("resource", job.resourceId()).query(Boolean.class).single();

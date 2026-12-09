@@ -14,6 +14,9 @@ public final class DocumentIndexJob {
     }
     public record Source(UUID organization, UUID version, UUID acl, long revision, long epoch,
                          byte[] policyHash, UUID pipeline, String parsedSegments) {
+        public Source withPipeline(UUID candidate) {
+            return new Source(organization, version, acl, revision, epoch, policyHash, candidate, parsedSegments);
+        }
     }
 
     public record Chunk(UUID id, int ordinal, String text, Map<String, Integer> locator) {

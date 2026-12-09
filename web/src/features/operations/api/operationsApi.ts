@@ -16,7 +16,10 @@ export type SuccessionItem = { resourceId: string; resourceType: string; classif
 export type Pipeline = { id: string; code: string; backend: string }
 export type Run = { id: string; pipeline: string; task: string; split: string; verdict: string; leaks: number | null; securityPassed: boolean | null; metrics: string | null; criteria: string | null }
 export type Activation = { id: string; version: string; previous: string | null; kind: string; reason: string; time: string }
-export type PipelineDashboard = { active: string | null; pipelines: Pipeline[]; runs: Run[]; history: Activation[] }
+export type Coverage = { pipeline: string; total: number; keywordReady: number; vectorReady: number }
+export type EvalSet = { id: string; task: string; split: string; version: number; items: number }
+export type PipelineDashboard = { active: string | null; pipelines: Pipeline[]; runs: Run[]; history: Activation[]
+  coverage: Coverage[]; sets: EvalSet[] }
 
 export type RagSummary = {
   id: string; createdAt: string; requester: string; status: string; reason: string | null; config: string | null

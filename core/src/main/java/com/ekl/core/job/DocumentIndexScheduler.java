@@ -25,6 +25,8 @@ class DocumentIndexScheduler {
         processKnowledge("KnowledgeIndexRequested");
         process("PipelineDocumentReindex");
         processKnowledge("PipelineKnowledgeReindex");
+        process("CandidateDocumentIndex");
+        processKnowledge("CandidateKnowledgeIndex");
     }
 
     private void processKnowledge(String eventType) {

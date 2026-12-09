@@ -8,4 +8,8 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 
 public interface DocumentQueryBlo {
     Response query(RequestActor actor, Request request);
+
+    /** Retrieval and ordering only, for the release gate (no lock, no generation, no request record). */
+    com.ekl.core.retrieval.DocumentQuery.Ranked rankForEvaluation(com.ekl.common.auth.SessionContext subject,
+            com.ekl.core.retrieval.DocumentQuery.Pipeline pipeline, String question, int topK);
 }

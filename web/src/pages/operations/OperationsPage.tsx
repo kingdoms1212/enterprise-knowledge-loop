@@ -3,6 +3,7 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -18,6 +19,7 @@ import type {
   Distribution, EmergencyAccess, Job, NoReaderItem, PipelineDashboard, PolicyRequest, Succession, SuccessionDashboard,
 } from '../../features/operations/api/operationsApi'
 import { RagTracePanel } from './RagTracePanel'
+import { PipelineGate, runSummary } from './PipelineGate'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
@@ -56,7 +58,7 @@ function Workspace({ session }: { session: Session }) {
   const queries = [jobs, policies, succession, pipelines]
 
   const tabs: { id: string; label: string; content: ReactNode }[] = []
-  if (pipelines.data) tabs.push({ id: 'pipeline', label: '파이프라인·평가 관문', content: <Pipelines value={pipelines.data} confirm={setConfirm} /> })
+  if (pipelines.data) tabs.push({ id: 'pipeline', label: '파이프라인·평가 관문', content: <Pipelines value={pipelines.data} confirm={setConfirm} refresh={refresh} /> })
   if (pipelines.data) tabs.push({ id: 'trace', label: '검색 검증(추적)', content: <RagTracePanel queryKey={queryKey} /> })
   if (emergency.data) tabs.push({ id: 'emergency', label: '긴급 열람', content: <EmergencyRequests value={emergency.data} confirm={setConfirm} /> })
   if (noReaders.data) tabs.push({ id: 'orphan', label: '볼 수 있는 사람이 없는 자료', content: <NoReaders value={noReaders.data} confirm={setConfirm} /> })
@@ -337,7 +339,7 @@ function Successions({ session, value, confirm, refresh }: {
   </div>
 }
 
-function Pipelines({ value, confirm }: { value: PipelineDashboard; confirm: ConfirmFn }) {
+function Pipelines({ value, confirm, refresh }: { value: PipelineDashboard; confirm: ConfirmFn; refresh: () => Promise<void> }) {
   const [selected, setSelected] = useState('')
   const [run, setRun] = useState('')
   const code = (id: string | null) => value.pipelines.find((pipeline) => pipeline.id === id)?.code ?? id ?? '미설정'
@@ -361,12 +363,13 @@ function Pipelines({ value, confirm }: { value: PipelineDashboard; confirm: Conf
             </Select>}
           </FormField>}
         </div>
+        {selected && selected !== value.active && <PipelineGate value={value} selected={selected} refresh={refresh} />}
         {selected && selected !== value.active && <div className="form-actions">
           <Button size="sm" disabled={!rollback} onClick={() => confirm({ title: '검색 파이프라인 롤백',
             path: '/pipelines/' + selected + '/rollback', body: { expected_active_version: value.active } })}>롤백</Button>
           <Button size="sm" variant="primary" disabled={!run} onClick={() => confirm({ title: '검색 파이프라인 활성화',
             path: '/pipelines/' + selected + '/activate', body: { expected_active_version: value.active, gate_eval_run_id: run } })}>
-            {run ? code(selected) + ' 활성화' : '활성화 불가 (통과한 평가 없음)'}</Button>
+            {run ? code(selected) + ' 활성화' : eligible.length ? '통과한 평가를 선택하세요' : '활성화 불가 (통과한 평가 없음)'}</Button>
         </div>}
       </div>
       {value.runs.length > 0 && <div className="table-scroll"><table className="ledger-table">
@@ -376,7 +379,7 @@ function Pipelines({ value, confirm }: { value: PipelineDashboard; confirm: Conf
         <tbody>{value.runs.filter((item) => !selected || item.pipeline === selected).map((item) => <tr key={item.id}
           className={item.pipeline === value.active ? 'is-selected' : undefined}>
           <td><span className="code-id">{code(item.pipeline)}</span>{item.pipeline === value.active && <> <Chip tone="primary">활성 사용 중</Chip></>}</td>
-          <td><strong>{item.task}</strong><div className="board-row__meta">{item.split}{item.metrics ? ' · ' + item.metrics : ''}</div></td>
+          <td><strong>{item.task}</strong><div className="board-row__meta">{item.split}{item.metrics ? ' · ' + runSummary(item.metrics) : ''}</div></td>
           <td><Chip tone={item.verdict === 'PASS' ? 'success' : item.verdict === 'FAIL' ? 'danger' : 'neutral'}>{item.verdict}</Chip></td>
           <td>{item.leaks == null ? '미측정' : item.leaks === 0 ? '권한 누출 0건' : <strong>권한 누출 {item.leaks}건 검출</strong>}</td>
           <td>{item.securityPassed === null ? '미측정' : item.securityPassed ? '통과' : '실패'}</td>

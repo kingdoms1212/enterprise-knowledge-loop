@@ -10,4 +10,5 @@ import com.ekl.core.retrieval.PipelineManagement;
 public interface PipelineManagementService {
     PipelineManagement.Overview overview(RequestActor actor);
     CommandResult change(RequestActor actor, UUID version, String key, boolean rollback, PipelineManagement.Switch body);
+    CommandResult prepare(RequestActor actor, UUID version, String key);
 }

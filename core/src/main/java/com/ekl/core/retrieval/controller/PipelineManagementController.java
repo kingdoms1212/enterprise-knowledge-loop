@@ -9,6 +9,8 @@ import com.ekl.common.auth.RequestActor;
 import com.ekl.core.retrieval.PipelineManagement;
 import com.ekl.core.retrieval.service.PipelineManagementService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -35,5 +37,12 @@ class PipelineManagementController {
                                     @RequestBody PipelineManagement.Switch body) {
         var result = service.change(RequestActor.from(request, auth), id, key, "rollback".equals(command), body);
         return Map.of("activation_id", result.id());
+    }
+
+    @PostMapping("/pipelines/{id}/candidate-index")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, UUID> prepare(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                     @RequestHeader(value = "Idempotency-Key", required = false) String key) {
+        return Map.of("pipeline_version_id", service.prepare(RequestActor.from(request, auth), id, key).id());
     }
 }

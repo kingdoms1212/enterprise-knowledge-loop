@@ -31,4 +31,10 @@ class PipelineManagementServiceImpl implements PipelineManagementService {
     public CommandResult change(RequestActor actor, UUID version, String key, boolean rollback, PipelineManagement.Switch body) {
         return blo.change(actor, version, key, rollback, body);
     }
+
+    @Override
+    @Transactional
+    public CommandResult prepare(RequestActor actor, UUID version, String key) {
+        return blo.prepare(actor, version, key);
+    }
 }

@@ -1,0 +1,36 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+package com.ekl.core.retrieval.service;
+
+import java.util.UUID;
+
+import com.ekl.common.auth.RequestActor;
+import com.ekl.core.retrieval.Evaluation;
+import com.ekl.core.retrieval.blo.EvaluationBlo;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+@Service
+class EvaluationServiceImpl implements EvaluationService {
+    private final EvaluationBlo blo;
+
+    EvaluationServiceImpl(EvaluationBlo blo) {
+        this.blo = blo;
+    }
+
+    @Override
+    @Transactional
+    public UUID loadSet(RequestActor actor, Evaluation.SetInput input) {
+        return blo.loadSet(actor, input);
+    }
+
+    /**
+     * Not one transaction on purpose: a run calls the embedding and rerank models for every question, and no
+     * connection or lock should be held meanwhile. The run row is written PENDING first and finalized once (the
+     * eval_runs guard trigger rejects any later change), so an interrupted run stays PENDING and never counts as a gate.
+     */
+    @Override
+    public Evaluation.RunResult run(RequestActor actor, UUID pipeline, Evaluation.RunInput input) {
+        return blo.run(actor, pipeline, input);
+    }
+}

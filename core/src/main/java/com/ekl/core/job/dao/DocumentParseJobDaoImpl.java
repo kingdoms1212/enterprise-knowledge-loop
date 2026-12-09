@@ -45,11 +45,11 @@ class DocumentParseJobDaoImpl implements DocumentParseJobDao {
                     attempts = case when c.exhausted then o.attempts else o.attempts + 1 end
                 from candidate c where o.event_id = c.event_id
                 returning o.event_id, o.aggregate_id, (o.payload ->> 'version_id')::uuid, o.attempts,
-                          o.max_attempts, c.exhausted
+                          o.max_attempts, c.exhausted, (o.payload ->> 'pipeline_id')::uuid
                 """).param("lease", lease.toString()).param("eventType", eventType).param("aggregateType", aggregateType)
                 .query((row, index) -> new DocumentOutboxJob(row.getObject(1, UUID.class),
                         row.getObject(2, UUID.class), row.getObject(3, UUID.class), lease,
-                        row.getInt(4), row.getInt(5), row.getBoolean(6))).optional();
+                        row.getInt(4), row.getInt(5), row.getBoolean(6), row.getObject(7, UUID.class))).optional();
     }
 
     @Override

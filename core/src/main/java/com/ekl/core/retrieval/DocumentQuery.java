@@ -94,4 +94,8 @@ public final class DocumentQuery {
     /** reranker: model name served by the AI service, or null to use the rule-based order. */
     public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker) {
     }
+
+    /** Retrieved candidates and the final top-k order of one evaluation question. */
+    public record Ranked(List<Hit> retrieved, List<Hit> ranked, String config, boolean degraded) {
+    }
 }

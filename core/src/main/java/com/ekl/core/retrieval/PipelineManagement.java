@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval;
 
 import java.time.OffsetDateTime;
@@ -15,7 +16,8 @@ public final class PipelineManagement {
     public record Run(UUID id, UUID pipeline, String task, String split, String verdict, Integer leaks,
                       Boolean securityPassed, OffsetDateTime finishedAt, String metrics, String criteria) {}
     public record History(UUID id, UUID version, UUID previous, String kind, UUID run, String reason, OffsetDateTime time) {}
-    public record Overview(UUID active, List<Version> pipelines, List<Run> runs, List<History> history) {}
+    public record Overview(UUID active, List<Version> pipelines, List<Run> runs, List<History> history,
+                           List<Evaluation.Coverage> coverage, List<Evaluation.SetSummary> sets) {}
     public record Switch(@JsonProperty("gate_eval_run_id") UUID run, String reason,
                          @JsonProperty("expected_active_version") UUID expectedActive) {}
 }

@@ -25,6 +25,13 @@ public interface DocumentQueryDao {
     List<UUID> indexed(UUID organization, String type);
     /** Hybrid search over the indexed resources the filter allows (one SQL statement). */
     List<Hit> search(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit);
+    /**
+     * The same search over the index the given pipeline built, active or not (release gate evaluation). Nothing a
+     * user asks goes through this path.
+     */
+    List<Hit> searchPipelineIndex(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit);
+    /** A pipeline version as the query path uses it, active or not. */
+    Optional<Pipeline> pipeline(UUID organization, UUID version);
     /** Indexed resources the filter allows, without ranking (equivalence checks and the ALL_FILTERED reason). */
     List<UUID> eligible(SearchFilter filter);
     /** Every resource of a type the filter allows, indexed or not (equivalence checks with per-resource evaluation). */

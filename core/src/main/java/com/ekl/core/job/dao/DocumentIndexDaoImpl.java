@@ -2,6 +2,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.job.dao;
 
 import java.util.LinkedHashMap;
@@ -112,7 +113,8 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
     }
 
     @Override
-    public void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge) {
+    public void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge,
+                                  boolean publish) {
         var run = jdbc.sql("""
                 insert into ops.pipeline_runs
                      (pipeline_version_id, source_kind, source_id, policy_revision, idempotency_key,
@@ -123,7 +125,7 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 returning id
                 """).param("pipeline", source.pipeline()).param("version", source.version()).param("policy", source.revision())
                 .param("kind", knowledge ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
-                .param("key", "content-index:" + source.pipeline() + ":" + job.id())
+                .param("key", (publish ? "content-index:" : "candidate-index:") + source.pipeline() + ":" + job.id())
                 .param("event", job.id()).query(UUID.class).single();
         jdbc.sql("""
                 insert into knowledge.chunks
@@ -141,8 +143,30 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                  where id = :revision
                 """).param("revision", revision).param("count", chunks.size())
                 .param("vector", vectorReady ? "READY" : "PENDING").update();
-        if (knowledge) publishKnowledge(source.version(), revision);
+        if (!publish) supersedeOlderCandidates(revision, source.pipeline(), knowledge ? null : job.document(), source.version());
+        else if (knowledge) publishKnowledge(source.version(), revision);
         else publishDocument(job.document(), source.version(), revision);
+    }
+
+    /**
+     * A candidate revision replaces older candidate revisions of the same pipeline for the same resource (an older
+     * version or policy revision). Revisions that are active for search are never touched here.
+     */
+    private void supersedeOlderCandidates(UUID revision, UUID pipeline, UUID document, UUID version) {
+        jdbc.sql("""
+                update knowledge.index_revisions i set superseded_at = now()
+                 where i.pipeline_version_id = :pipeline and i.id <> :revision and i.superseded_at is null
+                   and (i.document_id = cast(:document as uuid) or i.version_id = :version)
+                   and not exists (select 1 from intake.documents d where d.active_index_revision_id = i.id)
+                   and not exists (select 1 from knowledge.knowledge k where k.active_index_revision_id = i.id)
+                """).param("pipeline", pipeline).param("revision", revision).param("document", document)
+                .param("version", version).update();
+    }
+
+    @Override
+    public Optional<UUID> activePipeline(UUID organization) {
+        return jdbc.sql("select pipeline_version_id from ops.active_pipeline where organization_id = :org")
+                .param("org", organization).query(UUID.class).optional();
     }
 
     /** The embedding model of a pipeline version, when pgvector is installed and the runtime is known. */
@@ -245,6 +269,8 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                   from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
                   where v.id = :version and i.version_id = v.id and i.superseded_at is null
                     and i.id is distinct from k.active_index_revision_id
+                    and i.pipeline_version_id = (select a.pipeline_version_id from ops.active_pipeline a
+                                                  where a.organization_id = k.organization_id)
                 """).param("version", version).update();
     }
 
@@ -267,6 +293,11 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 from intake.documents d
                 where d.id = :document and i.document_id = d.id and i.superseded_at is null
                   and i.id is distinct from d.active_index_revision_id
+                  and (d.published_version_id is null or d.disposed_at is not null
+                       or i.document_version_id is distinct from d.published_version_id
+                       or i.pipeline_version_id = (select a.pipeline_version_id from ops.active_pipeline a
+                                                    join iam.secured_resources r on r.organization_id = a.organization_id
+                                                   where r.id = d.id))
                 """).param("document", document).update();
     }
 }

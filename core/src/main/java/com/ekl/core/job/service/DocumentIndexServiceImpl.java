@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.job.service;
 
 import java.util.Optional;
@@ -75,10 +76,15 @@ class DocumentIndexServiceImpl implements DocumentIndexService {
             jobs.finish(job, "SUCCEEDED", null);
         } else if (source.parsedSegments() == null) {
             jobs.finish(job, "FAILED", "PARSE_RESULT_MISSING");
+        } else if (job.pipeline() != null) {
+            // Candidate index: built with the candidate pipeline next to the active index and never published. Once
+            // the candidate is active there is nothing left to prepare.
+            if (!job.pipeline().equals(source.pipeline())) index.write(job, source.withPipeline(job.pipeline()), knowledge, false);
+            jobs.finish(job, "SUCCEEDED", null);
         } else if (source.pipeline() == null) {
             retry(job, "PIPELINE_NOT_CONFIGURED");
         } else {
-            index.write(job, source, knowledge);
+            index.write(job, source, knowledge, true);
             jobs.finish(job, "SUCCEEDED", null);
         }
     }

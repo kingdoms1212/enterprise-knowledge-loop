@@ -8,6 +8,7 @@
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval.dao;
 
 import java.util.Collection;
@@ -108,16 +109,48 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
             """.formatted(live("p"), scoped("p"), path("p", "pp", "ap", "ap.acl_id in (select unnest(cast(:denied_acls as uuid[])))"),
             live("sp"), scoped("sp"),
             path("sp", "spp", "sap", "(c.action || ':' || cast(sap.acl_id as text)) in (select unnest(cast(:source_denials as text[])))"));
-    private static final String ELIGIBLE = """
-            select i.* from (
-            """ + INDEXED + """
-            ) i join iam.resource_policies p on p.resource_id = i.resource_id and p.acl_id = i.acl_id
-                and p.policy_revision = i.policy_revision
-              join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id
-                and sr.resource_type = i.resource_type
-             where """ + PERMITTED;
+    /**
+     * The index one pipeline version built for the published resources, whether or not that pipeline is active:
+     * evaluation runs on it before a switch (release gate). Revisions are matched to the published version and the
+     * current policy revision, so a stale candidate revision is never searched.
+     */
+    private static final String PIPELINE_INDEXED = """
+            select d.id as resource_id, 'DOCUMENT' as resource_type, v.id as version_id, v.version_no, d.title,
+                   p.acl_id, p.policy_revision, i.id as revision_id, i.vector_state = 'READY' as vector_ready
+              from intake.documents d
+              join intake.document_versions v on v.id = d.published_version_id and v.publish_state = 'PUBLISHED'
+              join iam.resource_policies p on p.resource_id = d.id and not p.blocked
+              join knowledge.index_revisions i on i.document_id = d.id and i.document_version_id = v.id
+                 and i.pipeline_version_id = :pipeline
+             where p.organization_id = :org and d.disposed_at is null and i.keyword_state = 'READY'
+                and i.superseded_at is null and i.policy_revision = p.policy_revision
+            union all
+            select v.id, 'KNOWLEDGE_VERSION', v.id, v.version_no, k.title, p.acl_id, p.policy_revision,
+                   i.id, i.vector_state = 'READY'
+              from knowledge.knowledge k
+              join knowledge.knowledge_versions v on v.id = k.active_version_id and v.state = 'PUBLISHED'
+              join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id and not p.blocked
+              join knowledge.index_revisions i on i.version_id = v.id and i.pipeline_version_id = :pipeline
+             where k.organization_id = :org and i.keyword_state = 'READY'
+                and i.superseded_at is null and i.policy_revision = p.policy_revision
+                and (v.effective_from is null or v.effective_from <= statement_timestamp())
+                and (v.expires_at is null or v.expires_at > statement_timestamp())
+            """;
+    private static final String ELIGIBLE = eligible(INDEXED);
+    private static final String PIPELINE_ELIGIBLE = eligible(PIPELINE_INDEXED);
     private final JdbcClient jdbc;
     private final JsonMapper json;
+
+    private static String eligible(String indexed) {
+        return """
+                select i.* from (
+                """ + indexed + """
+                ) i join iam.resource_policies p on p.resource_id = i.resource_id and p.acl_id = i.acl_id
+                    and p.policy_revision = i.policy_revision
+                  join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id
+                    and sr.resource_type = i.resource_type
+                 where """ + PERMITTED;
+    }
 
     /** The policy row exists for the organization like AuthorizationDao.loadPolicy reads it. */
     private static String live(String policy) {
@@ -163,9 +196,18 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
 
     @Override
     public Optional<Pipeline> pipeline(UUID organization) {
+        return pipeline(organization, null);
+    }
+
+    @Override
+    public Optional<Pipeline> pipeline(UUID organization, UUID version) {
+        var source = version == null
+                ? "ops.active_pipeline p join ops.pipeline_versions version on version.id = p.pipeline_version_id"
+                : "(select cast(:org as uuid) as organization_id, cast(:version as uuid) as pipeline_version_id) p"
+                  + " join ops.pipeline_versions version on version.id = p.pipeline_version_id";
         return jdbc.sql("""
                 select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim, m.name, m.runtime, r.name
-                  from ops.active_pipeline p join ops.pipeline_versions version on version.id = p.pipeline_version_id
+                """ + " from " + source + "\n" + """
                   left join iam.policy_epoch e on e.organization_id = p.organization_id
                   left join ops.model_versions r on r.id = version.reranker_model_id and r.role = 'RERANKER'
                      and r.runtime = :rerankRuntime
@@ -175,7 +217,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                      and exists (select 1 from information_schema.columns where table_schema = 'knowledge'
                                  and table_name = 'chunk_embeddings' and column_name = 'embedding')
                  where p.organization_id = :org
-                """).param("org", organization).param("runtime", DevelopmentEmbedding.RUNTIME)
+                """).param("org", organization).param("version", version).param("runtime", DevelopmentEmbedding.RUNTIME)
                 .param("modelRuntime", EmbeddingModel.MODEL_RUNTIME).param("rerankRuntime", EmbeddingModel.RERANK_RUNTIME)
                 .query((row, index) -> {
                     var model = row.getObject(3, UUID.class);
@@ -229,6 +271,16 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
 
     @Override
     public List<Hit> search(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit) {
+        return search(false, filter, keywords, pipeline, vector, limit);
+    }
+
+    @Override
+    public List<Hit> searchPipelineIndex(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit) {
+        return search(true, filter, keywords, pipeline, vector, limit);
+    }
+
+    private List<Hit> search(boolean pipelineIndex, SearchFilter filter, String keywords, Pipeline pipeline, String vector,
+                             int limit) {
         var vectorRank = vector == null ? "select null::uuid as id, null::bigint as position where false" : """
                 select scored.id, row_number() over (order by scored.distance, scored.id) as position
                   from (
@@ -243,7 +295,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 """;
         var sql = """
                 with eligible as (
-                """ + ELIGIBLE + """
+                """ + (pipelineIndex ? PIPELINE_ELIGIBLE : ELIGIBLE) + """
                 ), keyword_rank as (
                     select c.id, row_number() over (order by ts_rank(c.search_tsv, term.q) desc, c.id) as position
                       from eligible i join knowledge.chunks c on c.index_revision_id = i.revision_id and c.acl_id = i.acl_id
@@ -266,6 +318,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                  order by f.score desc, c.id limit :limit
                 """;
         var statement = bind(jdbc.sql(sql), filter).param("keywords", keywords).param("limit", limit);
+        if (pipelineIndex) statement = statement.param("pipeline", pipeline.id());
         if (vector != null) statement = statement.param("vector", vector).param("dimensions", pipeline.model().dimensions())
                 .param("model", pipeline.model().id());
         return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),

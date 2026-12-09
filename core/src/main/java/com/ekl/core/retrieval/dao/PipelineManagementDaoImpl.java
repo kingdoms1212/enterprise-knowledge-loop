@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -97,15 +98,30 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
 
     @Override
     public void enqueueReindex(SessionContext session) {
+        // Content whose active revision already comes from the active pipeline and still matches (adopted from a
+        // candidate index) needs no reindex.
         jdbc.sql("""
                 with published as (
                     select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'PipelineDocumentReindex' as event
                       from iam.secured_resources r join intake.documents d on d.id = r.id
                      where r.organization_id = :org and d.disposed_at is null and d.published_version_id is not null
+                       and not exists (select 1 from knowledge.index_revisions i
+                                         join iam.resource_policies p on p.resource_id = d.id
+                                         join ops.active_pipeline a on a.organization_id = r.organization_id
+                                        where i.id = d.active_index_revision_id and i.pipeline_version_id = a.pipeline_version_id
+                                          and i.document_version_id = d.published_version_id
+                                          and i.policy_revision = p.policy_revision)
                     union all
                     select 'KNOWLEDGE_VERSION', r.id, r.id, 'PipelineKnowledgeReindex'
                       from iam.secured_resources r join knowledge.knowledge_versions v on v.id = r.id
                      where r.organization_id = :org and v.state = 'PUBLISHED'
+                       and not exists (select 1 from knowledge.knowledge k
+                                         join knowledge.index_revisions i on i.id = k.active_index_revision_id
+                                         join iam.resource_policies p on p.resource_id = v.id
+                                         join ops.active_pipeline a on a.organization_id = r.organization_id
+                                        where k.active_version_id = v.id and i.version_id = v.id
+                                          and i.pipeline_version_id = a.pipeline_version_id
+                                          and i.policy_revision = p.policy_revision)
                 )
                 insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
                 select p.kind, p.resource, coalesce((select max(o.aggregate_revision) from ops.outbox o
@@ -113,5 +129,49 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
                   p.event, jsonb_build_object('version_id', p.version, 'actor_id', cast(:actor as uuid))
                 from published p on conflict do nothing
                 """).param("org", session.organizationId()).param("actor", session.accountId()).update();
+    }
+
+    @Override
+    public void enqueueCandidateIndex(SessionContext session, UUID version) {
+        // What the active index serves today; the candidate must cover the same content (see EvaluationDao.coverage).
+        jdbc.sql("""
+                with published as (
+                    select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'CandidateDocumentIndex' as event
+                      from iam.secured_resources r join intake.documents d on d.id = r.id
+                     where r.organization_id = :org and d.disposed_at is null and d.published_version_id is not null
+                       and d.active_index_revision_id is not null
+                    union all
+                    select 'KNOWLEDGE_VERSION', r.id, r.id, 'CandidateKnowledgeIndex'
+                      from iam.secured_resources r join knowledge.knowledge_versions v on v.id = r.id
+                      join knowledge.knowledge k on k.active_version_id = v.id
+                     where r.organization_id = :org and v.state = 'PUBLISHED' and k.active_index_revision_id is not null
+                )
+                insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
+                select p.kind, p.resource, coalesce((select max(o.aggregate_revision) from ops.outbox o
+                  where o.aggregate_type = p.kind and o.aggregate_id = p.resource and o.event_type = p.event), -1) + 1,
+                  p.event, jsonb_build_object('version_id', p.version, 'pipeline_id', cast(:pipeline as uuid),
+                                              'actor_id', cast(:actor as uuid))
+                from published p on conflict do nothing
+                """).param("org", session.organizationId()).param("actor", session.accountId()).param("pipeline", version)
+                .update();
+    }
+
+    @Override
+    public void adoptPipelineIndex(UUID organization, UUID version) {
+        jdbc.sql("""
+                update intake.documents d set active_index_revision_id = i.id
+                  from iam.secured_resources r, iam.resource_policies p, knowledge.index_revisions i
+                 where r.id = d.id and r.organization_id = :org and p.resource_id = d.id and d.disposed_at is null
+                   and i.document_id = d.id and i.document_version_id = d.published_version_id
+                   and i.pipeline_version_id = :version and i.superseded_at is null and i.keyword_state = 'READY'
+                   and i.policy_revision = p.policy_revision
+                """).param("org", organization).param("version", version).update();
+        jdbc.sql("""
+                update knowledge.knowledge k set active_index_revision_id = i.id
+                  from iam.resource_policies p, knowledge.index_revisions i
+                 where k.organization_id = :org and p.resource_id = k.active_version_id
+                   and i.version_id = k.active_version_id and i.pipeline_version_id = :version
+                   and i.superseded_at is null and i.keyword_state = 'READY' and i.policy_revision = p.policy_revision
+                """).param("org", organization).param("version", version).update();
     }
 }
