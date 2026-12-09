@@ -9,6 +9,7 @@ import { Chip, EmptyState, LoadingState, Notice } from '../../common/components/
 import type { ChipTone } from '../../common/components/Feedback'
 import { FormField, Select } from '../../common/components/Fields'
 import { formatDateTime } from '../../common/utils/dateTime'
+import { TraceCharts } from './TraceCharts'
 import { operationsApi } from '../../features/operations/api/operationsApi'
 import type { RagSource, RagSummary, RagTrace } from '../../features/operations/api/operationsApi'
 
@@ -19,10 +20,6 @@ const statusLabel: Record<string, string> = {
 }
 const configLabel: Record<string, string> = {
   FTS: '키워드만 (벡터 없음)', HYBRID_RULE: '하이브리드 · 규칙 재정렬', HYBRID_MODEL: '하이브리드 · 모델 재정렬',
-}
-// Stored as jsonb, which does not keep key order: shown in pipeline order.
-const stageLabel: Record<string, string> = {
-  filter: '권한 필터', embed: '질문 임베딩', search: '검색·RRF', rerank: '재정렬', generate: '생성·재확인',
 }
 const tone = (status: string): ChipTone => status === 'ANSWERED' ? 'success' : status === 'DENIED' ? 'danger' : 'neutral'
 
@@ -87,7 +84,6 @@ function TraceDetail({ value }: { value: RagTrace }) {
   const cited = by('CITED')
   const before = new Map(retrieved.map((item) => [item.chunkRef, item.rank]))
   const hidden = value.sources.filter((item) => !item.readable).length
-  const total = Object.values(value.stageMs).reduce((sum, ms) => sum + ms, 0)
   return <section className="card">
     <div className="card__head"><h2 className="card__title">추적 · {statusLabel[value.summary.status] ?? value.summary.status}</h2>
       <span className="card__meta">{value.pipeline} · 정책 epoch {value.policyEpoch}</span></div>
@@ -99,12 +95,9 @@ function TraceDetail({ value }: { value: RagTrace }) {
         {value.inputTokens != null && <Chip>토큰 {value.inputTokens} / {value.outputTokens}</Chip>}
         {value.flags.map((flag) => <Chip key={flag} tone="neutral">{flag}</Chip>)}
       </div>
-      {total > 0 && <div className="row-inline" aria-label="단계별 지연">
-        {Object.keys(stageLabel).filter((stage) => stage in value.stageMs).map((stage) => <span key={stage}
-          className="board-row__meta">{stageLabel[stage]} {value.stageMs[stage]}ms</span>)}
-      </div>}
       {hidden > 0 && <Notice>지금 열람 권한이 없는 출처 {hidden}건은 제목·본문 없이 순위와 점수만 표시합니다.</Notice>}
     </div>
+    <TraceCharts value={value} />
     <Lane title="1. 검색 후보 (키워드·벡터 → RRF)" empty="권한 범위 안에서 걸린 후보가 없습니다." items={retrieved}
       extra={(item) => <>키워드 {item.keywordRank ?? '-'} · 벡터 {item.vectorRank ?? '-'} · RRF {fmt(item.score)}</>} />
     <Lane title="2. 모델 재정렬" empty="모델 재정렬을 하지 않았습니다 (규칙 순서 사용 또는 단계 미도달)." items={reranked}

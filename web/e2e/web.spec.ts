@@ -544,3 +544,54 @@ test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전
   await expect(page.getByText('현재 활성 후보 검색')).toBeVisible()
   await shot(page, '11-ops-pipeline')
 })
+
+// [S053] search trace charts: counts, stage times and rank movement, with an unreadable source drawn without title
+test('검색 검증 화면의 단계별 건수·시간·순위 이동 그래프', async ({ page }) => {
+  await mockCore(page)
+  await page.route('**/api/v1/operations/capabilities', (route) => route.fulfill({ json: { operations: true } }))
+  await page.route('**/api/v1/operations', (route) => route.fulfill({ json: { canRetry: false, distributions: [], jobs: [] } }))
+  for (const path of ['policy-change-requests', 'org-change-events', 'emergency-access-requests', 'admin/no-reader-items']) {
+    await page.route('**/api/v1/' + path, (route) => route.fulfill({ status: 403 }))
+  }
+  await page.route('**/api/v1/pipelines', (route) => route.fulfill({ json: {
+    active: 'pipeline-1', history: [], runs: [], pipelines: [{ id: 'pipeline-1', code: 'demo-v2-model', backend: 'PGVECTOR_FTS' }],
+  } }))
+  const summary = { id: 'trace-1', createdAt: timestamp, requester: '김지원', status: 'ANSWERED', reason: null,
+    config: 'HYBRID_MODEL', latencyMs: 8420, retrieved: 6, reranked: 4, context: 3, cited: 2 }
+  await page.route('**/api/v1/rag-requests?**', (route) => route.fulfill({ json: [summary] }))
+  const source = (stage: string, rank: number, ref: string, extra: object = {}) => ({ stage, rank, score: 0.03,
+    keywordRank: null, vectorRank: null, citationKey: null, chunkRef: ref, resourceType: 'KNOWLEDGE_VERSION',
+    readable: true, title: '야간 색인 지연 대응 ' + ref.slice(0, 2), versionNumber: 1, snippet: '야간 색인 종료 시각 확인', ...extra })
+  const hidden = { readable: false, title: null, snippet: null, versionNumber: null, resourceType: 'DOCUMENT' }
+  await page.route('**/api/v1/rag-requests/trace-1', (route) => route.fulfill({ json: {
+    summary, pipeline: 'demo-v2-model', policyEpoch: 4, filterAclCount: 2, generationMode: 'MODEL', flags: [],
+    inputTokens: 512, outputTokens: 64,
+    stageMs: { generate: 7900, search: 14, filter: 5, rerank: 420, embed: 81 },
+    sources: [
+      source('RETRIEVED', 1, 'a1a1a1a1a1', { keywordRank: 2, vectorRank: 1 }),
+      source('RETRIEVED', 2, 'b2b2b2b2b2', { keywordRank: 1, vectorRank: 3, ...hidden }),
+      source('RETRIEVED', 3, 'c3c3c3c3c3', { keywordRank: 3, vectorRank: 2 }),
+      source('RETRIEVED', 4, 'd4d4d4d4d4', { keywordRank: 6, vectorRank: 4 }),
+      source('RETRIEVED', 5, 'e5e5e5e5e5', { keywordRank: 4 }),
+      source('RETRIEVED', 6, 'f6f6f6f6f6', { vectorRank: 5 }),
+      source('RERANKED', 1, 'c3c3c3c3c3', { score: 0.91 }), source('RERANKED', 2, 'a1a1a1a1a1', { score: 0.84 }),
+      source('RERANKED', 3, 'b2b2b2b2b2', { score: 0.42, ...hidden }), source('RERANKED', 4, 'f6f6f6f6f6', { score: 0.2 }),
+      source('CONTEXT', 1, 'c3c3c3c3c3', { citationKey: 's1' }), source('CONTEXT', 2, 'a1a1a1a1a1', { citationKey: 's2' }),
+      source('CONTEXT', 3, 'b2b2b2b2b2', { citationKey: 's3', ...hidden }),
+      source('CITED', 1, 'c3c3c3c3c3', { citationKey: 's1' }), source('CITED', 2, 'a1a1a1a1a1', { citationKey: 's2' }),
+    ],
+  } }))
+
+  await login(page)
+  await rail(page).getByRole('link', { name: '운영 관리' }).click()
+  await page.getByRole('tab', { name: '검색 검증(추적)' }).click()
+  await page.getByRole('button', { name: '추적', exact: true }).click()
+  await expect(page.getByRole('img', { name: /검색 후보 \(키워드·벡터 → RRF\) 6건, 모델 재정렬 4건, 재확인 후 LLM 문맥 3건, 인용 2건/ })).toBeVisible()
+  // Pipeline order, whatever order the stored jsonb returned the keys in.
+  await expect(page.getByRole('img', { name: '권한 필터 5ms, 질문 임베딩 81ms, 검색·RRF 14ms, 재정렬 420ms, 생성·재확인 7900ms' })).toBeVisible()
+  await expect(page.getByText('가장 오래 걸린 단계: 생성·재확인')).toBeVisible()
+  const ranks = page.getByRole('img', { name: /키워드 순위/ })
+  await expect(ranks).toHaveAttribute('aria-label', /#2 열람 권한 없음: 키워드 순위 1, 벡터 순위 3, RRF 순위 2, 재정렬 순위 3, LLM 문맥 3/)
+  await expect(ranks).not.toHaveAttribute('aria-label', /야간 색인 지연 대응 b2/)
+  await shot(page, '12-trace-charts')
+})

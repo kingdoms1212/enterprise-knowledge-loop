@@ -1951,3 +1951,7 @@ textarea {
     border-bottom: 0;
   }
 }
+
+/* [S053] search trace charts: plain SVG, width follows the card */
+.trace-chart { margin: 0; display: grid; gap: var(--space-2, 8px); }
+.trace-chart svg { max-width: 100%; height: auto; }
