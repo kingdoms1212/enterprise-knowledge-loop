@@ -143,7 +143,7 @@ Core ──HTTPS + HMAC(키 A)──▶ AI 서비스 127.0.0.1:8001 ──HTTPS 
 
 ## 7-1. 재정렬 서버 (2026-12-08)
 
-- Ollama 0.40.19에는 재정렬 API가 없어서 `bge-reranker-v2-m3`(GGUF Q8_0)를 llama.cpp 서버(`reranker` 서비스, CPU, 내부망만)로 띄운다. 게이트웨이는 `/api/rerank`만 받아 `http://reranker:8080/v1/rerank`로 넘긴다(`EKL_GW_RERANK_UPSTREAM`).
+- Ollama 0.40.19에는 재정렬 API가 없어서 `bge-reranker-v2-m3`(GGUF Q8_0)를 llama.cpp 서버(`reranker` 서비스, 내부망만)로 띄운다. 2026-12-09부터 CUDA 13 이미지(`server-cuda13`, ARM64, digest 고정)로 GPU에서 돈다(`gpus: all`, `-ngl 99`). CPU 이미지에서는 동시 질문 때 재정렬이 병목이었다(한 건 0.7~0.9초 → GPU 약 0.4초). 게이트웨이는 `/api/rerank`만 받아 `http://reranker:8080/v1/rerank`로 넘긴다(`EKL_GW_RERANK_UPSTREAM`).
 - 모델 파일은 `~/ekl-llm/rerank/`에 둔다. `registry.json`의 RERANKER 항목(`file.sha256`)과 다르면 `llm.sh up`이 멈춘다(`llm.sh rerank-check`). 원본: huggingface.co/gpustack/bge-reranker-v2-m3-GGUF
 - 실측: 문서 4개 재정렬 145ms, bge-m3 임베딩 5문장 1.2초(첫 적재 35초).
 

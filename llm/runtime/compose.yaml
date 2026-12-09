@@ -34,17 +34,19 @@ services:
       retries: 12
 
   reranker:
-    # Ollama에는 재정렬 API가 없어 llama.cpp 서버로 bge-reranker-v2-m3만 띄운다. CPU로 충분하고 포트를 열지 않는다.
-    image: ghcr.io/ggml-org/llama.cpp:server@sha256:fd349ea1bebb5b2eb1e31987260d955261d6c9f2d72bf7768d7922e76f0dcb1a
+    # Ollama에는 재정렬 API가 없어 llama.cpp 서버로 bge-reranker-v2-m3만 띄운다. 포트는 열지 않는다.
+    # [S059] 2026-12-09 CPU(1건씩 0.7~0.9초)가 동시 질문의 병목이라 CUDA 13 이미지(ARM64)로 GPU에 올린다(-ngl 99)
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda13@sha256:ae588c480877cb93a2e34fb06c83fc095b6d7944af4336254921129ec341e944
     restart: unless-stopped
     command: ["-m", "/models/bge-reranker-v2-m3-Q8_0.gguf", "--reranking", "--host", "0.0.0.0", "--port", "8080",
-              "-c", "8192", "-ub", "8192", "-b", "8192", "--parallel", "1", "--threads", "4"]
+              "-c", "8192", "-ub", "8192", "-b", "8192", "--parallel", "1", "--threads", "4", "-ngl", "99"]
     volumes:
       - ${EKL_LLM_RERANK:?EKL_LLM_RERANK is required}:/models:ro
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    gpus: all
     networks: [llm-internal]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -61,6 +63,7 @@ services:
     environment:
       EKL_GW_UPSTREAM: http://ollama:11434
       EKL_GW_RERANK_UPSTREAM: http://reranker:8080
+      EKL_GW_CHAT_QUEUE: "8"           # [S059] 재정렬이 빨라져 생성 요청이 몰린다. 동시 생성은 1건 그대로, 대기만 4 → 8
       EKL_GW_REGISTRY: /etc/ekl/registry.json
     volumes:
       - ../models/registry.json:/etc/ekl/registry.json:ro

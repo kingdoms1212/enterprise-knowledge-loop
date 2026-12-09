@@ -21,6 +21,8 @@ if ($Dummy) {
     $env:EKL_AI_GENERATION_MODE = "DUMMY"
 } else {
     $env:EKL_AI_GENERATION_MODE = "MODEL"
+    # [S059] 2026-12-09 생성 대기 4 → 8 (게이트웨이와 같은 값, 동시 생성은 1건)
+    $env:EKL_AI_GENERATION_QUEUE = "8"
     $env:EKL_LLM_GATEWAY_CA = "$CertDir\ca.crt"
     # 게이트웨이 키 목록의 첫 키(key_id=base64)를 쓴다
     $env:EKL_LLM_GATEWAY_KEY = (Read-EnvValue "$root\llm\runtime\.env" "EKL_GW_KEYS").Split(",")[0]
