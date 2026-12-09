@@ -7,6 +7,7 @@
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S051] 2026-12-09 검색 검증(추적) 화면
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ import com.ekl.core.retrieval.TextEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
+import com.ekl.core.retrieval.DocumentQuery.Trace;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
@@ -97,12 +99,17 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         }
         // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
         // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
+        var trace = new Trace();
         var filter = authorization.searchFilter(session);
+        trace.filter(filter.searchAclIds().size());
+        trace.stage("filter");
         // The question vector comes from the same model the active pipeline indexed with; no vector means
         // keyword-only search, shown to the user as degraded.
         var vector = filter.isEmpty() ? null : embedding.query(pipeline.model(), question);
+        trace.stage("embed");
         var retrieved = filter.isEmpty() ? List.<Hit>of()
                 : dao.search(filter, KeywordQuery.of(question), pipeline, vector, 20);
+        trace.stage("search");
         boolean allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
         var sent = new LinkedHashMap<String, Hit>();
         var config = vector == null ? "FTS" : "HYBRID_RULE";
@@ -113,24 +120,26 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
             // Checked again right before any chunk text leaves Core for the reranker.
             result = response(id, "DENIED", "ACL_CHANGED");
         } else {
-            var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK);
+            var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, trace);
+            trace.stage("rerank");
             if (reranked != null) config = "HYBRID_MODEL";
             var hits = reranked != null ? reranked
                     : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
             boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
                     || (pipeline.reranker() != null && reranked == null);
-            result = stillAllowed(actor, session, hits) ? generate(id, actor, session, question, hits, sent, degraded)
+            result = stillAllowed(actor, session, hits) ? generate(id, actor, session, question, hits, sent, degraded, trace)
                     : response(id, "DENIED", "ACL_CHANGED");
+            trace.stage("generate");
         }
         var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         var auditReason = allFiltered ? "ALL_FILTERED" : result.outcomeReason();
         dao.record(session, pipeline, request.issueId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
-                latency, result, auditReason, config, retrieved, sent);
+                latency, result, auditReason, config, retrieved, sent, trace);
         return result;
     }
 
     private Response generate(UUID id, RequestActor actor, SessionContext session, String question, List<Hit> hits,
-                              Map<String, Hit> sent, boolean degraded) {
+                              Map<String, Hit> sent, boolean degraded, Trace trace) {
         var adapter = generation.getIfAvailable();
         if (adapter == null) {
             return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
@@ -144,6 +153,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         try {
             var result = adapter.generate(question, hits.stream().map(Hit::text).toList(), sourceMap, TOKEN_BUDGET,
                     PROMPT_VERSION);
+            trace.generated(result.mode(), result.flags(), result.usage());
             if (!stillAllowed(actor, session, hits)) {
                 return response(id, "DENIED", "ACL_CHANGED");
             }
@@ -191,7 +201,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
      * Orders candidates with the pipeline's rerank model. Returns null when the pipeline has no reranker or the model
      * fails, and the caller uses the rule-based order instead (the answer is then marked degraded).
      */
-    private List<Hit> modelRerank(String model, String question, List<Hit> candidates, int limit) {
+    private List<Hit> modelRerank(String model, String question, List<Hit> candidates, int limit, Trace trace) {
         var port = model == null ? null : retrievalModels.getIfAvailable();
         if (port == null) return null;
         List<Double> scores;
@@ -202,9 +212,11 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         }
         var score = new HashMap<UUID, Double>();
         for (int i = 0; i < candidates.size(); i++) score.put(candidates.get(i).chunk(), scores.get(i));
-        return diversify(candidates.stream().sorted(Comparator.comparingDouble((Hit hit) -> score.get(hit.chunk()))
+        var ordered = candidates.stream().sorted(Comparator.comparingDouble((Hit hit) -> score.get(hit.chunk()))
                 .reversed().thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk))
-                .toList(), limit);
+                .toList();
+        trace.reranked(ordered, score);
+        return diversify(ordered, limit);
     }
 
     /** Development fallback: how many question words a chunk contains. */

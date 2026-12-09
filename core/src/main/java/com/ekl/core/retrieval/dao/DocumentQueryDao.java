@@ -5,6 +5,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S051] 2026-12-09 검색 검증(추적) 화면
 package com.ekl.core.retrieval.dao;
 
 import java.util.List;
@@ -17,6 +18,7 @@ import com.ekl.common.auth.SessionContext;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
+import com.ekl.core.retrieval.DocumentQuery.Trace;
 
 public interface DocumentQueryDao {
     Optional<Pipeline> pipeline(UUID organization);
@@ -30,5 +32,5 @@ public interface DocumentQueryDao {
     boolean isCurrent(UUID organization, Hit hit);
     void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
                 Response response, String auditReason, String retrievalConfig, List<Hit> retrieved,
-                Map<String, Hit> context);
+                Map<String, Hit> context, Trace trace);
 }

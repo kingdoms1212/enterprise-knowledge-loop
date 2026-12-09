@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S051] 2026-12-09 검색 검증(추적) 화면
 import { apiRequest } from '../../../common/api/client'
 import type { PolicyEdit } from '../../documents/api/policyApi'
 
@@ -16,6 +17,21 @@ export type Pipeline = { id: string; code: string; backend: string }
 export type Run = { id: string; pipeline: string; task: string; split: string; verdict: string; leaks: number | null; securityPassed: boolean | null; metrics: string | null; criteria: string | null }
 export type Activation = { id: string; version: string; previous: string | null; kind: string; reason: string; time: string }
 export type PipelineDashboard = { active: string | null; pipelines: Pipeline[]; runs: Run[]; history: Activation[] }
+
+export type RagSummary = {
+  id: string; createdAt: string; requester: string; status: string; reason: string | null; config: string | null
+  latencyMs: number | null; retrieved: number; reranked: number; context: number; cited: number
+}
+export type RagSource = {
+  stage: 'RETRIEVED' | 'RERANKED' | 'CONTEXT' | 'CITED'; rank: number; score: number | null; keywordRank: number | null
+  vectorRank: number | null; citationKey: string | null; chunkRef: string; resourceType: string; readable: boolean
+  title: string | null; versionNumber: number | null; snippet: string | null
+}
+export type RagTrace = {
+  summary: RagSummary; pipeline: string; policyEpoch: number; filterAclCount: number | null
+  stageMs: Record<string, number>; generationMode: string | null; flags: string[]
+  inputTokens: number | null; outputTokens: number | null; sources: RagSource[]
+}
 
 export type EmergencyAccess = {
   id: string; resourceId: string; resourceType: string; ownerDepartment: string | null; classification: number | null
@@ -37,6 +53,9 @@ export const operationsApi = {
   pipelines: (signal?: AbortSignal) => apiRequest<PipelineDashboard>('/pipelines', { signal }),
   emergency: (signal?: AbortSignal) => apiRequest<EmergencyAccess[]>('/emergency-access-requests', { signal }),
   noReaders: (signal?: AbortSignal) => apiRequest<NoReaderItem[]>('/admin/no-reader-items', { signal }),
+  ragRequests: (status: string, signal?: AbortSignal) =>
+    apiRequest<RagSummary[]>('/rag-requests?limit=100' + (status ? '&status=' + status : ''), { signal }),
+  ragTrace: (id: string, signal?: AbortSignal) => apiRequest<RagTrace>('/rag-requests/' + id, { signal }),
 }
 
 export function operationsCommand(path: string, body: unknown, key?: string) {

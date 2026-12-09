@@ -104,7 +104,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
         "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
-        "ekl.no-reader.enabled=false" })
+        "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false" })
 @Import({CoreBootstrapTest.TransactionProbeService.class, CoreBootstrapTest.DummyGenerationConfiguration.class})
 class CoreBootstrapTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -219,7 +219,7 @@ class CoreBootstrapTest {
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 31).mapToObj(Integer::toString).toList());
+                java.util.stream.IntStream.rangeClosed(1, 32).mapToObj(Integer::toString).toList());
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -935,6 +935,24 @@ class CoreBootstrapTest {
         assertThat(hybrid.statusCode()).as(hybrid.body()).isEqualTo(200);
         assertThat(JSON.readTree(hybrid.body()).get("degraded").asBoolean()).isFalse();
         assertThat(hybrid.body()).contains(publishedVersion.toString());
+        // Search trace: stages, positions and text for a viewer who can read the source, and an audit event per view.
+        var hybridId = JSON.readTree(hybrid.body()).get("request_id").asString();
+        var traces = authRequest(client, "GET", "/api/v1/rag-requests?limit=5", null, cookie, null);
+        assertThat(traces.statusCode()).as(traces.body()).isEqualTo(200);
+        assertThat(traces.body()).contains(hybridId);
+        var trace = authRequest(client, "GET", "/api/v1/rag-requests/" + hybridId, null, cookie, null);
+        assertThat(trace.statusCode()).as(trace.body()).isEqualTo(200);
+        var traced = JSON.readTree(trace.body());
+        assertThat(traced.get("summary").get("config").asString()).isEqualTo("HYBRID_RULE");
+        assertThat(traced.get("filterAclCount").asInt()).isPositive();
+        assertThat(traced.get("stageMs").has("search")).isTrue();
+        var firstRetrieved = traced.get("sources").get(0);
+        assertThat(firstRetrieved.get("stage").asString()).isEqualTo("RETRIEVED");
+        assertThat(firstRetrieved.get("readable").asBoolean()).isTrue();
+        assertThat(firstRetrieved.get("vectorRank").isNull()).isFalse();
+        assertThat(trace.body()).contains("Document contents canary");
+        assertThat(authRequest(client, "GET", "/api/v1/rag-requests?status=UNKNOWN", null, cookie, null).statusCode())
+                .isEqualTo(400);
         jdbc.update("update iam.resource_policies set blocked = true, blocked_reason = 'Vector access test' where resource_id = ?",
                 document);
         try {
@@ -942,6 +960,14 @@ class CoreBootstrapTest {
                     "{\"question\":\"contents canary nowhere\",\"top_k\":1}", cookie, token);
             assertThat(denied.statusCode()).as(denied.body()).isEqualTo(200);
             assertThat(denied.body()).doesNotContain(publishedVersion.toString(), "Document contents canary");
+            // The same trace no longer shows the text once the viewer cannot read the document.
+            var hidden = authRequest(client, "GET", "/api/v1/rag-requests/" + hybridId, null, cookie, null);
+            assertThat(hidden.statusCode()).as(hidden.body()).isEqualTo(200);
+            assertThat(hidden.body()).doesNotContain("Document contents canary");
+            assertThat(JSON.readTree(hidden.body()).get("sources").get(0).get("readable").asBoolean()).isFalse();
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from audit.audit_events where action = 'RAG_TRACE_VIEW' and target_resource_id = ?
+                    """, Integer.class, UUID.fromString(hybridId))).isEqualTo(2);
         } finally {
             jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?", document);
         }

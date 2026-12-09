@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
+// [S051] 2026-12-09 검색 검증(추적) 화면
 import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -16,6 +17,7 @@ import { operationsApi, operationsCommand } from '../../features/operations/api/
 import type {
   Distribution, EmergencyAccess, Job, NoReaderItem, PipelineDashboard, PolicyRequest, Succession, SuccessionDashboard,
 } from '../../features/operations/api/operationsApi'
+import { RagTracePanel } from './RagTracePanel'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
@@ -55,6 +57,7 @@ function Workspace({ session }: { session: Session }) {
 
   const tabs: { id: string; label: string; content: ReactNode }[] = []
   if (pipelines.data) tabs.push({ id: 'pipeline', label: '파이프라인·평가 관문', content: <Pipelines value={pipelines.data} confirm={setConfirm} /> })
+  if (pipelines.data) tabs.push({ id: 'trace', label: '검색 검증(추적)', content: <RagTracePanel queryKey={queryKey} /> })
   if (emergency.data) tabs.push({ id: 'emergency', label: '긴급 열람', content: <EmergencyRequests value={emergency.data} confirm={setConfirm} /> })
   if (noReaders.data) tabs.push({ id: 'orphan', label: '볼 수 있는 사람이 없는 자료', content: <NoReaders value={noReaders.data} confirm={setConfirm} /> })
   if (jobs.data?.canRetry) tabs.push({ id: 'retry', label: '실패 작업 재처리', content: <Jobs value={jobs.data.jobs} confirm={setConfirm} /> })

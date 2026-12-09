@@ -16,6 +16,7 @@
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
+// [S051] 2026-12-09 검색 검증(추적) 화면
 package com.ekl.common.auth;
 
 import java.util.Map;
@@ -77,7 +78,7 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}", "/api/v1/knowledge/{id}/versions/{version}/approval-line",
                                 "/api/v1/distributions/inbox", "/api/v1/distributions/departments", "/api/v1/knowledge-candidates", "/api/v1/knowledge/review-due", "/api/v1/emergency-access-requests", "/api/v1/admin/no-reader-items", "/api/v1/operations", "/api/v1/operations/capabilities",
-                                "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines",
+                                "/api/v1/jobs/{id}", "/api/v1/policy-change-requests", "/api/v1/pipelines", "/api/v1/rag-requests", "/api/v1/rag-requests/{id}",
                                 "/api/v1/org-change-events", "/api/v1/org-change-events/{id}/manual-items",
                                 "/api/v1/documents/{id}/policy-rules", "/api/v1/document-folders/{id}/policy-rules").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/v1/documents", "/api/v1/documents/policy-preview", "/api/v1/demo/sample-issues",

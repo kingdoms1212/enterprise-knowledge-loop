@@ -4,10 +4,15 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S051] 2026-12-09 검색 검증(추적) 화면
 package com.ekl.core.retrieval;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+
+import com.ekl.core.ai.GenerationPort;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -32,12 +37,58 @@ public final class DocumentQuery {
     }
 
     public record Hit(UUID chunk, UUID revision, UUID resource, String type, UUID version, UUID acl, long policyRevision,
-                      int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady) {
+                      int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady,
+                      Integer keywordRank, Integer vectorRank) {
         public Source source(String key) {
             boolean document = "DOCUMENT".equals(type);
             return new Source(key, document ? resource : null, document ? version : null,
                     versionNumber, title, page, paragraph, document ? null : version);
         }
+    }
+
+    /**
+     * What one question did, stage by stage, for the search trace screen. Holds no question or chunk text: only
+     * timings, counts, model scores and generation flags.
+     */
+    public static final class Trace {
+        private final Map<String, Integer> stageMs = new LinkedHashMap<>();
+        private long mark = System.nanoTime();
+        private int filterAcls;
+        private List<Hit> reranked = List.of();
+        private Map<UUID, Double> rerankScores = Map.of();
+        private String generationMode;
+        private List<String> flags = List.of();
+        private GenerationPort.Usage usage;
+
+        /** Closes the stage that just ran and starts timing the next one. */
+        public void stage(String name) {
+            long now = System.nanoTime();
+            stageMs.put(name, (int) Math.min(Integer.MAX_VALUE, (now - mark) / 1_000_000));
+            mark = now;
+        }
+
+        public void filter(int aclCount) {
+            this.filterAcls = aclCount;
+        }
+
+        public void reranked(List<Hit> hits, Map<UUID, Double> scores) {
+            this.reranked = List.copyOf(hits);
+            this.rerankScores = Map.copyOf(scores);
+        }
+
+        public void generated(String mode, List<String> flags, GenerationPort.Usage usage) {
+            this.generationMode = mode;
+            this.flags = flags == null ? List.of() : List.copyOf(flags);
+            this.usage = usage;
+        }
+
+        public Map<String, Integer> stageMs() { return stageMs; }
+        public int filterAcls() { return filterAcls; }
+        public List<Hit> reranked() { return reranked; }
+        public Map<UUID, Double> rerankScores() { return rerankScores; }
+        public String generationMode() { return generationMode; }
+        public List<String> flags() { return flags; }
+        public GenerationPort.Usage usage() { return usage; }
     }
 
     /** reranker: model name served by the AI service, or null to use the rule-based order. */

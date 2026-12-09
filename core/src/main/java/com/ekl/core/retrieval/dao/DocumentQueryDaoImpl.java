@@ -7,6 +7,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S051] 2026-12-09 검색 검증(추적) 화면
 package com.ekl.core.retrieval.dao;
 
 import java.util.Collection;
@@ -25,8 +26,10 @@ import com.ekl.core.retrieval.EmbeddingModel;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
+import com.ekl.core.retrieval.DocumentQuery.Trace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.json.JsonMapper;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -114,6 +117,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 and sr.resource_type = i.resource_type
              where """ + PERMITTED;
     private final JdbcClient jdbc;
+    private final JsonMapper json;
 
     /** The policy row exists for the organization like AuthorizationDao.loadPolicy reads it. */
     private static String live(String policy) {
@@ -152,8 +156,9 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .formatted(policy, paths, ancestor, denied, live(ancestor));
     }
 
-    DocumentQueryDaoImpl(JdbcClient jdbc) {
+    DocumentQueryDaoImpl(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
+        this.json = json;
     }
 
     @Override
@@ -247,13 +252,15 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 ), vector_rank as (
                 """ + vectorRank + """
                 ), fused as (
-                    select coalesce(k.id, v.id) as id,
+                    select coalesce(k.id, v.id) as id, cast(k.position as integer) as keyword_position,
+                           cast(v.position as integer) as vector_position,
                            coalesce(1.0 / (60 + k.position), 0) + coalesce(1.0 / (60 + v.position), 0) as score
                       from keyword_rank k full join vector_rank v on v.id = k.id
                 )
                 select c.id, i.revision_id, i.resource_id, i.resource_type, i.version_id, i.acl_id,
                        i.policy_revision, i.version_no, i.title, (c.source_locator ->> 'page')::integer,
-                       (c.source_locator ->> 'paragraph')::integer, c.text, f.score, i.vector_ready
+                       (c.source_locator ->> 'paragraph')::integer, c.text, f.score, i.vector_ready,
+                       f.keyword_position, f.vector_position
                   from fused f join knowledge.chunks c on c.id = f.id
                   join eligible i on i.revision_id = c.index_revision_id and i.acl_id = c.acl_id
                  order by f.score desc, c.id limit :limit
@@ -264,7 +271,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
         return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
-                row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14))).list();
+                row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14),
+                row.getObject(15, Integer.class), row.getObject(16, Integer.class))).list();
     }
 
     @Override
@@ -281,28 +289,43 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     @Override
     public void record(SessionContext session, Pipeline pipeline, UUID issueId, byte[] questionHash, int latency,
                        Response response, String auditReason, String retrievalConfig, List<Hit> retrieved,
-                       Map<String, Hit> context) {
+                       Map<String, Hit> context, Trace trace) {
         jdbc.sql("""
                 insert into ops.rag_requests (id, organization_id, actor_id, issue_id, policy_epoch,
-                    pipeline_version_id, status, question_hash, latency_ms, retrieval_config_hash, outcome_reason)
-                values (:id, :org, :actor, :issueId, :epoch, :pipeline, :status, :hash, :latency, :config, :reason)
+                    pipeline_version_id, status, question_hash, latency_ms, retrieval_config_hash, outcome_reason,
+                    retrieval_config, filter_acl_count, stage_ms, generation_mode, flags, token_usage)
+                values (:id, :org, :actor, :issueId, :epoch, :pipeline, :status, :hash, :latency, :config, :reason,
+                    :configName, :filterAcls, cast(:stageMs as jsonb), :mode, cast(:flags as text[]), cast(:usage as jsonb))
                 """).param("id", response.requestId()).param("org", session.organizationId())
                 .param("actor", session.accountId()).param("issueId", issueId).param("epoch", pipeline.epoch())
                 .param("pipeline", pipeline.id()).param("status", response.status()).param("hash", questionHash)
-                .param("latency", latency).param("config", CONFIGS.get(retrievalConfig)).param("reason", auditReason).update();
+                .param("latency", latency).param("config", CONFIGS.get(retrievalConfig)).param("reason", auditReason)
+                .param("configName", retrievalConfig).param("filterAcls", trace.filterAcls())
+                .param("stageMs", json.writeValueAsString(trace.stageMs())).param("mode", trace.generationMode())
+                .param("flags", "{" + String.join(",", trace.flags()) + "}")
+                .param("usage", trace.usage() == null ? null : json.writeValueAsString(Map.of(
+                        "input_tokens", trace.usage().inputTokens(), "output_tokens", trace.usage().outputTokens())))
+                .update();
         int rank = 0;
         for (var hit : retrieved) {
-            source(response.requestId(), "RETRIEVED", ++rank, hit, null);
+            source(response.requestId(), "RETRIEVED", ++rank, hit, null, hit.rank(), hit.keywordRank(), hit.vectorRank());
+        }
+        rank = 0;
+        for (var hit : trace.reranked()) {
+            var score = trace.rerankScores().get(hit.chunk());
+            source(response.requestId(), "RERANKED", ++rank, hit, null, score == null ? null : score.floatValue(), null, null);
         }
         rank = 0;
         var acls = new HashSet<UUID>();
         for (var entry : context.entrySet()) {
-            source(response.requestId(), "CONTEXT", ++rank, entry.getValue(), entry.getKey());
+            source(response.requestId(), "CONTEXT", ++rank, entry.getValue(), entry.getKey(), entry.getValue().rank(),
+                    null, null);
             acls.add(entry.getValue().acl());
         }
         rank = 0;
         for (var citation : response.sources()) {
-            source(response.requestId(), "CITED", ++rank, context.get(citation.citationKey()), citation.citationKey());
+            var hit = context.get(citation.citationKey());
+            source(response.requestId(), "CITED", ++rank, hit, citation.citationKey(), hit.rank(), null, null);
         }
         for (var acl : acls) {
             jdbc.sql("insert into ops.rag_request_acls (rag_request_id, acl_id) values (:id, :acl)")
@@ -310,11 +333,14 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
         }
     }
 
-    private void source(UUID request, String stage, int rank, Hit hit, String key) {
+    private void source(UUID request, String stage, int rank, Hit hit, String key, Float score, Integer keywordRank,
+                        Integer vectorRank) {
         jdbc.sql("""
-                insert into ops.rag_request_sources (request_id, stage, chunk_id, index_revision_id, rank, score, citation_key)
-                values (:id, :stage, :chunk, :revision, :rank, :score, :key)
+                insert into ops.rag_request_sources (request_id, stage, chunk_id, index_revision_id, rank, score, citation_key,
+                    keyword_rank, vector_rank)
+                values (:id, :stage, :chunk, :revision, :rank, :score, :key, :keywordRank, :vectorRank)
                 """).param("id", request).param("stage", stage).param("chunk", hit.chunk())
-                .param("revision", hit.revision()).param("rank", rank).param("score", hit.rank()).param("key", key).update();
+                .param("revision", hit.revision()).param("rank", rank).param("score", score).param("key", key)
+                .param("keywordRank", keywordRank).param("vectorRank", vectorRank).update();
     }
 }
