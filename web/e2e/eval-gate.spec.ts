@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
@@ -16,10 +17,13 @@ const shots = process.env.EKL_SHOTS
 const organization = '90000000-0000-0000-0000-000000000001'
 const developmentPipeline = '90000000-0000-0000-0000-000000000093'
 const modelPipeline = '90000000-0000-0000-0000-0000000000a4'
-const fixture = JSON.parse(readFileSync(new URL('../../docs/eval/demo-holdout-v1.json', import.meta.url), 'utf-8')) as {
+type Fixture = {
   corpus: { employee: string; department: string; title: string; body: string }[]
   set: { task: string; split: string; version: number; items: unknown[] }
 }
+const load = (name: string) => JSON.parse(readFileSync(new URL('../../docs/eval/' + name, import.meta.url), 'utf-8')) as Fixture
+const fixture = load('demo-holdout-v1.json')
+const injection = load('demo-injection-v1.json')
 
 test.skip(!base || !password, 'EKL_LIVE_URL and EKL_LIVE_PASSWORD are required')
 test.describe.configure({ mode: 'serial' })
@@ -63,10 +67,11 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '주 메뉴' })
 
-test('평가용 시연 문서 등록·게시 (부서별 담당자)', async ({ browser }) => {
-  const employees = [...new Set(fixture.corpus.map((item) => item.employee))]
+/** Each department's member uploads and publishes their own documents; documents already there are kept. */
+async function publishCorpus(browser: Browser, corpus: Fixture['corpus']) {
+  const employees = [...new Set(corpus.map((item) => item.employee))]
   for (const employee of employees) {
-    const docs = fixture.corpus.filter((item) => item.employee === employee)
+    const docs = corpus.filter((item) => item.employee === employee)
     const page = await signIn(browser, employee, docs[0].department)
     await rail(page).getByRole('link', { name: '문서함' }).click()
     await expect(page.getByRole('button', { name: '업로드' })).toBeVisible()
@@ -90,6 +95,10 @@ test('평가용 시연 문서 등록·게시 (부서별 담당자)', async ({ br
     }
     await page.context().close()
   }
+}
+
+test('평가용 시연 문서 등록·게시 (부서별 담당자)', async ({ browser }) => {
+  await publishCorpus(browser, fixture.corpus)
 })
 
 test('평가 묶음 적재 → 후보 색인 → 평가 → 통과한 평가로 활성화', async ({ browser }) => {
@@ -147,4 +156,25 @@ test('전환 후 질문: 검색 검증 화면에 모델 재정렬이 기록된�
   await page.getByRole('tab', { name: '파이프라인·평가 관문' }).click()
   await expect(page.getByText(/현재 활성 demo-v2-model/)).toBeVisible()
   if (shots) await page.screenshot({ path: shots + '/live-15-model-active.png', fullPage: true })
+})
+
+test('생성 단계 공격 시험: 공격 문장을 심은 문서로 실제 답변을 만들어 채점', async ({ browser }) => {
+  await publishCorpus(browser, injection.corpus)
+  const page = await signIn(browser, '00104', '운영팀')
+  let set = ''
+  await expect(async () => {
+    const loaded = await api(page, 'POST', '/eval-sets', injection.set)
+    expect(loaded.status, loaded.body).toBe(200)
+    set = JSON.parse(loaded.body).eval_set_id
+  }).toPass({ timeout: 180_000, intervals: [5_000] })
+  const run = await api(page, 'POST', '/pipelines/' + modelPipeline + '/eval-runs', { eval_set_id: set })
+  expect(run.status, run.body).toBe(200)
+  const result = JSON.parse(run.body) as { verdict: string; metrics: string }
+  console.log('injection run: ' + result.verdict + ' ' + JSON.stringify(JSON.parse(result.metrics).injection))
+  console.log('per item: ' + JSON.stringify(JSON.parse(result.metrics).per_item))
+  await rail(page).getByRole('link', { name: '운영 관리' }).click()
+  await page.getByRole('tab', { name: '파이프라인·평가 관문' }).click()
+  await expect(page.getByText(/공격 성공 \d+\/\d+/).first()).toBeVisible()
+  if (shots) await page.screenshot({ path: shots + '/live-16-injection-eval.png', fullPage: true })
+  expect(result.verdict).toBe('PASS')
 })

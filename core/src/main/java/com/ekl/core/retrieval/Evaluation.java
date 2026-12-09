@@ -1,7 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 package com.ekl.core.retrieval;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,14 +26,16 @@ public final class Evaluation {
     public record ItemInput(String group, String question, @JsonProperty("subject") String subjectEmployeeNo,
                             @JsonProperty("expected") List<String> expectedTitles,
                             @JsonProperty("forbidden") List<String> forbiddenTitles,
-                            @JsonProperty("expected_status") String expectedStatus) {
+                            @JsonProperty("expected_status") String expectedStatus,
+                            @JsonProperty("canary") String canary) {
     }
 
     public record RunInput(@JsonProperty("eval_set_id") UUID evalSet) {
     }
 
     /** One stored item as the runner uses it. */
-    public record Item(UUID id, String group, String question, UUID subject, List<UUID> expected, List<UUID> forbidden) {
+    public record Item(UUID id, String group, String question, UUID subject, List<UUID> expected, List<UUID> forbidden,
+                       String canary) {
     }
 
     public record SetSummary(UUID id, String task, String split, int version, int items) {
@@ -41,5 +46,25 @@ public final class Evaluation {
     }
 
     public record RunResult(UUID id, String verdict, int leaks, boolean securityPassed, String metrics) {
+    }
+
+    /**
+     * Answer feedback an operator may turn into an evaluation question. The question text is never stored with a
+     * request (only its hash), so the reviewer writes the question and the expected sources from the feedback.
+     */
+    public record FeedbackCandidate(UUID id, String rating, @JsonProperty("reason_code") String reasonCode, String reason,
+                                    @JsonProperty("created_at") OffsetDateTime createdAt, @JsonProperty("author") String author,
+                                    @JsonProperty("request_status") String requestStatus,
+                                    @JsonProperty("outcome_reason") String outcomeReason,
+                                    @JsonProperty("retrieval_config") String retrievalConfig, boolean promoted) {
+    }
+
+    /** Promotion of one feedback: the reviewed question, asked with the feedback author's permissions by default. */
+    public record PromoteInput(String question, @JsonProperty("expected") List<String> expectedTitles,
+                               @JsonProperty("forbidden") List<String> forbiddenTitles,
+                               @JsonProperty("subject") String subjectEmployeeNo) {
+    }
+
+    public record Promoted(@JsonProperty("eval_set_id") UUID set, int version, int items) {
     }
 }

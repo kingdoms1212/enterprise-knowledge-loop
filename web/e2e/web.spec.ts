@@ -513,11 +513,17 @@ test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전
     coverage: [{ pipeline: 'pipeline-1', total: 3, keywordReady: 3, vectorReady: 3 },
       { pipeline: 'pipeline-2', total: 3, keywordReady: 3, vectorReady: 3 }],
     sets: [{ id: 'holdout-set', task: 'ACL_LEAK', split: 'HOLDOUT', version: 1, items: 12 }],
+    feedback: [{ id: 'feedback-1', rating: 'NOT_HELPFUL', reason_code: 'OUTDATED', reason: '절차가 바뀜', created_at: '2026-12-09T03:00:00Z',
+      author: '00101 김지원', request_status: 'ANSWERED', outcome_reason: null, retrieval_config: 'HYBRID_MODEL', promoted: false }],
     pipelines: [{ id: 'pipeline-1', code: '기존 검색', backend: 'PGVECTOR_FTS' },
       { id: 'pipeline-2', code: '후보 검색', backend: 'PGVECTOR_FTS' }],
     runs: [{ id: 'compliant-run', pipeline: 'pipeline-2', task: 'ACL_LEAK', split: 'HOLDOUT', verdict: 'PASS',
       leaks: 0, securityPassed: true, metrics: null, criteria: null }],
   } }))
+  await page.route('**/api/v1/feedback/feedback-1/eval-items', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ question: '환불 지연 안내 기준은?', expected: ['환불 지연 안내 기준'], forbidden: [] })
+    await route.fulfill({ json: { eval_set_id: 'dev-set', version: 1, items: 1 } })
+  })
   await page.route('**/api/v1/pipelines/pipeline-2/eval-runs', async (route) => {
     expect(route.request().postDataJSON()).toEqual({ eval_set_id: 'holdout-set' })
     await route.fulfill({ json: { id: 'compliant-run', verdict: 'PASS', leaks: 0, securityPassed: true, metrics: '{}' } })
@@ -546,6 +552,12 @@ test('운영 관리에서 실패 작업 재처리와 평가 관문 통과 버전
   await page.getByLabel('평가 질문 묶음').selectOption('holdout-set')
   await page.getByRole('button', { name: '평가 실행', exact: true }).click()
   await expect(page.getByText('평가 PASS · 권한 누출 0건')).toBeVisible()
+  await page.getByRole('table', { name: '답변 피드백' }).getByRole('button', { name: '평가 질문으로' }).click()
+  const promote = page.getByRole('dialog', { name: '피드백을 평가 질문으로' })
+  await promote.getByLabel('평가 질문').fill('환불 지연 안내 기준은?')
+  await promote.getByLabel('찾아야 하는 문서·지식 제목').fill('환불 지연 안내 기준')
+  await promote.getByRole('button', { name: '등록', exact: true }).click()
+  await expect(page.getByText(/DEV v1 묶음을 만들었습니다 \(1문항\)/)).toBeVisible()
   await expect(page.getByRole('button', { name: '통과한 평가를 선택하세요' })).toBeDisabled()
   await page.getByLabel(/^통과한 검증 실행/).selectOption('compliant-run')
   await page.getByRole('button', { name: '후보 검색 활성화' }).click()
@@ -565,7 +577,7 @@ test('검색 검증 화면의 단계별 건수·시간·순위 이동 그래프'
     await page.route('**/api/v1/' + path, (route) => route.fulfill({ status: 403 }))
   }
   await page.route('**/api/v1/pipelines', (route) => route.fulfill({ json: {
-    active: 'pipeline-1', history: [], runs: [], coverage: [], sets: [], pipelines: [{ id: 'pipeline-1', code: 'demo-v2-model', backend: 'PGVECTOR_FTS' }],
+    active: 'pipeline-1', history: [], runs: [], coverage: [], sets: [], feedback: [], pipelines: [{ id: 'pipeline-1', code: 'demo-v2-model', backend: 'PGVECTOR_FTS' }],
   } }))
   const summary = { id: 'trace-1', createdAt: timestamp, requester: '김지원', status: 'ANSWERED', reason: null,
     config: 'HYBRID_MODEL', latencyMs: 8420, retrieved: 6, reranked: 4, context: 3, cited: 2 }

@@ -4,6 +4,7 @@
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,6 +21,7 @@ import type {
 } from '../../features/operations/api/operationsApi'
 import { RagTracePanel } from './RagTracePanel'
 import { PipelineGate, runSummary } from './PipelineGate'
+import { FeedbackPromotion } from './FeedbackPromotion'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 import type { Session } from '../../features/session/api/sessionApi'
 
@@ -344,7 +346,7 @@ function Pipelines({ value, confirm, refresh }: { value: PipelineDashboard; conf
   const [run, setRun] = useState('')
   const code = (id: string | null) => value.pipelines.find((pipeline) => pipeline.id === id)?.code ?? id ?? '미설정'
   const eligible = value.runs.filter((item) => item.pipeline === selected && item.verdict === 'PASS'
-    && item.split === 'HOLDOUT' && item.securityPassed && item.leaks === 0)
+    && item.split === 'HOLDOUT' && item.task === 'ACL_LEAK' && item.securityPassed && item.leaks === 0)
   const rollback = value.history.some((item) => item.version === selected && item.kind === 'ACTIVATE')
   return <>
     <Card title="내부 AI 파이프라인 구성 · 평가 관문" meta={'현재 활성 ' + code(value.active)}>
@@ -385,6 +387,9 @@ function Pipelines({ value, confirm, refresh }: { value: PipelineDashboard; conf
           <td>{item.securityPassed === null ? '미측정' : item.securityPassed ? '통과' : '실패'}</td>
         </tr>)}</tbody>
       </table></div>}
+    </Card>
+    <Card title="답변 피드백 → 평가 질문" meta="다른 운영자가 검토해 DEV 묶음에만 추가 · 관문 판정용 HOLDOUT은 그대로">
+      <FeedbackPromotion items={value.feedback} refresh={refresh} />
     </Card>
     {value.history.length > 0 && <Card title="활성화 이력">
       <ul className="flat-list">{value.history.map((item) => <li key={item.id} className="flat-list__item">

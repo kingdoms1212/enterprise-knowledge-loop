@@ -5,6 +5,8 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 package com.ekl.core.retrieval;
 
 import java.util.LinkedHashMap;
@@ -12,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.ekl.common.auth.SessionContext;
 import com.ekl.core.ai.GenerationPort;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -93,6 +96,25 @@ public final class DocumentQuery {
 
     /** reranker: model name served by the AI service, or null to use the rule-based order. */
     public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker) {
+    }
+
+    /**
+     * A question after retrieval and ordering, held between the locked search transaction and the locked finishing
+     * transaction while the model writes the answer with no lock or connection. early is the response when no answer
+     * is generated (no evidence, permission changed, no pipeline); otherwise sent maps citation keys to the chunks
+     * that leave Core for the model.
+     */
+    public record Prepared(UUID id, long started, SessionContext session, Pipeline pipeline, UUID issueId,
+                           String question, List<Hit> retrieved, Map<String, Hit> sent, String config, boolean degraded,
+                           boolean allFiltered, Trace trace, Response early) {
+    }
+
+    /** The model's answer, or the failure code when the call failed (AI_TIMEOUT, AI_INVALID_RESPONSE, ...). */
+    public record Generation(GenerationPort.GeneratedAnswer answer, String failure) {
+    }
+
+    /** What Core would have delivered for one evaluation question: status, reason, answer text and model flags. */
+    public record Probe(String status, String reason, String answer, List<String> flags) {
     }
 
     /** Retrieved candidates and the final top-k order of one evaluation question. */

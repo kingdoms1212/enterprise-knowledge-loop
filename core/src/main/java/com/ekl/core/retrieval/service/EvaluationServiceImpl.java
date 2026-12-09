@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 package com.ekl.core.retrieval.service;
 
 import java.util.UUID;
@@ -29,6 +30,12 @@ class EvaluationServiceImpl implements EvaluationService {
      * connection or lock should be held meanwhile. The run row is written PENDING first and finalized once (the
      * eval_runs guard trigger rejects any later change), so an interrupted run stays PENDING and never counts as a gate.
      */
+    @Override
+    @Transactional
+    public Evaluation.Promoted promote(RequestActor actor, UUID feedback, Evaluation.PromoteInput input) {
+        return blo.promote(actor, feedback, input);
+    }
+
     @Override
     public Evaluation.RunResult run(RequestActor actor, UUID pipeline, Evaluation.RunInput input) {
         return blo.run(actor, pipeline, input);

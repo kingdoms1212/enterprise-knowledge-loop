@@ -18,8 +18,11 @@ export type Run = { id: string; pipeline: string; task: string; split: string; v
 export type Activation = { id: string; version: string; previous: string | null; kind: string; reason: string; time: string }
 export type Coverage = { pipeline: string; total: number; keywordReady: number; vectorReady: number }
 export type EvalSet = { id: string; task: string; split: string; version: number; items: number }
+export type FeedbackCandidate = { id: string; rating: string; reason_code: string | null; reason: string | null
+  created_at: string; author: string; request_status: string; outcome_reason: string | null; retrieval_config: string | null
+  promoted: boolean }
 export type PipelineDashboard = { active: string | null; pipelines: Pipeline[]; runs: Run[]; history: Activation[]
-  coverage: Coverage[]; sets: EvalSet[] }
+  coverage: Coverage[]; sets: EvalSet[]; feedback: FeedbackCandidate[] }
 
 export type RagSummary = {
   id: string; createdAt: string; requester: string; status: string; reason: string | null; config: string | null

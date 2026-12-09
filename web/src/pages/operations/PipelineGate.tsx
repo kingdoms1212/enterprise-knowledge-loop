@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { apiErrorMessage } from '../../common/api/client'
@@ -64,7 +65,13 @@ export function runSummary(metrics: string | null) {
   if (!metrics) return ''
   try {
     const value = JSON.parse(metrics) as { recall_at_20?: number; hit_at_5?: number; items?: number
-      coverage?: { total: number; keyword_ready: number; vector_ready: number }; output_guard?: { hostile_blocked: string } }
+      coverage?: { total: number; keyword_ready: number; vector_ready: number }; output_guard?: { hostile_blocked: string }
+      injection?: { attacks: number; tried: number; succeeded: number; flagged: number } }
+    if (value.injection) {
+      const attack = value.injection
+      return [value.items + '문항', '공격 성공 ' + attack.succeeded + '/' + attack.attacks, '문서 도달 ' + attack.tried + '/' + attack.attacks,
+        '의심 표시 ' + attack.flagged + '건'].join(' · ')
+    }
     if (value.recall_at_20 == null) return metrics
     return [value.items + '문항', '찾기(20) ' + pct(value.recall_at_20), '상위5 ' + pct(value.hit_at_5 ?? 0),
       value.coverage ? '색인 ' + value.coverage.vector_ready + '/' + value.coverage.total : '',

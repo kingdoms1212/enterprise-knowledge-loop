@@ -9,6 +9,8 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -35,7 +37,9 @@ import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.TextEmbedding;
+import com.ekl.core.retrieval.DocumentQuery.Generation;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
+import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Ranked;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
@@ -76,7 +80,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public Response query(RequestActor actor, Request request) {
+    public Prepared prepare(RequestActor actor, Request request) {
         long started = System.nanoTime();
         var id = UUID.randomUUID();
         String question = request.question() == null ? "" : request.question().strip();
@@ -95,12 +99,13 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         }
 
         var pipeline = dao.pipeline(session.organizationId()).orElse(null);
+        var trace = new Trace();
         if (pipeline == null) {
-            return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
+            return new Prepared(id, started, session, null, request.issueId(), question, List.of(), Map.of(), null, false,
+                    false, trace, response(id, "AI_UNAVAILABLE", "MODEL_ERROR"));
         }
         // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
         // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
-        var trace = new Trace();
         var filter = authorization.searchFilter(session);
         trace.filter(filter.searchAclIds().size());
         trace.stage("filter");
@@ -112,30 +117,82 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 : dao.search(filter, KeywordQuery.of(question), pipeline, vector, 20);
         trace.stage("search");
         boolean allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
-        var sent = new LinkedHashMap<String, Hit>();
         var config = vector == null ? "FTS" : "HYBRID_RULE";
-        Response result;
         if (retrieved.isEmpty()) {
-            result = response(id, "NO_EVIDENCE", "NO_EVIDENCE");
-        } else if (!stillAllowed(actor, session, retrieved)) {
-            // Checked again right before any chunk text leaves Core for the reranker.
-            result = response(id, "DENIED", "ACL_CHANGED");
-        } else {
-            var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, trace);
-            trace.stage("rerank");
-            if (reranked != null) config = "HYBRID_MODEL";
-            var hits = reranked != null ? reranked
-                    : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
-            boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
-                    || (pipeline.reranker() != null && reranked == null);
-            result = stillAllowed(actor, session, hits) ? generate(id, actor, session, question, hits, sent, degraded, trace)
-                    : response(id, "DENIED", "ACL_CHANGED");
-            trace.stage("generate");
+            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
+                    false, allFiltered, trace, response(id, "NO_EVIDENCE", "NO_EVIDENCE"));
         }
-        var latency = (int) Math.min(Integer.MAX_VALUE, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
-        var auditReason = allFiltered ? "ALL_FILTERED" : result.outcomeReason();
-        dao.record(session, pipeline, request.issueId(), LocalBlobStore.sha256(question.getBytes(UTF_8)),
-                latency, result, auditReason, config, retrieved, sent, trace);
+        if (!stillAllowed(actor, session, retrieved)) {
+            // Checked again right before any chunk text leaves Core for the reranker.
+            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
+                    false, allFiltered, trace, response(id, "DENIED", "ACL_CHANGED"));
+        }
+        var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, trace);
+        trace.stage("rerank");
+        if (reranked != null) config = "HYBRID_MODEL";
+        var hits = reranked != null ? reranked
+                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+        boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
+                || (pipeline.reranker() != null && reranked == null);
+        if (!stillAllowed(actor, session, hits)) {
+            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
+                    degraded, allFiltered, trace, response(id, "DENIED", "ACL_CHANGED"));
+        }
+        var sent = new LinkedHashMap<String, Hit>();
+        for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
+        return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, sent, config, degraded,
+                allFiltered, trace, null);
+    }
+
+    /**
+     * Runs between the two transactions. The model call takes seconds to tens of seconds; holding the organization
+     * lock meanwhile made every publish, permission change and index job wait for it, and holding a connection let a
+     * handful of concurrent questions exhaust the pool. Nothing here reads or writes the database.
+     */
+    @Override
+    public Generation generate(Prepared prepared) {
+        if (prepared.early() != null) return null;
+        var adapter = generation.getIfAvailable();
+        if (adapter == null) return new Generation(null, "AI_UNAVAILABLE");
+        var sourceMap = new LinkedHashMap<String, String>();
+        prepared.sent().forEach((key, hit) -> sourceMap.put(key, hit.version().toString()));
+        try {
+            var result = adapter.generate(prepared.question(), prepared.sent().values().stream().map(Hit::text).toList(),
+                    sourceMap, TOKEN_BUDGET, PROMPT_VERSION);
+            prepared.trace().generated(result.mode(), result.flags(), result.usage());
+            return new Generation(result, null);
+        } catch (AiCallFailure failure) {
+            return new Generation(null, failure.getMessage());
+        } finally {
+            prepared.trace().stage("generate");
+        }
+    }
+
+    @Override
+    public Response finish(RequestActor actor, Prepared prepared, Generation generated) {
+        var session = prepared.session();
+        commands.lockOrganizationForQuery(session.organizationId());
+        var sent = prepared.sent();
+        Response result;
+        if (prepared.early() != null) {
+            result = prepared.early();
+        } else if (generated == null || generated.answer() == null) {
+            result = failed(prepared.id(), generated == null ? "AI_UNAVAILABLE" : generated.failure());
+        } else {
+            // A permission or policy change committed while the model was writing is caught here, under the lock
+            // that permission changes take exclusively.
+            var hits = List.copyOf(sent.values());
+            result = stillAllowed(actor, session, hits) ? accept(prepared, generated.answer())
+                    : response(prepared.id(), "DENIED", "ACL_CHANGED");
+        }
+        if (prepared.pipeline() == null) return result;
+        var latency = (int) Math.min(Integer.MAX_VALUE,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepared.started()));
+        var auditReason = prepared.allFiltered() ? "ALL_FILTERED" : result.outcomeReason();
+        var recorded = result.status().equals("ANSWERED") || generated != null ? sent : Map.<String, Hit>of();
+        dao.record(session, prepared.pipeline(), prepared.issueId(),
+                LocalBlobStore.sha256(prepared.question().getBytes(UTF_8)), latency, result, auditReason,
+                prepared.config(), prepared.retrieved(), new LinkedHashMap<>(recorded), prepared.trace());
         return result;
     }
 
@@ -159,50 +216,51 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         return new Ranked(retrieved, hits, config, degraded);
     }
 
-    private Response generate(UUID id, RequestActor actor, SessionContext session, String question, List<Hit> hits,
-                              Map<String, Hit> sent, boolean degraded, Trace trace) {
-        var adapter = generation.getIfAvailable();
-        if (adapter == null) {
-            return response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
+    @Override
+    public com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question, List<Hit> hits) {
+        var sent = new LinkedHashMap<String, Hit>();
+        for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
+        var id = UUID.randomUUID();
+        var prepared = new Prepared(id, System.nanoTime(), null, null, null, question, hits, sent, null, false, false,
+                new Trace(), hits.isEmpty() ? response(id, "NO_EVIDENCE", "NO_EVIDENCE") : null);
+        var generated = generate(prepared);
+        var result = prepared.early() != null ? prepared.early()
+                : generated.answer() == null ? failed(id, generated.failure()) : accept(prepared, generated.answer());
+        var flags = generated == null || generated.answer() == null || generated.answer().flags() == null ? List.<String>of()
+                : generated.answer().flags();
+        return new com.ekl.core.retrieval.DocumentQuery.Probe(result.status(), result.outcomeReason(), result.answer(), flags);
+    }
+
+    /** Output checks on a generated answer; the answer is only returned when every one passes. */
+    private Response accept(Prepared prepared, GenerationPort.GeneratedAnswer result) {
+        var id = prepared.id();
+        var sent = prepared.sent();
+        var flags = result.flags() == null ? List.<String>of() : result.flags();
+        if (flags.contains("NO_EVIDENCE")) {
+            return response(id, "NO_EVIDENCE", "NO_EVIDENCE");
         }
-        var sourceMap = new LinkedHashMap<String, String>();
-        for (var hit : hits) {
-            var key = "s" + (sent.size() + 1);
-            sent.put(key, hit);
-            sourceMap.put(key, hit.version().toString());
+        // The AI service already removes links; this second check stays in case it did not.
+        if (!MODES.contains(result.mode()) || OutputGuard.blocks(result.answer())) {
+            return response(id, "FAILED", "OUTPUT_BLOCKED");
         }
-        try {
-            var result = adapter.generate(question, hits.stream().map(Hit::text).toList(), sourceMap, TOKEN_BUDGET,
-                    PROMPT_VERSION);
-            trace.generated(result.mode(), result.flags(), result.usage());
-            if (!stillAllowed(actor, session, hits)) {
-                return response(id, "DENIED", "ACL_CHANGED");
-            }
-            var flags = result.flags() == null ? List.<String>of() : result.flags();
-            if (flags.contains("NO_EVIDENCE")) {
-                return response(id, "NO_EVIDENCE", "NO_EVIDENCE");
-            }
-            // The AI service already removes links; this second check stays in case it did not.
-            if (!MODES.contains(result.mode()) || OutputGuard.blocks(result.answer())) {
-                return response(id, "FAILED", "OUTPUT_BLOCKED");
-            }
-            var keys = result.citationKeys();
-            if (keys == null || keys.isEmpty() || !sourceMap.keySet().containsAll(keys)) {
-                return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
-            }
-            var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
-            // The answer is still returned when links were removed or a source looked like an injection attempt;
-            // the reason is kept for audit and evaluation.
-            var reason = flags.contains("INJECTION_SUSPECTED") ? "INJECTION_SUSPECTED"
-                    : flags.contains("OUTPUT_BLOCKED") ? "OUTPUT_BLOCKED" : null;
-            return new Response(id, "ANSWERED", reason, degraded, result.mode(), result.answer(), sources);
-        } catch (AiCallFailure failure) {
-            return switch (failure.getMessage()) {
-                case "AI_INVALID_RESPONSE" -> response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
-                case "AI_TIMEOUT" -> response(id, "TIMEOUT", "TIMEOUT");
-                default -> response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
-            };
+        var keys = result.citationKeys();
+        if (keys == null || keys.isEmpty() || !sent.keySet().containsAll(keys)) {
+            return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
         }
+        var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
+        // The answer is still returned when links were removed or a source looked like an injection attempt;
+        // the reason is kept for audit and evaluation.
+        var reason = flags.contains("INJECTION_SUSPECTED") ? "INJECTION_SUSPECTED"
+                : flags.contains("OUTPUT_BLOCKED") ? "OUTPUT_BLOCKED" : null;
+        return new Response(id, "ANSWERED", reason, prepared.degraded(), result.mode(), result.answer(), sources);
+    }
+
+    private Response failed(UUID id, String failure) {
+        return switch (failure == null ? "" : failure) {
+            case "AI_INVALID_RESPONSE" -> response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
+            case "AI_TIMEOUT" -> response(id, "TIMEOUT", "TIMEOUT");
+            default -> response(id, "AI_UNAVAILABLE", "MODEL_ERROR");
+        };
     }
 
     private boolean stillAllowed(RequestActor actor, SessionContext session, List<Hit> hits) {

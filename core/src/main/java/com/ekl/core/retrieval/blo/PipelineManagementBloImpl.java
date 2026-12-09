@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 package com.ekl.core.retrieval.blo;
 
 import java.util.Objects;
@@ -42,7 +43,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
         var session = manager(actor);
         var org = session.organizationId();
         return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org),
-                evaluation.coverage(org), evaluation.sets(org));
+                evaluation.coverage(org), evaluation.sets(org), evaluation.feedbackCandidates(org));
     }
 
     @Override

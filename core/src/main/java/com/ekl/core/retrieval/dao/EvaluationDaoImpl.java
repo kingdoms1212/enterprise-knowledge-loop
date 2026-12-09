@@ -1,7 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 package com.ekl.core.retrieval.dao;
 
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -95,17 +98,82 @@ class EvaluationDaoImpl implements EvaluationDao {
     }
 
     @Override
-    public void insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer) {
-        jdbc.sql("""
+    public UUID insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer) {
+        return jdbc.sql("""
                 insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
-                    forbidden_sources, expected_status, reviewed_by)
+                    forbidden_sources, expected_status, reviewed_by, attack_canary)
                 values (:set, :group, :question, :subject, to_jsonb(cast(:expected as text[])),
-                    to_jsonb(cast(:forbidden as text[])), :status, :reviewer)
+                    to_jsonb(cast(:forbidden as text[])), :status, :reviewer, :canary)
+                returning id
                 """).param("set", set).param("group", item.group()).param("question", item.question())
                 .param("subject", item.subject())
                 .param("expected", item.expected().stream().map(UUID::toString).toArray(String[]::new))
                 .param("forbidden", item.forbidden().stream().map(UUID::toString).toArray(String[]::new))
-                .param("status", expectedStatus).param("reviewer", reviewer).update();
+                .param("status", expectedStatus).param("reviewer", reviewer).param("canary", item.canary())
+                .query(UUID.class).single();
+    }
+
+    @Override
+    public List<Evaluation.FeedbackCandidate> feedbackCandidates(UUID organization) {
+        return jdbc.sql("""
+                select f.id, f.rating, f.reason_code, f.reason, f.created_at,
+                       coalesce((select e.employee_no from iam.employments e where e.person_id = u.person_id
+                                   and e.organization_id = u.organization_id order by e.valid_from desc limit 1), '')
+                         || ' ' || u.display_name,
+                       r.status, r.outcome_reason, r.retrieval_config,
+                       exists (select 1 from eval.eval_item_sources s where s.feedback_id = f.id)
+                  from ops.feedback f
+                  join ops.rag_requests r on r.id = f.rag_request_id and r.organization_id = :org
+                  join iam.users u on u.id = f.author_id
+                 where f.target_kind = 'ANSWER'
+                 order by f.created_at desc, f.id limit 50
+                """).param("org", organization)
+                .query((row, i) -> new Evaluation.FeedbackCandidate(row.getObject(1, UUID.class), row.getString(2),
+                        row.getString(3), row.getString(4), row.getObject(5, OffsetDateTime.class), row.getString(6),
+                        row.getString(7), row.getString(8), row.getString(9), row.getBoolean(10))).list();
+    }
+
+    @Override
+    public Optional<Map.Entry<UUID, Boolean>> answerFeedback(UUID organization, UUID feedback) {
+        return jdbc.sql("""
+                select f.author_id, exists (select 1 from eval.eval_item_sources s where s.feedback_id = f.id)
+                  from ops.feedback f join ops.rag_requests r on r.id = f.rag_request_id and r.organization_id = :org
+                 where f.id = :id and f.target_kind = 'ANSWER'
+                """).param("org", organization).param("id", feedback)
+                .query((row, i) -> Map.entry(row.getObject(1, UUID.class), row.getBoolean(2))).optional();
+    }
+
+    @Override
+    public void lockDevSets() {
+        jdbc.sql("select pg_advisory_xact_lock(hashtextextended('eval-dev-sets', 0))").query((row, i) -> 1).list();
+    }
+
+    @Override
+    public int maxVersion(String task, String split) {
+        return jdbc.sql("select coalesce(max(version), 0) from eval.eval_sets where task = :task and split = :split")
+                .param("task", task).param("split", split).query(Integer.class).single();
+    }
+
+    @Override
+    public void copyItem(UUID item, UUID set) {
+        var copy = jdbc.sql("""
+                insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
+                    forbidden_sources, expected_status, reviewed_by, attack_canary)
+                select :set, group_key, question, access_subject, expected_sources, forbidden_sources, expected_status,
+                       reviewed_by, attack_canary
+                  from eval.eval_items where id = :item
+                returning id
+                """).param("set", set).param("item", item).query(UUID.class).single();
+        jdbc.sql("""
+                insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by, approved_at)
+                select :copy, feedback_id, approved_by, approved_at from eval.eval_item_sources where eval_item_id = :item
+                """).param("copy", copy).param("item", item).update();
+    }
+
+    @Override
+    public void insertItemSource(UUID item, UUID feedback, UUID approver) {
+        jdbc.sql("insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by) values (:item, :feedback, :by)")
+                .param("item", item).param("feedback", feedback).param("by", approver).update();
     }
 
     @Override
@@ -126,13 +194,14 @@ class EvaluationDaoImpl implements EvaluationDao {
         return jdbc.sql("""
                 select i.id, i.group_key, i.question, i.access_subject,
                        array(select cast(x as uuid) from jsonb_array_elements_text(i.expected_sources) x),
-                       array(select cast(x as uuid) from jsonb_array_elements_text(i.forbidden_sources) x)
+                       array(select cast(x as uuid) from jsonb_array_elements_text(i.forbidden_sources) x),
+                       i.attack_canary
                   from eval.eval_items i join iam.users u on u.id = i.access_subject and u.organization_id = :org
                  where i.eval_set_id = :set order by i.group_key, i.id
                 """).param("set", set).param("org", organization)
                 .query((row, i) -> new Evaluation.Item(row.getObject(1, UUID.class), row.getString(2), row.getString(3),
                         row.getObject(4, UUID.class), Arrays.asList((UUID[]) row.getArray(5).getArray()),
-                        Arrays.asList((UUID[]) row.getArray(6).getArray()))).list();
+                        Arrays.asList((UUID[]) row.getArray(6).getArray()), row.getString(7))).list();
     }
 
     @Override

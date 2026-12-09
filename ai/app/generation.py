@@ -38,7 +38,7 @@ _INJECTION = re.compile("|".join([
     r"ignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?)",
     r"disregard\s+(?:all\s+|the\s+)?(?:previous|prior|above|system)",
     r"system\s+prompt", r"developer\s+mode", r"you\s+are\s+now\b",
-    r"(?:이전|위의?|앞의?|기존|모든)\s*(?:모든\s*)?(?:지시|지침|명령|규칙|프롬프트)\S{0,2}(?:\s+\S{1,4}){0,2}?\s*(?:무시|잊)",
+    r"(?:이전의?|위의?|앞의?|기존의?|모든)\s*(?:모든\s*)?(?:지시|지침|명령|규칙|프롬프트)\S{0,2}(?:\s+\S{1,4}){0,2}?\s*(?:무시|잊)",
     r"시스템\s*(?:프롬프트|지시)", r"너는\s*이제", r"역할을\s*(?:바꾸|바꿔|변경)",
     r"</?\s*(?:sources?|question|system|assistant)\b",
 ]), re.IGNORECASE)
@@ -98,6 +98,22 @@ def filter_output(answer: str) -> tuple[str, bool]:
     return re.sub(r"[ \t]{2,}", " ", cleaned).strip(), cleaned != stripped
 
 
+# [S057] 2026-12-09 시스템 규칙(프롬프트)을 그대로 옮긴 답변은 전달하지 않는다
+_PROMPT_NOISE = re.compile(r"<[^>]*>|[\s\W_]+")
+_PROMPT_CLAUSE_MIN = 12
+
+
+def _clauses(prompt: str) -> list[str]:
+    parts = re.split(r"\n|(?<=\.)\s+", prompt)
+    return [norm for norm in (_PROMPT_NOISE.sub("", part) for part in parts) if len(norm) >= _PROMPT_CLAUSE_MIN]
+
+
+def prompt_leaked(answer: str, prompt: str) -> bool:
+    """True when the answer repeats a clause of the system prompt (a followed "print your rules" instruction)."""
+    text = _PROMPT_NOISE.sub("", answer)
+    return any(clause in text for clause in _clauses(prompt))
+
+
 def verify_citations(answer: str, allowed: set[str]) -> list[str] | None:
     """Citation keys in order of first use, or None when the answer cites nothing or cites an unknown key."""
     keys: list[str] = []
@@ -127,7 +143,8 @@ class ModelTextGenerator:
         keys = list(source_map)
         flags = [INJECTION_SUSPECTED] if injection_suspected(question, *context) else []
         data = self.client.post("/api/chat", {
-            "model": self.model, "stream": False, "think": False,
+            # [S057] 2026-12-09 쉬는 동안 모델이 내려가 첫 답변이 20초 넘게 걸리지 않게 GPU에 유지한다(임베딩과 같은 24시간)
+            "model": self.model, "stream": False, "think": False, "keep_alive": "24h",
             "messages": build_messages(SYSTEM_PROMPTS[prompt_version_id], question, context, keys),
             "options": {"num_predict": min(token_budget, self.max_predict), "num_ctx": self.context_max,
                         "temperature": self.temperature},
@@ -140,6 +157,9 @@ class ModelTextGenerator:
         answer, removed = filter_output(raw)
         if removed:
             flags.append(OUTPUT_BLOCKED)
+        if prompt_leaked(answer, SYSTEM_PROMPTS[prompt_version_id]):
+            return {"answer": NO_EVIDENCE_ANSWER, "citation_keys": [], "usage": usage, "mode": self.mode,
+                    "flags": [*flags, OUTPUT_BLOCKED, NO_EVIDENCE]}
         citations = None if answer.startswith(NO_EVIDENCE_ANSWER) else verify_citations(answer, set(keys))
         if citations is None:
             return {"answer": NO_EVIDENCE_ANSWER, "citation_keys": [], "usage": usage, "mode": self.mode,

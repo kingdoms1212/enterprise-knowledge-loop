@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -64,7 +65,7 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
                     select 1 from eval.eval_runs r join eval.eval_sets s on s.id = r.eval_set_id
                     join iam.users u on u.id = r.started_by and u.organization_id = :org
                     join ops.pipeline_versions p on p.id = r.pipeline_version_id and p.search_backend = 'PGVECTOR_FTS'
-                    where r.id = :run and p.id = :version and s.split = 'HOLDOUT' and r.verdict = 'PASS'
+                    where r.id = :run and p.id = :version and s.split = 'HOLDOUT' and s.task = 'ACL_LEAK' and r.verdict = 'PASS'
                      and r.acl_leak_count = 0 and r.security_passed and r.gate_criteria is not null and r.finished_at is not null)
                 """).param("org", organization).param("version", version).param("run", run).query(Boolean.class).single();
     }

@@ -4,6 +4,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S011] 2026-11-29 종결 전 AI 지식화 설정과 종결 후 자동 초안
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
 // [S018] 2026-11-29 지식 상신 회수
@@ -100,6 +101,7 @@ class CoreSecurity {
                                 "/api/v1/documents/{id}/policy-rules/changes", "/api/v1/document-folders/{id}/policy-rules/changes",
                                 "/api/v1/policy-change-requests/{id}/decision", "/api/v1/pipelines/{id}/activate",
                                 "/api/v1/pipelines/{id}/candidate-index", "/api/v1/pipelines/{id}/eval-runs", "/api/v1/eval-sets",
+                                "/api/v1/feedback/{id}/eval-items",
                                 "/api/v1/pipelines/{id}/rollback", "/api/v1/org-change-events",
                                 "/api/v1/org-change-events/{id}/{command}").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
