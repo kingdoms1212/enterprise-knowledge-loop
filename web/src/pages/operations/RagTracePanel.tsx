@@ -20,6 +20,7 @@ const statusLabel: Record<string, string> = {
 const configLabel: Record<string, string> = {
   FTS: '키워드만 (벡터 없음)', HYBRID_RULE: '하이브리드 · 규칙 재정렬', HYBRID_MODEL: '하이브리드 · 모델 재정렬',
 }
+// Stored as jsonb, which does not keep key order: shown in pipeline order.
 const stageLabel: Record<string, string> = {
   filter: '권한 필터', embed: '질문 임베딩', search: '검색·RRF', rerank: '재정렬', generate: '생성·재확인',
 }
@@ -99,8 +100,8 @@ function TraceDetail({ value }: { value: RagTrace }) {
         {value.flags.map((flag) => <Chip key={flag} tone="neutral">{flag}</Chip>)}
       </div>
       {total > 0 && <div className="row-inline" aria-label="단계별 지연">
-        {Object.entries(value.stageMs).map(([stage, ms]) => <span key={stage} className="board-row__meta">
-          {stageLabel[stage] ?? stage} {ms}ms</span>)}
+        {Object.keys(stageLabel).filter((stage) => stage in value.stageMs).map((stage) => <span key={stage}
+          className="board-row__meta">{stageLabel[stage]} {value.stageMs[stage]}ms</span>)}
       </div>}
       {hidden > 0 && <Notice>지금 열람 권한이 없는 출처 {hidden}건은 제목·본문 없이 순위와 점수만 표시합니다.</Notice>}
     </div>

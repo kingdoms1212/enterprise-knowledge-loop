@@ -29,5 +29,6 @@
 | 09-inbox.png | 부서 지식함 | 수신 부서 |
 | 10-documents.png | 문서함(업로드·파싱 완료) | 00101 |
 | 11-operations.png | 운영 관리 | 운영 관리자 |
+| 12-search-trace.png | 검색 검증(추적): 질문별 단계 레인, 지금 읽을 수 없는 출처는 "열람 권한 없음" (2026-12-09 추가) | 00104 운영팀 |
 
 다시 찍기: 스택을 띄운 뒤 `web`에서 `EKL_LIVE_URL=https://localhost:5173`, `EKL_LIVE_PASSWORD`(web/.env.local), `EKL_SHOTS=<폴더>`를 주고 `npm run test:live`.

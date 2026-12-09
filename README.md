@@ -13,13 +13,13 @@ Enterprise AI Knowledge Platform입니다. 외부 AI API는 쓰지 않고, 모�
 
 | 중점 | 한 줄 요약 | 어디에 구현했나 |
 |---|---|---|
-| **ACL-aware RAG** | 권한 밖 청크는 키워드·벡터 순위 계산에 한 번도 참여하지 않는다. 권한 회수는 재색인 없이 다음 질문부터 반영된다 | Core `DocumentQueryBloImpl`·`DocumentQueryDaoImpl`, `AuthorizationService` |
+| **ACL-aware RAG** | 권한 밖 청크는 키워드·벡터 순위 계산에 한 번도 참여하지 않는다. 권한 회수는 재색인 없이 다음 질문부터 반영되고, 질문마다 어떤 청크가 어느 단계까지 갔는지 검색 검증 화면으로 확인한다 | Core `DocumentQueryBloImpl`·`DocumentQueryDaoImpl`, `AuthorizationService`, `RagTrace*` |
 | **로컬 LLM 보안** | 모델은 포트 없는 격리망에 두고, 서명 검증 게이트웨이 하나로만 부른다. 모델 출력은 믿지 않고 Core가 다시 검사한다 | `llm/gateway`, `llm/runtime`, `ai/app`, [docs/local-llm](./docs/local-llm/) |
 | **Human-in-the-loop 지식 고리** | AI는 제안만 하고 사람이 확정한다. 승인된 결과만 공식 지식이 되고 다시 검색에 쓰인다 | Core `issue`·`knowledge`·`distribution` 모듈, Web |
 
 ## Current Status
 
-**1차 구현 완료 · 로컬 LLM 연동 확인 · 임베딩·재정렬 실제 모델 연동.** 업무 Core, 내부 AI 서비스, 로컬 LLM 런타임, Web이
+**1차 구현 완료 · 로컬 LLM 연동 확인 · 임베딩·재정렬 실제 모델 연동 · ACL OID 권한 필터 · 검색 검증 화면.** 업무 Core, 내부 AI 서비스, 로컬 LLM 런타임, Web이
 한 PC에서 함께 동작하고, 대표 흐름을 실제 API와 로컬 모델로 끝까지 실행했습니다(Web 실제 연동 점검 9/9 통과).
 
 | 영역 | 상태 |
@@ -28,13 +28,14 @@ Enterprise AI Knowledge Platform입니다. 외부 AI API는 쓰지 않고, 모�
 | 지식화 | 종결 옵션 "지식으로 남기기" → AI 초안 → 협업한 부서 합의 → 승인하고 게시 → 부서 배포, 지식 개정 |
 | 문서 LLM | 문서함 업로드·파싱·게시, 폴더 권한 상속, 권한 사전 필터 하이브리드 검색(FTS + pgvector, RRF), 로컬 LLM 답변과 인용 근거 |
 | 검색 모델 | 임베딩 `bge-m3`(Ollama, 1024차원), 재정렬 `bge-reranker-v2-m3`(llama.cpp), 둘 다 서명 게이트웨이 경유. 모델 장애 시 키워드·규칙 정렬로 후퇴하고 답변에 품질 저하(degraded) 표시 |
-| 권한 | 부서 기본 템플릿 + 상속 + 객체 예외, 넓히는 변경의 독립 승인, 긴급 열람, 볼 수 있는 사람이 없는 자료 관리 |
+| 권한 | 부서 기본 템플릿 + 상속 + 객체 예외, 넓히는 변경의 독립 승인, 긴급 열람, 볼 수 있는 사람이 없는 자료 관리. 검색은 ACL OID 집합 비교(자원 10만 건에서 권한 SQL 0.4초), 상위 경로·출처 조회 표는 매일 원장과 대조해 자동 복구 |
+| 검색 검증 | 운영 관리 > 검색 검증: 질문별 키워드·벡터 순위, RRF, 재정렬 순위 이동, 재확인 후 LLM 문맥, 인용, 단계별 지연. 질문 원문은 저장하지 않고, 출처 본문은 조회자가 지금 읽을 수 있을 때만 보이며, 조회마다 감사 기록 |
 | 로컬 LLM | Ollama(qwen3:8b 생성, bge-m3 임베딩)를 격리 네트워크에 두고 서명 검증 게이트웨이로만 호출, GPU 실행 |
-| 남은 일 | 고정 평가셋과 릴리스 관문 운영(권한 누출 0건 증명), 한국어 형태소(Kiwi) 색인, ACL 재사용(ACL OID) 구조, GraphRAG(VOC 이슈 그래프) |
+| 남은 일 | 고정 평가셋과 릴리스 관문 운영(권한 누출 0건 증명), 생성을 검색 잠금 밖으로, 한국어 형태소(Kiwi) 색인, GraphRAG(VOC 이슈 그래프) |
 
 ## Screenshots
 
-로컬 전체 구성을 띄워 실제 API와 로컬 모델로 찍은 화면입니다(가상 시연 데이터). 전체 15장은 [docs/screenshots](./docs/screenshots/)에 있습니다.
+로컬 전체 구성을 띄워 실제 API와 로컬 모델로 찍은 화면입니다(가상 시연 데이터). 전체 16장은 [docs/screenshots](./docs/screenshots/)에 있습니다.
 
 | AI 분류 제안 검토(분류 확정) | AI 지식 초안 검토 |
 |---|---|
@@ -42,7 +43,7 @@ Enterprise AI Knowledge Platform입니다. 외부 AI API는 쓰지 않고, 모�
 | **지식 승인(승인하고 게시)** | **문서·지식 질의(로컬 LLM 답변과 인용)** |
 | ![지식 승인](./docs/screenshots/07b-approver.png) | ![문서·지식 질의](./docs/screenshots/08-query.png) |
 
-같은 질문을 권한이 없는 다른 부서 사용자가 하면 근거 문서의 흔적 없이 "근거 없음"으로 답합니다([08-no-evidence](./docs/screenshots/08-no-evidence.png)).
+같은 질문을 권한이 없는 다른 부서 사용자가 하면 근거 문서의 흔적 없이 "근거 없음"으로 답합니다([08-no-evidence](./docs/screenshots/08-no-evidence.png)). 검색 검증 화면은 [아래](#검색-검증추적-화면)에 있습니다.
 
 ## Architecture
 
@@ -58,8 +59,8 @@ Web ─▶ Reverse Proxy ─▶ Spring Core ─HTTPS+HMAC─▶ AI 서비스(Fas
 
 | 결정 | 이유 | 대가와 보완 |
 |---|---|---|
-| **권한 판단은 Core 한 곳** | 판단 지점이 여럿이면 하나만 틀려도 샌다. AI 서비스·DB·모델은 판단하지 않고 Core가 계산한 값만 쓴다 | 질의마다 허용 범위를 계산한다. 규모가 커지면 ACL 재사용(ACL OID)으로 계산량을 줄인다 |
-| **청크에 권한 사본 대신 `acl_id`** | 권한이 바뀔 때마다 재색인하면 반영이 늦고 비싸다 | 검색 SQL이 `(resource_id, acl_id, policy_revision)` 허용 쌍과 조인한다 |
+| **권한 판단은 Core 한 곳** | 판단 지점이 여럿이면 하나만 틀려도 샌다. AI 서비스·DB·모델은 판단하지 않고 Core가 계산한 값만 쓴다 | 질의마다 "읽을 수 있는 ACL OID 집합·등급·범위값"을 계산한다. 계산량은 자원 수가 아니라 그 사람에게 걸린 ACE 수에 비례 |
+| **청크에 권한 사본 대신 `acl_id`(ACL OID)** | 권한이 바뀔 때마다 재색인하면 반영이 늦고 비싸다. ACL은 내용 해시로 재사용돼 종류가 적다 | 검색 SQL이 `acl_id in (읽을 수 있는 ACL 집합)`과 등급·범위·상위 경로·출처 조건을 비교한다. 상위 경로·출처는 조회 표로 미리 펼쳐 두고 매일 원장과 대조 |
 | **사후 필터가 아니라 사전 필터** | 상위 k를 뽑고 지우면 결과가 비고, 빈칸이 숨긴 자료의 존재를 드러낸다 | 권한 밖 청크는 키워드·벡터 순위 계산 자체에서 빠진다 |
 | **업무 원장·벡터·FTS를 PostgreSQL 하나에** | 권한 조인과 검색을 한 트랜잭션·한 SQL에서 처리해 불일치 창을 없앤다 | 대규모 벡터 검색은 HNSW 색인으로 보완, 별도 검색 엔진(OpenSearch)은 비교 실험 대상으로만 둔다 |
 | **모듈러 모놀리스(Core)** | 1인 개발에서 서비스 분리 비용보다 경계 명확성이 중요. Controller → Service → BLO → DAO 계층을 지킨다 | 모델 실행처럼 성격이 다른 부분만 AI 서비스·LLM 런타임으로 분리 |
@@ -89,14 +90,14 @@ Web ─▶ Reverse Proxy ─▶ Spring Core ─HTTPS+HMAC─▶ AI 서비스(Fas
 ```mermaid
 flowchart LR
   subgraph Core["Core (Spring) · 권한 판단"]
-    A["① 세션·업무 소속 확인"] --> B["허용 범위 계산<br/>searchableScopes()"]
+    A["① 세션·업무 소속 확인"] --> B["권한 필터 계산<br/>searchFilter()<br/>ACL OID 집합·등급·범위값"]
     B --> C["질의 키워드·벡터"]
     R["② 재정렬 직전 재검사<br/>stillAllowed()"] --> E["재정렬 결과 정리<br/>자원당 최대 2 · 상위 k"]
     E --> F["③ LLM 직전 재검사<br/>stillAllowed()"]
-    H["④ 응답 직전 재검사<br/>권한 · 링크 · 인용 키"] --> I["추적 기록<br/>RETRIEVED · CONTEXT · CITED"]
+    H["④ 응답 직전 재검사<br/>권한 · 링크 · 인용 키"] --> I["추적 기록<br/>RETRIEVED · RERANKED · CONTEXT · CITED<br/>단계별 지연 → 검색 검증 화면"]
   end
   subgraph DB["PostgreSQL · 판단 없음"]
-    D["검색 SQL 1회<br/>eligible = 허용 쌍 ∩ 게시·활성 색인<br/>키워드 20 + 벡터 20 → RRF(k=60)"]
+    D["검색 SQL 1회<br/>eligible = 게시·활성 색인 ∩ 권한 조건<br/>키워드 20 + 벡터 20 → RRF(k=60)"]
   end
   subgraph AI["AI 서비스 · 권한 판단 없음"]
     V["임베딩 · bge-m3"]
@@ -105,13 +106,13 @@ flowchart LR
   end
   C --> V --> D --> R --> K --> E
   F --> G --> H
-  B -. "허용 쌍 (resource_id, acl_id, policy_revision)" .-> D
+  B -. "ACL OID 집합 · 등급 · 범위값" .-> D
   B -. 재계산 .-> R
   B -. 재계산 .-> F
   B -. 재계산 .-> H
 ```
 
-- **허용 범위는 Core가 계산**하고 DB는 넘겨받은 값으로 거르기만 합니다. DB에 RLS나 권한 판정 함수는 두지 않습니다.
+- **권한 필터는 Core가 계산**하고 DB는 넘겨받은 값과 정책 열을 비교하기만 합니다. DB에 RLS나 권한 판정 함수는 두지 않습니다. 이 비교가 자원별 판정과 같은 답을 내는지 고정 사례와 무작위 조직 8,022건으로 검증합니다.
 - **같은 SQL 안에서 권한과 검색**이 함께 처리되므로 권한을 회수하면 재색인 없이 다음 요청부터 빠집니다(acl_id·policy_revision 불일치).
 - **청크 본문이 Core 밖으로 나가기 직전마다 다시 확인**합니다. 재정렬 모델에 보내기 전, LLM에 보내기 전, 응답하기 전 세 번이며, 그 사이 권한이 바뀌면 `ACL_CHANGED`로 막습니다.
 - **재정렬**은 `bge-reranker-v2-m3`가 매긴 점수로 정렬한 뒤 자원당 최대 2개, 상위 k개를 고릅니다. 모델이 없거나 실패하면 질문 단어 겹침 규칙으로 후퇴하고 답변에 품질 저하를 표시합니다.
@@ -122,11 +123,11 @@ flowchart LR
 ### 핵심 SQL (요약)
 
 ```sql
-with allowed as (select * from jsonb_to_recordset(:allowed)
-                   as a(resource_id uuid, acl_id uuid, revision bigint)),
-eligible as (select i.* from indexed i
-               join allowed a on a.resource_id = i.resource_id
-                             and a.acl_id = i.acl_id and a.revision = i.policy_revision),
+with eligible as (select i.* from indexed i join iam.resource_policies p on p.resource_id = i.resource_id
+                   where p.acl_id in (select unnest(:search_acls))          -- 읽기·검색 둘 다 허용된 ACL OID
+                     and not p.blocked and p.classification_level <= :clearance
+                     and <범위값 일치> and not exists (<상위 경로의 DENY·차단·보관>)
+                     and not exists (<읽을 수 없는 출처>)),
 keyword_rank as (... from eligible i join knowledge.chunks c on ... and c.acl_id = i.acl_id
                      cross join to_tsquery('simple', :keywords) ... limit 20),   -- 조사 제거 + 접두 OR
 vector_rank  as (... from eligible i join knowledge.chunks c on ... and c.acl_id = i.acl_id
@@ -139,6 +140,29 @@ select ... from fused ... order by score desc limit 20;
 
 - 벡터는 파이프라인 버전에 묶인 모델로만 비교합니다. 다른 모델로 만든 벡터는 조인 조건(`embedding_model_version_id`, 차원)에서 빠지므로 섞이지 않습니다.
 - 한국어 질문은 어절에 조사가 붙어 있어 `simple` 색인과 정확히 맞지 않습니다. 질문의 조사를 떼고 `규정:* | 휴가:*`처럼 접두 OR로 바꿔 "규정은", "휴가를"과도 맞게 했습니다. 사용자 입력은 글자·숫자만 남기므로 tsquery 연산자가 끼어들지 않습니다.
+
+### 검색 검증(추적) 화면
+
+![검색 검증 화면](./docs/screenshots/12-search-trace.png)
+
+운영 관리자가 질문 하나를 단계별로 되짚어 보는 화면입니다. "왜 이 답이 나왔나, 왜 근거가 없었나"를 추측하지 않고 확인합니다.
+
+- **단계 레인**: ① 키워드·벡터 순위와 RRF 점수 → ② 모델 재정렬 점수와 순위 이동 → ③ 재확인 후 LLM에 들어간 문맥 → ④ 인용. 검색 가능 ACL 수, 검색 구성(키워드만·하이브리드), 단계별 지연, 토큰 수를 함께 보여 줍니다.
+- **추적 화면도 권한 규칙을 따릅니다**: 질문 원문은 저장하지 않습니다. 출처 제목·본문은 조회자가 **지금** 그 자료를 읽을 수 있을 때만 보이고, 아니면 "열람 권한 없음"과 순위·점수·청크 해시만 보입니다. 조회할 때마다 감사 기록(`RAG_TRACE_VIEW`)을 남깁니다.
+
+### 권한 계산 성능 (측정 → 튜닝)
+
+권한 필터가 규모에서 버티는지 자원 1만·10만 건, ACL 100~1만 종으로 쟀습니다(PC Docker, PostgreSQL 기본 설정).
+
+| 자원 · ACL 종류 | 예전(자원마다 Java 판정) | ACL OID 필터 | 튜닝 후 |
+|---|---:|---:|---:|
+| 1만 · 1천 | 1,949 ms | 49 ms | |
+| 10만 · 1천 | 6,977 ms | 932 ms | **424 ms** |
+| 10만 · 1만 | 5,759 ms | 247 ms | **234 ms** |
+
+- ACL 종류가 10배가 돼도 느려지지 않았습니다. 비용을 정하는 것은 자원 수입니다.
+- 실행 계획(EXPLAIN ANALYZE)에서 두 가지를 찾아 고쳤습니다. PostgreSQL JIT 컴파일이 쿼리당 0.57초(앱 연결에서 끔), 보관 폴더 확인이 후보마다 보관 폴더 전체를 반복(부분 인덱스 추가).
+- "사용자 주체 id만 넘기고 DB가 ACE 표를 직접 찾는" 대안도 시제품으로 만들어 비교했지만 1.5~4배 느려 채택하지 않았습니다.
 
 ## Local LLM Security (로컬 LLM 보안)
 
@@ -175,6 +199,7 @@ select ... from fused ... order by score desc limit 20;
 | 재정렬 모델 장애 | `degraded` | 규칙 기반 정렬로 후퇴 |
 | 색인 중 임베딩 실패 | 벡터 `PENDING` | 키워드 색인은 즉시 게시, 벡터는 별도 작업이 잠금 없이 다시 채움(실패한 건은 2분 뒤 재시도) |
 | 색인·배포 작업 실패 | outbox `RETRY_WAIT` → `FAILED` | 임대(lease) 기반 재시도, 횟수 초과 시 실패로 남겨 운영 화면에서 확인 |
+| 권한 조회 표가 원장과 어긋남 | 매일 점검 · ERROR 로그 | 상위 경로·출처 조회 표를 원장으로 다시 계산해 양방향 비교, 어긋난 자원만 다시 씀 |
 | AI 응답 검증 실패(개수·차원·점수 누락) | `AI_INVALID_RESPONSE` | 결과를 버림. 벡터가 다른 청크에 붙는 일을 막기 위해 일부만 받지 않음 |
 
 ## Integration (연동 방식)
@@ -246,7 +271,8 @@ enterprise-knowledge-loop/
 ## Next Steps
 
 - **평가와 관문**: 페르소나별 고정 평가셋으로 Recall@20 · nDCG@5 · 근거성 · 권한 누출률(목표 0)을 재고, 통과한 파이프라인만 활성화
-- **ACL OID**: 자원별 허용 쌍 대신 ACL을 내용 해시로 재사용하고, 질의 때는 읽을 수 있는 ACL 집합만 계산해 `acl_id = any(:acl_oids)`로 거르는 구조
+- **생성을 검색 잠금 밖으로**: 지금은 답변 생성(수십 초)이 조직 단위 검색 잠금 안에서 돌아 그동안 색인 작업이 기다립니다. 단계마다 권한을 다시 확인하므로 생성은 잠금 밖으로 뺄 수 있습니다
+- **권한 확인 대상 줄이기**: 문서가 수십만 건을 넘으면 색인 전체가 아니라 키워드·벡터 상위 후보부터 권한을 확인하고 모자라면 더 가져오는 방식
 - **한국어 형태소**: Kiwi 형태소 토큰으로 키워드 색인(현재는 조사 제거 + 접두 일치로 보완)
 - **GraphRAG**: VOC 이슈 그래프 확장 시 양쪽 이슈를 모두 읽을 수 있는 간선만 따라가고, 권한 밖 노드에서 탐색 중단
 

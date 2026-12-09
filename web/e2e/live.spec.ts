@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
 // [S038] 2026-11-30 추가 배포 공유 범위 안내와 실제 연동 점검 확장
+// [S051] 2026-12-09 검색 검증(추적) 화면
 import { expect, test } from '@playwright/test'
 import type { Browser, Page } from '@playwright/test'
 
@@ -293,5 +294,22 @@ test('운영 관리: 탭과 파이프라인 현황', async ({ browser }) => {
     const target = page.getByRole('tab', { name: tab })
     if (await target.count()) await target.click()
   }
+  expect(seen.failures).toEqual([])
+})
+
+test('운영 관리: 검색 검증(추적)', async ({ browser }) => {
+  const { page, seen } = await signIn(browser, '00104', /운영팀/)
+  await rail(page).getByRole('link', { name: '운영 관리' }).click()
+  await page.getByRole('tab', { name: '검색 검증(추적)' }).click()
+  const requests = page.getByRole('table', { name: '검색 요청' })
+  await expect(requests.getByRole('row').nth(1)).toBeVisible()
+  await page.getByLabel('결과').selectOption('ANSWERED')
+  await expect(requests.getByRole('row').nth(1)).toContainText('답변')
+  await requests.getByRole('row').nth(1).getByRole('button', { name: '추적' }).click()
+  await expect(page.getByRole('heading', { name: /^추적 · / })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /1\. 검색 후보/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /4\. 인용/ })).toBeVisible()
+  await expect(page.getByText(/검색 가능 ACL \d+개/)).toBeVisible()
+  await shot(page, '12-search-trace')
   expect(seen.failures).toEqual([])
 })
