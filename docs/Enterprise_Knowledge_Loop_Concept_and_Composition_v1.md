@@ -455,8 +455,8 @@ flowchart TB
 | 검색 | PostgreSQL FTS(키워드) + pgvector(벡터) Hybrid Search, RRF 결합, 로컬 Reranker |
 | 한국어 처리 | 로컬 형태소 분석기 Kiwi로 검색 토큰 생성 |
 | 웹 | React / TypeScript |
-| 파이프라인 | 실시간 업무 이벤트(outbox + Core worker) + Airflow 배치 |
-| 평가 | 고정 평가셋, 평가 관문·롤백, MLflow 로컬 기록 |
+| 파이프라인 | 실시간 업무 이벤트(outbox + Core worker), 정기 작업은 지금 Core 스케줄러가 대신한다. 업무 자동화 단계(외부 저장소 수집·정기 보고 같은 여러 단계 배치)에서 Airflow를 붙인다 |
+| 평가 | 고정 평가셋, 평가 관문·롤백, 평가 기록은 지금 DB(eval_runs)와 운영 화면이 대신한다. 업무 자동화 단계에서 부서별 모델 학습·대량 실험 비교가 생기면 MLflow를 붙인다 |
 | AI | 로컬 생성 모델(Ollama qwen3:8b) + 로컬 임베딩(bge-m3) + 로컬 Reranker, 검증 게이트웨이 뒤 격리 실행 |
 | 파일 저장 | 저장 어댑터, MVP는 로컬 볼륨 |
 | 배포 | MVP는 단일 노드, 이후 N중화 가능한 구조 |
@@ -637,7 +637,6 @@ flowchart TB
 - 상세 API Endpoint / Request / Response
 - 이벤트/Outbox 상세 Schema
 - 검색 인덱스 내부 Schema
-- Airflow DAG 상세 설계
 - 클래스/패키지 구조
 - 상세 Sequence Diagram
 - 마이그레이션 설계

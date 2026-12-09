@@ -91,7 +91,7 @@ for r,row in enumerate(rows):
     for c,(title,body) in enumerate(row):box(360+c*474,500+r*132,456,120,title,body,'core',ts=17,fs=14)
 arrow('M292 747 H320 V450 H342',dash=True)
 arrow('M292 946 H326 V1160 H342',dash=True)
-box(1344,405,202,255,'배치·평가',['Airflow(수집·색인·평가 배치, 권한 판단 안 함)','MLflow 로컬(지표만 기록)'],ts=18,fs=15)
+box(1344,405,202,255,'배치·평가',['지금: Core 스케줄러(색인·평가, 기록은 eval_runs)','확장 시: Airflow(다단계 배치), MLflow(실험 기록)'],ts=18,fs=15)
 box(1344,688,202,115,'관측(선택)',['Prometheus·Grafana'],ts=18,fs=14)
 arrow('M1344 555 H1322',dash=True)
 arrow('M1322 747 H1344',dash=True)
