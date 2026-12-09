@@ -14,4 +14,10 @@ public interface PolicyGraphDao {
 
     /** Rewrites the source rows of the given resources and of every resource that depends on them. */
     void refreshDependencies(Collection<java.util.UUID> resourceIds);
+
+    /** Resources whose ancestor rows differ from what the ledger gives now (at most limit). */
+    java.util.List<java.util.UUID> driftedPaths(int limit);
+
+    /** Resources whose source rows differ from what the ledger gives now (at most limit). */
+    java.util.List<java.util.UUID> driftedDependencies(int limit);
 }

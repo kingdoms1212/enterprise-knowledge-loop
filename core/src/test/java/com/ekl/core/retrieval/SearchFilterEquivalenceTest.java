@@ -16,6 +16,7 @@ import java.util.stream.Collectors;
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.dao.PolicyGraphDao;
+import com.ekl.common.acl.service.PolicyGraphCheckService;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
@@ -41,7 +42,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Testcontainers
 @SpringBootTest(properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
-        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false", "ekl.no-reader.enabled=false" })
+        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false", "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false" })
 class SearchFilterEquivalenceTest {
     private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
     private static final List<String> TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION", "ISSUE", "FOLDER");
@@ -82,6 +83,9 @@ class SearchFilterEquivalenceTest {
 
     @Autowired
     private PolicyGraphDao graph;
+
+    @Autowired
+    private PolicyGraphCheckService graphCheck;
 
     /** One resource per rule, with the expected answer for the person it is written for. */
     @Test
@@ -177,6 +181,35 @@ class SearchFilterEquivalenceTest {
         System.out.printf("EQUIV|generated organizations=6 comparisons=%d allowed=%d%n", compared, allowed);
         assertThat(allowed).isPositive();
         assertThat(allowed).isLessThan(compared);
+    }
+
+    /**
+     * The daily check finds no drift right after Core's own refresh (cycles and deep chains included), and rewrites
+     * the rows of a resource whose rows were lost, changed or added outside Core.
+     */
+    @Test
+    void lookupTablesMatchTheLedgerAndDriftIsRepaired() {
+        generated(7, 160, 24);
+        assertThat(graph.driftedPaths(1000)).isEmpty();
+        assertThat(graph.driftedDependencies(1000)).isEmpty();
+
+        var lost = jdbc.queryForObject("select resource_id from iam.resource_policy_paths limit 1", UUID.class);
+        jdbc.update("delete from iam.resource_policy_paths where resource_id = ?", lost);
+        var stale = jdbc.queryForObject("""
+                select resource_id from iam.resource_policy_paths where ancestor_acl_id is not null and resource_id <> ? limit 1
+                """, UUID.class, lost);
+        jdbc.update("update iam.resource_policy_paths set ancestor_acl_id = gen_random_uuid() where resource_id = ?", stale);
+        var extra = jdbc.queryForObject("select resource_id from iam.resource_dependency_closure limit 1", UUID.class);
+        jdbc.update("insert into iam.resource_dependency_closure (resource_id, source_resource_id, action) values (?, gen_random_uuid(), 'READ')",
+                extra);
+
+        assertThat(graph.driftedPaths(1000)).contains(lost, stale);
+        assertThat(graph.driftedDependencies(1000)).contains(extra);
+        var repaired = graphCheck.checkAndRepair();
+        assertThat(repaired.paths()).isGreaterThanOrEqualTo(2);
+        assertThat(repaired.dependencies()).isPositive();
+        assertThat(graph.driftedPaths(1000)).isEmpty();
+        assertThat(graph.driftedDependencies(1000)).isEmpty();
     }
 
     /**

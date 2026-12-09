@@ -1,8 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S052] 2026-12-09 원장과 검색 조회 표의 정합성 점검
 package com.ekl.common.acl.dao;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -28,35 +30,21 @@ class PolicyGraphDaoImpl implements PolicyGraphDao {
         if (resourceIds.isEmpty()) return;
         var targets = jdbc.sql("""
                 with recursive below(resource_id) as (
-                    select resource_id from iam.resource_policies where resource_id = any(cast(:ids as uuid[]))
+                    select resource_id from iam.resource_policies where resource_id in (select unnest(cast(:ids as uuid[])))
                   union
                     select rp.resource_id from iam.resource_policies rp join below b on rp.parent_resource_id = b.resource_id
                 )
                 select resource_id from below
                 union
-                select resource_id from iam.resource_policy_paths where ancestor_resource_id = any(cast(:ids as uuid[]))
+                select resource_id from iam.resource_policy_paths where ancestor_resource_id in (select unnest(cast(:ids as uuid[])))
                 """).param("ids", array(resourceIds)).query(UUID.class).list();
         if (targets.isEmpty()) return;
         var ids = array(targets);
-        jdbc.sql("delete from iam.resource_policy_paths where resource_id = any(cast(:ids as uuid[]))")
+        jdbc.sql("delete from iam.resource_policy_paths where resource_id in (select unnest(cast(:ids as uuid[])))")
                 .param("ids", ids).update();
-        jdbc.sql("""
-                with recursive walk(resource_id, node_id, depth) as (
-                    select rp.resource_id, rp.parent_resource_id, 1
-                      from iam.resource_policies rp
-                     where rp.resource_id = any(cast(:ids as uuid[])) and rp.parent_resource_id is not null
-                  union all
-                    select w.resource_id, rp.parent_resource_id, w.depth + 1
-                      from walk w join iam.resource_policies rp on rp.resource_id = w.node_id
-                     where rp.parent_resource_id is not null and w.depth < 128
-                ) cycle node_id set looped using trail
+        jdbc.sql(expectedPaths("rp.resource_id in (select unnest(cast(:ids as uuid[])))") + """
                 insert into iam.resource_policy_paths (resource_id, ancestor_resource_id, ancestor_acl_id, depth)
-                select w.resource_id,
-                       case when w.looped or w.node_id = w.resource_id or w.depth = 128
-                            then cast(:sentinel as uuid) else w.node_id end,
-                       case when w.looped or w.node_id = w.resource_id or w.depth = 128 then null else a.acl_id end,
-                       w.depth
-                  from walk w left join iam.resource_policies a on a.resource_id = w.node_id
+                select resource_id, ancestor_resource_id, ancestor_acl_id, depth from expected
                 on conflict do nothing
                 """).param("ids", ids).param("sentinel", SENTINEL).update();
     }
@@ -72,27 +60,100 @@ class PolicyGraphDaoImpl implements PolicyGraphDao {
                 )
                 select resource_id from above
                 union
-                select resource_id from iam.resource_dependency_closure where source_resource_id = any(cast(:ids as uuid[]))
+                select resource_id from iam.resource_dependency_closure where source_resource_id in (select unnest(cast(:ids as uuid[])))
                 """).param("ids", array(resourceIds)).query(UUID.class).list();
         var ids = array(targets);
-        jdbc.sql("delete from iam.resource_dependency_closure where resource_id = any(cast(:ids as uuid[]))")
+        jdbc.sql("delete from iam.resource_dependency_closure where resource_id in (select unnest(cast(:ids as uuid[])))")
                 .param("ids", ids).update();
-        jdbc.sql("""
+        jdbc.sql(expectedDependencies("d.resource_id in (select unnest(cast(:ids as uuid[])))") + """
+                insert into iam.resource_dependency_closure (resource_id, source_resource_id, action)
+                select resource_id, source_resource_id, action from expected
+                on conflict do nothing
+                """).param("ids", ids).param("sentinel", SENTINEL).update();
+    }
+
+    /**
+     * Compares the stored rows with what the ledger (resource_policies.parent_resource_id and acl_id) gives now, in
+     * both directions, and returns the resources whose rows differ. Uses the same walk as refreshPaths.
+     */
+    @Override
+    public List<UUID> driftedPaths(int limit) {
+        return jdbc.sql(expectedPaths("true") + """
+                , diff as (
+                    (select resource_id, ancestor_resource_id, ancestor_acl_id, depth from expected
+                     except
+                     select resource_id, ancestor_resource_id, ancestor_acl_id, depth from iam.resource_policy_paths)
+                    union all
+                    (select resource_id, ancestor_resource_id, ancestor_acl_id, depth from iam.resource_policy_paths
+                     except
+                     select resource_id, ancestor_resource_id, ancestor_acl_id, depth from expected)
+                )
+                select distinct resource_id from diff order by resource_id limit :limit
+                """).param("sentinel", SENTINEL).param("limit", limit).query(UUID.class).list();
+    }
+
+    /** Same comparison for the dependency closure against resource_dependencies. */
+    @Override
+    public List<UUID> driftedDependencies(int limit) {
+        return jdbc.sql(expectedDependencies("true") + """
+                , diff as (
+                    (select resource_id, source_resource_id, action from expected
+                     except
+                     select resource_id, source_resource_id, action from iam.resource_dependency_closure)
+                    union all
+                    (select resource_id, source_resource_id, action from iam.resource_dependency_closure
+                     except
+                     select resource_id, source_resource_id, action from expected)
+                )
+                select distinct resource_id from diff order by resource_id limit :limit
+                """).param("sentinel", SENTINEL).param("limit", limit).query(UUID.class).list();
+    }
+
+    /** CTE "expected": the ancestor rows the ledger gives for the resources matching the condition on rp. */
+    private static String expectedPaths(String condition) {
+        return """
+                with recursive walk(resource_id, node_id, depth) as (
+                    select rp.resource_id, rp.parent_resource_id, 1
+                      from iam.resource_policies rp
+                     where %s and rp.parent_resource_id is not null
+                  union all
+                    select w.resource_id, rp.parent_resource_id, w.depth + 1
+                      from walk w join iam.resource_policies rp on rp.resource_id = w.node_id
+                     where rp.parent_resource_id is not null and w.depth < 128
+                ) cycle node_id set looped using trail,
+                expected as (
+                    select distinct on (w.resource_id, ancestor_resource_id) w.resource_id,
+                           case when w.looped or w.node_id = w.resource_id or w.depth = 128
+                                then cast(:sentinel as uuid) else w.node_id end as ancestor_resource_id,
+                           case when w.looped or w.node_id = w.resource_id or w.depth = 128 then null else a.acl_id end
+                                as ancestor_acl_id,
+                           w.depth
+                      from walk w left join iam.resource_policies a on a.resource_id = w.node_id
+                     order by w.resource_id, ancestor_resource_id, w.depth
+                )
+                """.formatted(condition);
+    }
+
+    /** CTE "expected": the source rows the ledger gives for the dependencies matching the condition on d. */
+    private static String expectedDependencies(String condition) {
+        return """
                 with recursive walk(resource_id, source_id, action, depth) as (
                     select d.resource_id, d.depends_on_resource_id, d.required_action, 1
                       from iam.resource_dependencies d
-                     where d.resource_id = any(cast(:ids as uuid[])) and d.released_by_review_id is null
+                     where %s and d.released_by_review_id is null
                   union all
                     select w.resource_id, d.depends_on_resource_id, d.required_action, w.depth + 1
                       from walk w join iam.resource_dependencies d on d.resource_id = w.source_id
                        and d.released_by_review_id is null
                      where w.depth < 128
-                ) cycle source_id set looped using trail
-                insert into iam.resource_dependency_closure (resource_id, source_resource_id, action)
-                select resource_id, case when looped or depth = 128 then cast(:sentinel as uuid) else source_id end, action
-                  from walk
-                on conflict do nothing
-                """).param("ids", ids).param("sentinel", SENTINEL).update();
+                ) cycle source_id set looped using trail,
+                expected as (
+                    select distinct resource_id,
+                           case when looped or depth = 128 then cast(:sentinel as uuid) else source_id end as source_resource_id,
+                           action
+                      from walk
+                )
+                """.formatted(condition);
     }
 
     private static String array(Collection<UUID> ids) {
