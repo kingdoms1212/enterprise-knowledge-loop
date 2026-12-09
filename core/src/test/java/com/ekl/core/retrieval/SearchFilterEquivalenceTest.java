@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -256,10 +257,30 @@ class SearchFilterEquivalenceTest {
                     newSql = Math.min(newSql, System.nanoTime() - started);
                 }
                 assertThat(newCount).isEqualTo(oldCount);
+                if (System.getenv("EKL_PERF_EXPLAIN") != null) explainPermitted(authorization.searchFilter(session));
                 System.out.printf("PERF|resources=%d|acls=%d|allowed=%d|old_java_ms=%.1f|old_sql_ms=%.1f|old_param_bytes=%d"
                                 + "|new_java_ms=%.1f|new_sql_ms=%.1f|new_param_bytes=%d%n", ids.size(), Integer.parseInt(acls.strip()),
                         newCount, oldJava / 1e6, oldSql / 1e6, oldParam, newJava / 1e6, newSql / 1e6, newParam);
             }
+        }
+    }
+
+    /** Prints the execution plan of the search filter on the generated data (EKL_PERF_EXPLAIN set). */
+    private void explainPermitted(SearchFilter filter) {
+        try {
+            var dao = Class.forName("com.ekl.core.retrieval.dao.DocumentQueryDaoImpl");
+            var permitted = dao.getDeclaredField("PERMITTED");
+            permitted.setAccessible(true);
+            var bind = dao.getDeclaredMethod("bind", JdbcClient.StatementSpec.class, SearchFilter.class);
+            bind.setAccessible(true);
+            jdbc.execute("analyze");
+            var sql = "explain (analyze, buffers) select p.resource_id from iam.resource_policies p"
+                    + " join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id"
+                    + " where sr.resource_type = :type and " + permitted.get(null);
+            var spec = (JdbcClient.StatementSpec) bind.invoke(null, JdbcClient.create(jdbc.getDataSource()).sql(sql), filter);
+            spec.param("type", "DOCUMENT").query(String.class).list().forEach(line -> System.out.println("PLAN|" + line));
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
         }
     }
 

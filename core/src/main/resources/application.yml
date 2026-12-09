@@ -5,6 +5,10 @@ spring:
     url: ${EKL_DB_URL:jdbc:postgresql://127.0.0.1:5432/ekl}
     username: ekl_app
     password: ${EKL_DB_APP_PASSWORD}
+    hikari:
+      # Search filter SQL is costed high enough to trigger PostgreSQL JIT, which spent ~570 ms compiling per query on
+      # 100k resources while execution itself took less. Short OLTP queries never gain from it (review/acl-oid 5).
+      connection-init-sql: SET jit = off
   flyway:
     user: ekl_owner
     password: ${EKL_DB_OWNER_PASSWORD}
