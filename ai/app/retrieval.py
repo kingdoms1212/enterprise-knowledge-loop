@@ -33,12 +33,16 @@ def _finite(values) -> bool:
 
 
 class ModelEmbedder:
+    # Loading bge-m3 takes ~35 s, longer than Core's query deadline, so the model stays loaded for a day after use
+    # instead of Ollama's 30-minute default. It is small (1.2 GB) next to the generation model.
+    KEEP_ALIVE = "24h"
+
     def __init__(self, client: GatewayClient, model: str, dimensions: int):
         self.client, self.model, self.dimensions = client, model, dimensions
 
     def embed(self, texts: list[str], timeout: float) -> list[list[float]]:
-        data = self.client.post("/api/embed", {"model": self.model, "input": texts, "truncate": True},
-                                timeout=timeout)
+        data = self.client.post("/api/embed", {"model": self.model, "input": texts, "truncate": True,
+                                               "keep_alive": self.KEEP_ALIVE}, timeout=timeout)
         vectors = data.get("embeddings") if isinstance(data, dict) else None
         # A wrong count or length would silently pair a vector with the wrong chunk, so it is a model error.
         if not isinstance(vectors, list) or len(vectors) != len(texts) or any(

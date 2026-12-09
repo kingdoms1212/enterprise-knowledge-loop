@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # 개발 내역: [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
 #           [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+#           [S047] 2026-12-09 재정렬 서버·임베딩 예열
 # 로컬 LLM 런타임 관리 (WSL에서 실행)
 #   llm.sh certs    로컬 CA와 게이트웨이 인증서 생성 (운영은 사내 CA)
 #   llm.sh ai-certs [dir]  같은 CA로 AI 서비스 HTTPS 인증서 발급 (기본 Windows ~/.ekl/certs)
 #   llm.sh keys     게이트웨이 서명 키 생성 → runtime/.env (값은 출력하지 않음)
 #   llm.sh import   Windows Ollama에 받아 둔 모델을 sha256 검증 후 반입
-#   llm.sh up|down  런타임 시작·중지
+#   llm.sh up|down  런타임 시작·중지 (up은 재정렬 모델 sha256 확인 후 기동하고 임베딩을 예열)
+#   llm.sh warm     임베딩 모델 미리 적재(첫 질문 대기 제거), llm.sh rerank-check  재정렬 모델 sha256 확인
 #   llm.sh verify   verify_offline 점검
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -75,7 +77,29 @@ for model in (m for m in registry["models"] if m["role"] == "RERANKER"):
     print(f"  ok {model['name']}")
 PY
     ;;
-  up)   bash "$0" rerank-check && compose up -d --build --wait;;
+  warm)
+    # 첫 질문이 모델 적재(임베딩 약 35초)를 기다리지 않게 기동 직후 한 번 불러 둔다. 내부망 안에서 게이트웨이 컨테이너가 부른다.
+    docker exec -i ekl-llm-gateway-1 python - <<'PY'
+import time, httpx, json
+registry = json.load(open("/etc/ekl/registry.json", encoding="utf-8"))
+for model in (m for m in registry["models"] if m["role"] == "EMBEDDING"):
+    started = time.time()
+    # 짧은 입력 하나로는 GPU 커널이 다 준비되지 않아 다음 실제 묶음이 다시 10초 넘게 걸렸다. 청크 크기 묶음으로 두 번 부른다.
+    texts = [("사내 규정과 처리 결과를 검색하기 위한 예열 문장입니다. " * 12)[:1000]] * 8
+    for _ in range(2):
+        response = httpx.post("http://ollama:11434/api/embed", json={"model": model["name"], "input": texts,
+                              "truncate": True, "keep_alive": "24h"}, timeout=180)
+    # 질문 길이(짧은 입력)는 처음 보는 길이마다 GPU 준비가 다시 들어가 첫 질문이 10초 걸렸다. 흔한 질문 길이를 미리 지나간다.
+    for words in range(1, 25):
+        httpx.post("http://ollama:11434/api/embed", json={"model": model["name"], "input": " ".join(["휴가"] * words),
+                   "truncate": True, "keep_alive": "24h"}, timeout=60)
+    print(f"  warm {model['name']} {response.status_code} {time.time() - started:.1f}s")
+started = time.time()
+response = httpx.get("http://reranker:8080/health", timeout=30)
+print(f"  warm reranker {response.status_code} {time.time() - started:.1f}s")
+PY
+    ;;
+  up)   bash "$0" rerank-check && compose up -d --build --wait && bash "$0" warm;;
   down) compose down;;
   verify) python3 "$HERE/verify_offline.py";;
   *) sed -n '4,11p' "$0"; exit 1;;

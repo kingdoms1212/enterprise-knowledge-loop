@@ -43,7 +43,7 @@ def test_embed_returns_one_vector_per_text_through_the_gateway():
     assert response.status_code == 200
     assert response.json() == {"model": "bge-m3:latest", "dimensions": 3, "vectors": [[0.5, 0.25, 0.0]] * 2}
     assert gateway.calls == [("/api/embed", {"model": "bge-m3:latest", "input": ["휴가 규정", "출장비 정산"],
-                                             "truncate": True})]
+                                             "truncate": True, "keep_alive": "24h"})]
 
 
 @pytest.mark.parametrize("response", [
