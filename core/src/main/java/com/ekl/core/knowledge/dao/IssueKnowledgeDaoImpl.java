@@ -5,6 +5,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.RequestedDraft;
 import java.util.Optional;
 import java.util.UUID;
 import com.ekl.common.auth.SessionContext;

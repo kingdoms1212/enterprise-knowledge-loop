@@ -14,4 +14,10 @@ public interface DocumentLibraryBlo {
     LibraryPage<DocumentLibrary.FolderRow> listFolders(SessionContext session, UUID department, UUID parent,
                                                        String cursor, int limit);
     DocumentLibrary.Capabilities capabilities(SessionContext session);
+
+    /** The signed-in user uploaded the document (may withdraw it even without the manage role). */
+    boolean ownsDocument(SessionContext session, UUID document);
+
+    /** End of the user's active emergency access to the document, if any. */
+    java.util.Optional<java.time.OffsetDateTime> emergencyUntil(SessionContext session, UUID document);
 }

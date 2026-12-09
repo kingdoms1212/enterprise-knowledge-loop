@@ -2,7 +2,6 @@
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 package com.ekl.core.job;
 
-import com.ekl.core.job.blo.DocumentParseBlo;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,9 +11,9 @@ import org.springframework.stereotype.Component;
 @EnableScheduling
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
 class DocumentParseScheduler {
-    private final DocumentParseBlo parser;
+    private final DocumentParseWorker parser;
 
-    DocumentParseScheduler(DocumentParseBlo parser) {
+    DocumentParseScheduler(DocumentParseWorker parser) {
         this.parser = parser;
     }
 

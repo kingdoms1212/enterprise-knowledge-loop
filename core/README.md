@@ -32,6 +32,8 @@ com.ekl
 - 트랜잭션은 Service의 공개 메서드에서 열립니다(`@Transactional`, 조회는 `readOnly`). 체크 예외도 롤백합니다.
 - DAO는 Spring `JdbcClient`로 SQL을 직접 씁니다. 권한 조건이 SQL 안에 들어가야 해서 ORM을 쓰지 않았습니다.
 - Service 호출 로그는 메서드·성공 여부·소요 시간·예외 타입만 남기고 인자와 반환값은 남기지 않습니다.
+- 모듈 사이는 Service 인터페이스로만 부릅니다. 다른 모듈의 BLO·DAO를 직접 쓰지 않고, DAO 안의 데이터 형식은 BLO 밖으로 내보내지 않습니다(Service·Controller가 쓰는 형식은 모듈 최상위 패키지에 둠).
+- 비동기 작업(`job/`)은 `Scheduler`(파싱은 `DocumentParseWorker`) → 단계별 Service 트랜잭션 → BLO → DAO 순서입니다. 파싱·임베딩처럼 AI 서비스를 부르는 동안에는 트랜잭션과 DB 연결을 잡지 않도록, 작업 가져오기·결과 기록을 각각 짧은 트랜잭션으로 나눴습니다.
 
 ## API 개요
 
@@ -54,7 +56,7 @@ com.ekl
 
 ## DB 마이그레이션
 
-Flyway로 적용합니다. V1~V21은 저장소 루트 `db/migration/`, V22 이후는 `src/main/resources/db/migration/`에 있고,
+Flyway로 적용합니다. V1~V21은 저장소 루트 `db/migration/`(비공개, 공개 저장소에 없음), V22 이후는 `src/main/resources/db/migration/`에 있고,
 빌드가 두 곳을 합쳐 JAR에 넣습니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
 
 ## 실행

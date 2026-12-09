@@ -18,7 +18,7 @@ public interface DistributionCommandBlo {
     CommandResult create(RequestActor actor, String key, DistributionPlan input);
     DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input);
 
-    java.util.List<com.ekl.core.distribution.dao.DistributionCommandDao.TargetDepartmentNode> departments(RequestActor actor);
+    java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(RequestActor actor);
     CommandResult redeliver(RequestActor actor, UUID id, String key);
 
     OffsetDateTime acknowledge(RequestActor actor, UUID id);

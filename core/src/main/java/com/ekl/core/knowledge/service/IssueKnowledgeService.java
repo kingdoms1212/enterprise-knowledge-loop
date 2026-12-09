@@ -10,7 +10,7 @@ import java.util.UUID;
 import com.ekl.common.auth.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
-import com.ekl.core.knowledge.dao.IssueKnowledgeDao.RequestedDraft;
+import com.ekl.core.knowledge.RequestedDraft;
 
 public interface IssueKnowledgeService {
     NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input);

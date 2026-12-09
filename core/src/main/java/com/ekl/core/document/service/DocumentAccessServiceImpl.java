@@ -3,6 +3,7 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S010] 2026-11-29 문서 게시·회수 권한을 선택 발령 기준으로 판정
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S060] 2026-12-09 DAO 대신 DocumentLibraryBlo 사용 (계층 규칙)
 package com.ekl.core.document.service;
 
 import java.util.Optional;
@@ -17,7 +18,7 @@ import com.ekl.common.document.service.DocumentService;
 import com.ekl.core.audit.ResourceAccessAudit;
 import com.ekl.core.audit.service.AuditService;
 import com.ekl.core.document.DocumentDetail;
-import com.ekl.core.document.dao.DocumentLibraryDao;
+import com.ekl.core.document.blo.DocumentLibraryBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,10 +30,10 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
     private final DocumentService documents;
     private final AclService policies;
     private final AuditService audit;
-    private final DocumentLibraryDao library;
+    private final DocumentLibraryBlo library;
 
     DocumentAccessServiceImpl(LoginService login, AuthorizationService authorization, DocumentService documents,
-                              AclService policies, AuditService audit, DocumentLibraryDao library) {
+                              AclService policies, AuditService audit, DocumentLibraryBlo library) {
         this.login = login;
         this.authorization = authorization;
         this.documents = documents;

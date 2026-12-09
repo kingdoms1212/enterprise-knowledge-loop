@@ -11,7 +11,7 @@ import com.ekl.common.auth.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.blo.IssueKnowledgeBlo;
-import com.ekl.core.knowledge.dao.IssueKnowledgeDao.RequestedDraft;
+import com.ekl.core.knowledge.RequestedDraft;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 

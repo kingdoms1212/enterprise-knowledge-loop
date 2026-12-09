@@ -87,7 +87,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     }
 
     @Override
-    public java.util.List<DistributionCommandDao.TargetDepartmentNode> departments(RequestActor actor) {
+    public java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(RequestActor actor) {
         var session = login.current(actor);
         if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return dao.departments(session.organizationId());

@@ -5,6 +5,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.RequestedDraft;
 import java.util.Optional;
 import java.util.UUID;
 import com.ekl.common.auth.SessionContext;
@@ -22,8 +23,6 @@ public interface IssueKnowledgeDao {
     Optional<SessionContext> handlerSession(UUID organization, UUID department, UUID handler);
     void finishRequested(UUID event);
     void failRequested(UUID event, String code);
-
-    record RequestedDraft(UUID event, UUID issueId) {}
 
     record ClosedCase(String title, UUID id, UUID handler, UUID department, Integer classification, long revision, String state,
                       String closeType, String note, UUID decision, UUID outcome, String result,

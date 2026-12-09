@@ -1,0 +1,82 @@
+# 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+# [S060] 2026-12-09 main.py에서 분리: Core–AI 계약의 요청·응답 형식 (contracts/core-ai.openapi.json과 같음)
+"""Request and response bodies of the internal API. The contract test compares them with the OpenAPI file."""
+from typing import Literal
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, Field
+
+from .parsing import MAX_INPUT
+
+
+class InternalRequest(BaseModel):
+    request_id: UUID
+    schema_version: Literal["1"]
+    deadline: AwareDatetime
+    nonce: UUID
+
+
+class ParseRequest(InternalRequest):
+    task_id: UUID
+    artifact_id: UUID
+    config_version: Literal["document-parser-v1"]
+    mime: Literal[
+        "application/pdf", "text/plain",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ]
+    content_base64: str = Field(min_length=4, max_length=((MAX_INPUT + 2) // 3) * 4)
+
+
+class Segment(BaseModel):
+    page: int | None
+    paragraph: int | None
+    text: str
+
+
+class ParseResponse(BaseModel):
+    status: Literal["PARSED", "OCR_REQUIRED", "QUALITY_FAILED"]
+    segments: list[Segment]
+
+
+class GenerateRequest(InternalRequest):
+    question: str = Field(min_length=1, max_length=1000)
+    context: list[str] = Field(max_length=100)
+    source_map: dict[str, str] = Field(max_length=100)
+    token_budget: int = Field(ge=1, le=8192)
+    prompt_version_id: str = Field(min_length=1, max_length=100)
+
+
+class Usage(BaseModel):
+    input_tokens: int
+    output_tokens: int
+
+
+class GenerateResponse(BaseModel):
+    answer: str
+    citation_keys: list[str]
+    usage: Usage
+    mode: Literal["DUMMY", "MODEL"]
+    flags: list[Literal["NO_EVIDENCE", "OUTPUT_BLOCKED", "INJECTION_SUSPECTED"]]
+    security_policy: str  # [S058] 2026-12-09 답변에 적용된 보안 전제 버전
+
+
+class EmbedRequest(InternalRequest):
+    model: str = Field(min_length=1, max_length=100)
+    texts: list[str] = Field(min_length=1, max_length=64)
+
+
+class EmbedResponse(BaseModel):
+    model: str
+    dimensions: int
+    vectors: list[list[float]]
+
+
+class RerankRequest(InternalRequest):
+    model: str = Field(min_length=1, max_length=100)
+    query: str = Field(min_length=1, max_length=1000)
+    documents: list[str] = Field(min_length=1, max_length=40)
+
+
+class RerankResponse(BaseModel):
+    model: str
+    scores: list[float]

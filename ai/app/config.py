@@ -1,0 +1,51 @@
+# 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+# [S060] 2026-12-09 main.py에서 분리: 환경 변수로 모델·게이트웨이를 고르는 부분
+"""Builds the generator, embedder and reranker from environment variables and the model registry."""
+import json
+import os
+from pathlib import Path
+
+from .gateway_client import GatewayClient
+from .generation import DummyTextGenerator, ModelTextGenerator, TextGenerator
+from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
+
+REGISTRY = Path(__file__).resolve().parents[2] / "llm" / "models" / "registry.json"
+
+
+def _registry() -> dict:
+    return json.loads(Path(os.environ.get("EKL_LLM_REGISTRY", REGISTRY)).read_text(encoding="utf-8"))
+
+
+def _gateway() -> GatewayClient:
+    return GatewayClient(os.environ.get("EKL_LLM_GATEWAY_URL", "https://127.0.0.1:11443"),
+                         os.environ["EKL_LLM_GATEWAY_CA"], os.environ["EKL_LLM_GATEWAY_KEY"])
+
+
+def _pick(registry: dict, role: str, variable: str) -> dict | None:
+    models = {model["name"]: model for model in registry["models"] if model["role"] == role}
+    name = os.environ.get(variable) or next(iter(models), None)
+    if name is None:
+        return None
+    if name not in models:
+        raise ValueError(f"{role.lower()} model {name} is not in the registry")
+    return models[name]
+
+
+def retrieval_from_env() -> tuple[Embedder | None, Reranker | None]:
+    """Embedding and rerank run only in MODEL mode; in DUMMY mode Core keeps its development hash embedding."""
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return None, None
+    registry, client = _registry(), _gateway()
+    embedding = _pick(registry, "EMBEDDING", "EKL_LLM_EMBEDDING_MODEL")
+    rerank = _pick(registry, "RERANKER", "EKL_LLM_RERANK_MODEL")
+    return (ModelEmbedder(client, embedding["name"], int(embedding["dimensions"])) if embedding else None,
+            ModelReranker(client, rerank["name"]) if rerank else None)
+
+
+def generator_from_env() -> TextGenerator:
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return DummyTextGenerator()
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelTextGenerator(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))

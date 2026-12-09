@@ -2,6 +2,7 @@
 # [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 # [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 # [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+# [S060] 2026-12-09 계약 형식은 schemas.py, 환경 설정은 config.py로 분리
 import base64
 import binascii
 from collections import OrderedDict
@@ -9,104 +10,30 @@ from datetime import UTC, datetime
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import subprocess
 import sys
 import time
 from threading import Lock, BoundedSemaphore
-from typing import Literal
 from uuid import UUID
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import AwareDatetime, BaseModel, Field
 
 from . import signing
-from .gateway_client import GatewayClient, ModelBusy, ModelError, ModelTimeout
-from .generation import DummyTextGenerator, ModelTextGenerator, TextGenerator
+from .gateway_client import ModelBusy, ModelError, ModelTimeout
+from .generation import DummyTextGenerator, TextGenerator
+from .config import generator_from_env, retrieval_from_env
 from .parsing import MAX_INPUT
-from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
+from .schemas import (EmbedRequest, EmbedResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
+                      ParseResponse, RerankRequest, RerankResponse)
+from .retrieval import Embedder, Reranker
 
 MAX_REQUEST = ((MAX_INPUT + 2) // 3) * 4 + 65_536
 SKEW_SECONDS = 30
 NONCE_PATTERN = re.compile(r"^[A-Za-z0-9-]{16,128}$")
-REGISTRY = Path(__file__).resolve().parents[2] / "llm" / "models" / "registry.json"
 log = logging.getLogger("ekl.ai")
-
-
-class InternalRequest(BaseModel):
-    request_id: UUID
-    schema_version: Literal["1"]
-    deadline: AwareDatetime
-    nonce: UUID
-
-
-class ParseRequest(InternalRequest):
-    task_id: UUID
-    artifact_id: UUID
-    config_version: Literal["document-parser-v1"]
-    mime: Literal[
-        "application/pdf", "text/plain",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ]
-    content_base64: str = Field(min_length=4, max_length=((MAX_INPUT + 2) // 3) * 4)
-
-
-class Segment(BaseModel):
-    page: int | None
-    paragraph: int | None
-    text: str
-
-
-class ParseResponse(BaseModel):
-    status: Literal["PARSED", "OCR_REQUIRED", "QUALITY_FAILED"]
-    segments: list[Segment]
-
-
-class GenerateRequest(InternalRequest):
-    question: str = Field(min_length=1, max_length=1000)
-    context: list[str] = Field(max_length=100)
-    source_map: dict[str, str] = Field(max_length=100)
-    token_budget: int = Field(ge=1, le=8192)
-    prompt_version_id: str = Field(min_length=1, max_length=100)
-
-
-class Usage(BaseModel):
-    input_tokens: int
-    output_tokens: int
-
-
-class GenerateResponse(BaseModel):
-    answer: str
-    citation_keys: list[str]
-    usage: Usage
-    mode: Literal["DUMMY", "MODEL"]
-    flags: list[Literal["NO_EVIDENCE", "OUTPUT_BLOCKED", "INJECTION_SUSPECTED"]]
-    security_policy: str  # [S058] 2026-12-09 답변에 적용된 보안 전제 버전
-
-
-class EmbedRequest(InternalRequest):
-    model: str = Field(min_length=1, max_length=100)
-    texts: list[str] = Field(min_length=1, max_length=64)
-
-
-class EmbedResponse(BaseModel):
-    model: str
-    dimensions: int
-    vectors: list[list[float]]
-
-
-class RerankRequest(InternalRequest):
-    model: str = Field(min_length=1, max_length=100)
-    query: str = Field(min_length=1, max_length=1000)
-    documents: list[str] = Field(min_length=1, max_length=40)
-
-
-class RerankResponse(BaseModel):
-    model: str
-    scores: list[float]
 
 
 MAX_RETRIEVAL_TEXT = 4000
@@ -319,45 +246,6 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
         return {"model": reranker.model, "scores": scores}
 
     return app
-
-
-def _registry() -> dict:
-    return json.loads(Path(os.environ.get("EKL_LLM_REGISTRY", REGISTRY)).read_text(encoding="utf-8"))
-
-
-def _gateway() -> GatewayClient:
-    return GatewayClient(os.environ.get("EKL_LLM_GATEWAY_URL", "https://127.0.0.1:11443"),
-                         os.environ["EKL_LLM_GATEWAY_CA"], os.environ["EKL_LLM_GATEWAY_KEY"])
-
-
-def _pick(registry: dict, role: str, variable: str) -> dict | None:
-    models = {model["name"]: model for model in registry["models"] if model["role"] == role}
-    name = os.environ.get(variable) or next(iter(models), None)
-    if name is None:
-        return None
-    if name not in models:
-        raise ValueError(f"{role.lower()} model {name} is not in the registry")
-    return models[name]
-
-
-def retrieval_from_env() -> tuple[Embedder | None, Reranker | None]:
-    """Embedding and rerank run only in MODEL mode; in DUMMY mode Core keeps its development hash embedding."""
-    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
-        return None, None
-    registry, client = _registry(), _gateway()
-    embedding = _pick(registry, "EMBEDDING", "EKL_LLM_EMBEDDING_MODEL")
-    rerank = _pick(registry, "RERANKER", "EKL_LLM_RERANK_MODEL")
-    return (ModelEmbedder(client, embedding["name"], int(embedding["dimensions"])) if embedding else None,
-            ModelReranker(client, rerank["name"]) if rerank else None)
-
-
-def generator_from_env() -> TextGenerator:
-    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
-        return DummyTextGenerator()
-    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
-    if model is None:
-        raise ValueError("the registry has no generation model")
-    return ModelTextGenerator(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
 
 
 def main() -> FastAPI:

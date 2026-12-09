@@ -165,4 +165,14 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
     }
+
+    @Override
+    public boolean ownsDocument(SessionContext session, UUID document) {
+        return dao.ownsDocument(session, document);
+    }
+
+    @Override
+    public java.util.Optional<java.time.OffsetDateTime> emergencyUntil(SessionContext session, UUID document) {
+        return dao.emergencyUntil(session, document);
+    }
 }

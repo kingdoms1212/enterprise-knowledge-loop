@@ -1,7 +1,8 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
-package com.ekl.core.job.blo;
+// [S060] 2026-12-09 BLO 패키지에서 작업자로 옮김: 단계별 Service 트랜잭션을 부르고 AI 호출은 트랜잭션 밖에서 함
+package com.ekl.core.job;
 
 import java.io.IOException;
 import java.security.MessageDigest;
@@ -13,26 +14,28 @@ import com.ekl.common.document.port.DocumentParsingPort.ParseRequest;
 import com.ekl.common.document.port.DocumentParsingPort.ParsedDocument;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.AiCallFailure;
-import com.ekl.core.job.DocumentOutboxJob;
 import com.ekl.core.job.service.DocumentParseJobService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class DocumentParseBloImpl implements DocumentParseBlo {
+/**
+ * Parse worker: claims a job, reads the blob, calls the AI service outside any transaction and records the result. Each
+ * database step is a short Service transaction.
+ */
+class DocumentParseWorker {
     private final DocumentParseJobService jobs;
     private final DocumentParsingPort parser;
     private final LocalBlobStore blobs;
 
-    DocumentParseBloImpl(DocumentParseJobService jobs, DocumentParsingPort parser, LocalBlobStore blobs) {
+    DocumentParseWorker(DocumentParseJobService jobs, DocumentParsingPort parser, LocalBlobStore blobs) {
         this.jobs = jobs;
         this.parser = parser;
         this.blobs = blobs;
     }
 
-    @Override
-    public void processNext() {
+    void processNext() {
         jobs.claim().ifPresent(this::process);
     }
 

@@ -6,6 +6,7 @@
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 package com.ekl.core.distribution.dao;
 
+import com.ekl.core.distribution.TargetDepartmentNode;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;

@@ -44,7 +44,7 @@ class DistributionCommandController {
 
     @org.springframework.web.bind.annotation.GetMapping("/departments")
     @PreAuthorize("isAuthenticated()")
-    public java.util.List<com.ekl.core.distribution.dao.DistributionCommandDao.TargetDepartmentNode> departments(
+    public java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(
             HttpServletRequest request, Authentication auth) {
         return distributions.departments(RequestActor.from(request, auth));
     }

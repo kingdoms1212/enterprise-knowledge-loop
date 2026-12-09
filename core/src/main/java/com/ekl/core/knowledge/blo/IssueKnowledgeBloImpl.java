@@ -85,12 +85,12 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
      * Case handler at close time, so the usual drafter rules and independent approval still apply.
      */
     @Override
-    public java.util.Optional<IssueKnowledgeDao.RequestedDraft> nextRequested() {
+    public java.util.Optional<com.ekl.core.knowledge.RequestedDraft> nextRequested() {
         return cases.claimRequested();
     }
 
     @Override
-    public void draftRequested(IssueKnowledgeDao.RequestedDraft request) {
+    public void draftRequested(com.ekl.core.knowledge.RequestedDraft request) {
         var organization = cases.organization(request.issueId()).orElse(null);
         if (organization == null) {
             cases.finishRequested(request.event());
