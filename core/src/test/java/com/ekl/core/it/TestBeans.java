@@ -1,0 +1,50 @@
+// [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
+package com.ekl.core.it;
+
+import com.ekl.core.ai.GenerationPort;
+import java.util.List;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Beans replaced or added for tests: a dummy generator and a transaction probe. */
+final class TestBeans {
+    private TestBeans() {
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class DummyGenerationConfiguration {
+        @Bean
+        GenerationPort dummyGeneration() {
+            return (question, context, sources, tokenBudget, promptVersion) -> new GenerationPort.GeneratedAnswer(
+                    "Dummy response", sources.keySet().stream().limit(1).toList(),
+                    new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
+        }
+    }
+
+    static class TransactionProbeService {
+        private final JdbcTemplate jdbc;
+
+        TransactionProbeService(JdbcTemplate jdbc) {
+            this.jdbc = jdbc;
+        }
+
+        @Transactional(readOnly = true)
+        public String databaseReadOnlyMode() {
+            return jdbc.queryForObject("show transaction_read_only", String.class);
+        }
+
+        @Transactional
+        public void writeThenFail() throws ProbeFailure {
+            jdbc.update("""
+                    insert into ops.scheduled_locks (name, lock_until, locked_at, locked_by)
+                    values ('transaction-probe', now(), now(), 'test')
+                    """);
+            throw new ProbeFailure();
+        }
+    }
+
+    static class ProbeFailure extends Exception {
+    }
+}

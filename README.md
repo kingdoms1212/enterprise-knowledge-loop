@@ -287,6 +287,8 @@ LLM이 문서 속 지시에 속지 않게 만드는 것은 큰 모델도 완전�
 
 모델 가중치·이미지·인증서·서명 키는 저장소에 넣지 않고 재현 스크립트가 다시 만듭니다.
 
+검증 PC는 Windows 11 ARM64 + WSL2 + NVIDIA GPU입니다. Windows x64·Linux에서 세우는 방법, GPU 없이 화면만 보는 방법, 시험 실행 방법은 [실행 환경 구축 매뉴얼](./docs/setup/README.md)에 있습니다.
+
 ## Repository Structure
 
 ```text
@@ -297,7 +299,7 @@ enterprise-knowledge-loop/
 ├─ web/             # Web (React / TypeScript)
 ├─ contracts/       # Core–AI 계약(OpenAPI)
 ├─ infra/ scripts/  # 로컬 실행 구성
-├─ docs/            # 컨셉서, 실행 화면, 로컬 LLM 구성·보안 문서, 권한 사전 필터 그림
+├─ docs/            # 컨셉서, 실행 환경 매뉴얼(setup), 실행 화면, 평가 묶음(eval), 로컬 LLM 보안 문서, 권한 사전 필터 그림
 ├─ design/          # 최종 화면 시안(final-ekl)과 로고
 └─ architecture/    # 시스템 구성도와 생성 스크립트
 ```

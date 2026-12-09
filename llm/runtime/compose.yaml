@@ -35,8 +35,8 @@ services:
 
   reranker:
     # Ollama에는 재정렬 API가 없어 llama.cpp 서버로 bge-reranker-v2-m3만 띄운다. 포트는 열지 않는다.
-    # [S059] 2026-12-09 CPU(1건씩 0.7~0.9초)가 동시 질문의 병목이라 CUDA 13 이미지(ARM64)로 GPU에 올린다(-ngl 99)
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda13@sha256:ae588c480877cb93a2e34fb06c83fc095b6d7944af4336254921129ec341e944
+    # [S059] 2026-12-09 CPU(1건씩 0.7~0.9초)가 동시 질문의 병목이라 CUDA 13 이미지로 GPU에 올린다(-ngl 99). digest는 amd64·arm64를 함께 담은 목록(index)이라 x86 PC에서도 같은 고정값으로 받는다
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda13@sha256:c515167554b970947280f58a16e315d899246671e016515624948a425c41ab4a
     restart: unless-stopped
     command: ["-m", "/models/bge-reranker-v2-m3-Q8_0.gguf", "--reranking", "--host", "0.0.0.0", "--port", "8080",
               "-c", "8192", "-ub", "8192", "-b", "8192", "--parallel", "1", "--threads", "4", "-ngl", "99"]

@@ -1,0 +1,25 @@
+// [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
+package com.ekl.core.it;
+
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/** Spring Boot test setup shared by every Core integration test class (one cached context, one database). */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
+        "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
+        "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false" })
+@Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class})
+abstract class IntegrationTestBase extends FlowSupport {
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> jdbcUrl("ekl"));
+        registry.add("spring.datasource.username", () -> "ekl_app");
+        registry.add("spring.datasource.password", () -> "test-app");
+        registry.add("spring.flyway.user", () -> "ekl_owner");
+        registry.add("spring.flyway.password", () -> "test-owner");
+        registry.add("ekl.blob-root", () -> blobRoot.toString());
+        registry.add("ekl.gate.lock-timeout", () -> "1s");
+    }
+}
