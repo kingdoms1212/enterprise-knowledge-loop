@@ -80,3 +80,28 @@ class RerankRequest(InternalRequest):
 class RerankResponse(BaseModel):
     model: str
     scores: list[float]
+
+
+# [S061] 2026-12-10 GraphRAG 엔티티·관계 추출
+class ExtractGraphRequest(InternalRequest):
+    ontology_version: Literal["issue-graph-v1"]
+    text: str = Field(min_length=1, max_length=12_000)
+
+
+class GraphEntity(BaseModel):
+    type: Literal["PRODUCT", "SYMPTOM", "CAUSE", "ACTION"]
+    name: str
+
+
+class GraphRelation(BaseModel):
+    from_: int = Field(alias="from", serialization_alias="from")
+    to: int
+    type: Literal["CAUSED_BY", "RESOLVED_BY", "AFFECTS"]
+
+
+class ExtractGraphResponse(BaseModel):
+    ontology_version: str
+    mode: Literal["DUMMY", "MODEL"]
+    entities: list[GraphEntity]
+    relations: list[GraphRelation]
+

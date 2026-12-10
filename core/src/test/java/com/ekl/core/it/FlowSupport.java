@@ -122,6 +122,9 @@ abstract class FlowSupport {
     protected DocumentIndexService indexJobs;
 
     @Autowired
+    protected com.ekl.core.job.service.GraphExtractionService graphJobs;
+
+    @Autowired
     protected KnowledgeService knowledge;
 
     @Autowired
@@ -173,6 +176,7 @@ abstract class FlowSupport {
         jobs = other.jobs;
         parseJobs = other.parseJobs;
         indexJobs = other.indexJobs;
+        graphJobs = other.graphJobs;
         knowledge = other.knowledge;
         retrieval = other.retrieval;
         voiceJobs = other.voiceJobs;

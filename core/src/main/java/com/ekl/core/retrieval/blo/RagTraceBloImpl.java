@@ -61,7 +61,7 @@ class RagTraceBloImpl implements RagTraceBlo {
             return new RagTrace.Source(stored.stage(), stored.rank(), stored.score(), stored.keywordRank(),
                     stored.vectorRank(), stored.citationKey(), reference(stored.chunk()), stored.resourceType(), visible,
                     visible ? stored.title() : null, visible ? stored.versionNumber() : null,
-                    visible ? snippet(stored.text()) : null);
+                    visible ? snippet(stored.text()) : null, stored.graphHops());
         }).toList();
         dao.audit(session.organizationId(), session.accountId(), id);
         return new RagTrace.Detail(detail.summary(), detail.pipeline(), detail.policyEpoch(), detail.filterAclCount(),

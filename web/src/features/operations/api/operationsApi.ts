@@ -32,6 +32,8 @@ export type RagSource = {
   stage: 'RETRIEVED' | 'RERANKED' | 'CONTEXT' | 'CITED'; rank: number; score: number | null; keywordRank: number | null
   vectorRank: number | null; citationKey: string | null; chunkRef: string; resourceType: string; readable: boolean
   title: string | null; versionNumber: number | null; snippet: string | null
+  /** GraphRAG로 찾은 후보의 거리(1 = 검색 결과와 같은 대상을 언급). 검색으로 찾았으면 null */
+  graphHops?: number | null
 }
 export type RagTrace = {
   summary: RagSummary; pipeline: string; policyEpoch: number; filterAclCount: number | null

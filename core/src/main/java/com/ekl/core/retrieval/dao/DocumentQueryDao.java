@@ -30,6 +30,13 @@ public interface DocumentQueryDao {
      * user asks goes through this path.
      */
     List<Hit> searchPipelineIndex(SearchFilter filter, String keywords, Pipeline pipeline, String vector, int limit);
+    /**
+     * [S061] GraphRAG: resources the filter allows that share an entity with the seed revisions or reach one through
+     * at most {@code depth} relations. Mentions and relations count only when their own source revision passes the
+     * same filter, so the graph never leads to, or names anything from, a resource the subject cannot search.
+     */
+    List<Hit> graphNeighbors(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, List<UUID> seeds,
+                             String keywords, int depth, int limit);
     /** A pipeline version as the query path uses it, active or not. */
     Optional<Pipeline> pipeline(UUID organization, UUID version);
     /** Indexed resources the filter allows, without ranking (equivalence checks and the ALL_FILTERED reason). */

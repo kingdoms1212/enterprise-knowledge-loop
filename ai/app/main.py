@@ -24,9 +24,10 @@ from fastapi.responses import JSONResponse
 from . import signing
 from .gateway_client import ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, TextGenerator
-from .config import generator_from_env, retrieval_from_env
+from .config import generator_from_env, graph_extractor_from_env, retrieval_from_env
+from .graph import ONTOLOGY_VERSION, GraphExtractor, RuleGraphExtractor
 from .parsing import MAX_INPUT
-from .schemas import (EmbedRequest, EmbedResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
+from .schemas import (EmbedRequest, EmbedResponse, ExtractGraphRequest, ExtractGraphResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
                       ParseResponse, RerankRequest, RerankResponse)
 from .retrieval import Embedder, Reranker
 
@@ -67,9 +68,10 @@ class GenerationSlots:
 
 def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None = None, *,
                generation_concurrency: int = 1, generation_queue: int = 4, embedder: Embedder | None = None,
-               reranker: Reranker | None = None) -> FastAPI:
+               reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
+    graph_extractor = graph_extractor if graph_extractor is not None else RuleGraphExtractor()
     mode = getattr(generator, "mode", "DUMMY")
     nonces: dict[UUID, datetime] = {}
     nonce_lock = Lock()
@@ -245,6 +247,28 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
         log.info("reranked request=%s model=%s count=%d", payload.request_id, reranker.model, len(scores))
         return {"model": reranker.model, "scores": scores}
 
+    # [S061] 2026-12-10 GraphRAG 추출. 생성 모델을 쓰므로 생성과 같은 대기열을 나눠 쓴다(질문이 밀리지 않게 대기는 짧게)
+    @app.post("/internal/extract-graph", response_model=ExtractGraphResponse, response_model_by_alias=True)
+    def extract_graph(payload: ExtractGraphRequest):
+        remaining = validate_envelope(payload)
+        started = time.monotonic()
+        if not generation_slots.acquire(timeout=min(remaining - 1, 5)):
+            raise HTTPException(503, "GENERATION_BUSY")
+        try:
+            graph = graph_extractor.extract(payload.text, max(remaining - (time.monotonic() - started) - 0.5, 1))
+        except ModelTimeout:
+            raise HTTPException(504, "TIMEOUT") from None
+        except ModelBusy:
+            raise HTTPException(503, "MODEL_BUSY") from None
+        except ModelError:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        finally:
+            generation_slots.release()
+        log.info("extracted graph request=%s mode=%s entities=%d relations=%d ms=%d", payload.request_id,
+                 graph_extractor.mode, len(graph["entities"]), len(graph["relations"]),
+                 (time.monotonic() - started) * 1000)
+        return {"ontology_version": ONTOLOGY_VERSION, "mode": graph_extractor.mode, **graph}
+
     return app
 
 
@@ -254,4 +278,4 @@ def main() -> FastAPI:
     return create_app(signing.parse_keys(os.environ.get("EKL_AI_SIGNING_KEY", "")), generator_from_env(),
                       generation_concurrency=int(os.environ.get("EKL_AI_GENERATION_CONCURRENCY", "1")),
                       generation_queue=int(os.environ.get("EKL_AI_GENERATION_QUEUE", "4")),
-                      embedder=embedder, reranker=reranker)
+                      embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env())

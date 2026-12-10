@@ -2,6 +2,7 @@
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S061] 2026-12-10 GraphRAG 엔티티·관계 추출 호출
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -50,7 +51,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort {
+class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
     /** Rerank runs inside a user's question, so it gets a short deadline and the caller falls back on failure. */
@@ -166,6 +167,25 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return result.scores();
+    }
+
+    @Override
+    public ExtractedGraph extract(String text) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("ontology_version", ONTOLOGY_VERSION);
+        data.put("text", text);
+        var result = send("/internal/extract-graph", data, Extracted.class);
+        // The AI service already validated the graph; indexes are checked again because Core stores by position.
+        if (!ONTOLOGY_VERSION.equals(result.ontologyVersion()) || result.entities() == null || result.relations() == null
+                || result.relations().stream().anyMatch(relation -> relation.from() < 0 || relation.to() < 0
+                        || relation.from() >= result.entities().size() || relation.to() >= result.entities().size())) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return new ExtractedGraph(result.mode(), result.entities(), result.relations());
+    }
+
+    record Extracted(@com.fasterxml.jackson.annotation.JsonProperty("ontology_version") String ontologyVersion,
+                     String mode, List<Entity> entities, List<Relation> relations) {
     }
 
     record Embedded(String model, int dimensions, List<float[]> vectors) {

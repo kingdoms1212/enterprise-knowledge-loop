@@ -41,7 +41,12 @@ public final class DocumentQuery {
 
     public record Hit(UUID chunk, UUID revision, UUID resource, String type, UUID version, UUID acl, long policyRevision,
                       int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady,
-                      Integer keywordRank, Integer vectorRank) {
+                      Integer keywordRank, Integer vectorRank, Integer graphHops) {
+        /** [S061] Found by following the knowledge graph from a search hit (graphHops: 1 = shares an entity). */
+        public boolean fromGraph() {
+            return graphHops != null;
+        }
+
         public Source source(String key) {
             boolean document = "DOCUMENT".equals(type);
             return new Source(key, document ? resource : null, document ? version : null,

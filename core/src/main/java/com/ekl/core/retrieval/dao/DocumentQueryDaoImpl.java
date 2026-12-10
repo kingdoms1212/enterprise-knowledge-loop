@@ -9,6 +9,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S061] 2026-12-10 GraphRAG: 권한 필터를 통과한 출처의 엔티티·관계만 따라가는 그래프 확장
 package com.ekl.core.retrieval.dao;
 
 import java.util.Collection;
@@ -325,7 +326,59 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
                 row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14),
-                row.getObject(15, Integer.class), row.getObject(16, Integer.class))).list();
+                row.getObject(15, Integer.class), row.getObject(16, Integer.class), null)).list();
+    }
+
+    @Override
+    public List<Hit> graphNeighbors(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, List<UUID> seeds,
+                                    String keywords, int depth, int limit) {
+        if (seeds.isEmpty() || limit < 1) return List.of();
+        var sql = """
+                with recursive eligible as (
+                """ + (pipelineIndex ? PIPELINE_ELIGIBLE : ELIGIBLE) + """
+                ), seed_entities as (
+                    select distinct m.entity_id from knowledge.graph_mentions m
+                      join eligible e on e.revision_id = m.index_revision_id
+                     where m.index_revision_id = any(cast(:seeds as uuid[]))
+                ), edges as (
+                    select r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
+                      join eligible e on e.revision_id = r.index_revision_id
+                     where r.organization_id = :org and r.valid_to is null
+                ), walk(entity_id, depth) as (
+                    select entity_id, 0 from seed_entities
+                    union all
+                    select case when w.entity_id = ed.a then ed.b else ed.a end, w.depth + 1
+                      from walk w join edges ed on w.entity_id = ed.a or w.entity_id = ed.b
+                     where w.depth < :depth
+                ) cycle entity_id set looped using visited, reached as (
+                    select entity_id, min(depth) as depth from walk group by entity_id
+                ), targets as (
+                    select m.index_revision_id as revision_id, min(r.depth) as depth, count(*) as shared
+                      from knowledge.graph_mentions m join reached r on r.entity_id = m.entity_id
+                      join eligible e on e.revision_id = m.index_revision_id
+                     where not (m.index_revision_id = any(cast(:seeds as uuid[])))
+                     group by m.index_revision_id
+                     order by min(r.depth), count(*) desc, m.index_revision_id limit :limit
+                )
+                select c.id, i.revision_id, i.resource_id, i.resource_type, i.version_id, i.acl_id,
+                       i.policy_revision, i.version_no, i.title, (c.source_locator ->> 'page')::integer,
+                       (c.source_locator ->> 'paragraph')::integer, c.text, i.vector_ready, t.depth + 1
+                  from targets t join eligible i on i.revision_id = t.revision_id
+                  cross join lateral (
+                    select ch.* from knowledge.chunks ch
+                     where ch.index_revision_id = i.revision_id and ch.acl_id = i.acl_id
+                     order by ts_rank(ch.search_tsv, to_tsquery('simple', cast(:keywords as text))) desc, ch.ordinal
+                     limit 1) c
+                 order by t.depth, t.shared desc, c.id
+                """;
+        var statement = bind(jdbc.sql(sql), filter).param("seeds", seeds.toArray(UUID[]::new))
+                .param("depth", depth).param("limit", limit).param("keywords", keywords);
+        if (pipelineIndex) statement = statement.param("pipeline", pipeline.id());
+        return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
+                row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
+                row.getObject(11, Integer.class), row.getString(12), 0f, row.getBoolean(13), null, null,
+                row.getInt(14))).list();
     }
 
     @Override
@@ -360,24 +413,26 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .update();
         int rank = 0;
         for (var hit : retrieved) {
-            source(response.requestId(), "RETRIEVED", ++rank, hit, null, hit.rank(), hit.keywordRank(), hit.vectorRank());
+            source(response.requestId(), "RETRIEVED", ++rank, hit, null, hit.rank(), hit.keywordRank(), hit.vectorRank(),
+                    hit.graphHops());
         }
         rank = 0;
         for (var hit : trace.reranked()) {
             var score = trace.rerankScores().get(hit.chunk());
-            source(response.requestId(), "RERANKED", ++rank, hit, null, score == null ? null : score.floatValue(), null, null);
+            source(response.requestId(), "RERANKED", ++rank, hit, null, score == null ? null : score.floatValue(), null, null,
+                    null);
         }
         rank = 0;
         var acls = new HashSet<UUID>();
         for (var entry : context.entrySet()) {
             source(response.requestId(), "CONTEXT", ++rank, entry.getValue(), entry.getKey(), entry.getValue().rank(),
-                    null, null);
+                    null, null, null);
             acls.add(entry.getValue().acl());
         }
         rank = 0;
         for (var citation : response.sources()) {
             var hit = context.get(citation.citationKey());
-            source(response.requestId(), "CITED", ++rank, hit, citation.citationKey(), hit.rank(), null, null);
+            source(response.requestId(), "CITED", ++rank, hit, citation.citationKey(), hit.rank(), null, null, null);
         }
         for (var acl : acls) {
             jdbc.sql("insert into ops.rag_request_acls (rag_request_id, acl_id) values (:id, :acl)")
@@ -386,14 +441,15 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     private void source(UUID request, String stage, int rank, Hit hit, String key, Float score, Integer keywordRank,
-                        Integer vectorRank) {
+                        Integer vectorRank, Integer graphHops) {
         jdbc.sql("""
                 insert into ops.rag_request_sources (request_id, stage, chunk_id, index_revision_id, rank, score, citation_key,
-                    keyword_rank, vector_rank)
-                values (:id, :stage, :chunk, :revision, :rank, :score, :key, :keywordRank, :vectorRank)
+                    keyword_rank, vector_rank, graph_hops)
+                values (:id, :stage, :chunk, :revision, :rank, :score, :key, :keywordRank, :vectorRank, :graphHops)
                 """).param("id", request).param("stage", stage).param("chunk", hit.chunk())
                 .param("revision", hit.revision()).param("rank", rank).param("score", score).param("key", key)
-                .param("keywordRank", keywordRank).param("vectorRank", vectorRank).update();
+                .param("keywordRank", keywordRank).param("vectorRank", vectorRank).param("graphHops", graphHops)
+                .update();
     }
 
     // [S058] 2026-12-09 토큰 사용량과 함께 답변에 적용된 보안 전제 버전을 남긴다

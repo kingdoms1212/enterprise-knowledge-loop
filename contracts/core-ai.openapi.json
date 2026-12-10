@@ -227,6 +227,44 @@
           }
         }
       }
+    },
+    "/internal/extract-graph": {
+      "post": {
+        "summary": "Extract Graph",
+        "operationId": "extract_graph_internal_extract_graph_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtractGraphRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractGraphResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -308,6 +346,89 @@
           "vectors"
         ],
         "title": "EmbedResponse"
+      },
+      "ExtractGraphRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "nonce": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Nonce"
+          },
+          "ontology_version": {
+            "type": "string",
+            "const": "issue-graph-v1",
+            "title": "Ontology Version"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "schema_version",
+          "deadline",
+          "nonce",
+          "ontology_version",
+          "text"
+        ],
+        "title": "ExtractGraphRequest"
+      },
+      "ExtractGraphResponse": {
+        "properties": {
+          "ontology_version": {
+            "type": "string",
+            "title": "Ontology Version"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "DUMMY",
+              "MODEL"
+            ],
+            "title": "Mode"
+          },
+          "entities": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEntity"
+            },
+            "type": "array",
+            "title": "Entities"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/GraphRelation"
+            },
+            "type": "array",
+            "title": "Relations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ontology_version",
+          "mode",
+          "entities",
+          "relations"
+        ],
+        "title": "ExtractGraphResponse"
       },
       "GenerateRequest": {
         "properties": {
@@ -431,6 +552,58 @@
           "security_policy"
         ],
         "title": "GenerateResponse"
+      },
+      "GraphEntity": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "PRODUCT",
+              "SYMPTOM",
+              "CAUSE",
+              "ACTION"
+            ],
+            "title": "Type"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "name"
+        ],
+        "title": "GraphEntity"
+      },
+      "GraphRelation": {
+        "properties": {
+          "from": {
+            "type": "integer",
+            "title": "From"
+          },
+          "to": {
+            "type": "integer",
+            "title": "To"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "CAUSED_BY",
+              "RESOLVED_BY",
+              "AFFECTS"
+            ],
+            "title": "Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "type"
+        ],
+        "title": "GraphRelation"
       },
       "HTTPValidationError": {
         "properties": {

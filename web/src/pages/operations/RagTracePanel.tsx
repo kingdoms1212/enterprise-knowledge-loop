@@ -98,8 +98,10 @@ function TraceDetail({ value }: { value: RagTrace }) {
       {hidden > 0 && <Notice>지금 열람 권한이 없는 출처 {hidden}건은 제목·본문 없이 순위와 점수만 표시합니다.</Notice>}
     </div>
     <TraceCharts value={value} />
-    <Lane title="1. 검색 후보 (키워드·벡터 → RRF)" empty="권한 범위 안에서 걸린 후보가 없습니다." items={retrieved}
-      extra={(item) => <>키워드 {item.keywordRank ?? '-'} · 벡터 {item.vectorRank ?? '-'} · RRF {fmt(item.score)}</>} />
+    <Lane title="1. 검색 후보 (키워드·벡터 → RRF, 지식그래프 확장)" empty="권한 범위 안에서 걸린 후보가 없습니다." items={retrieved}
+      extra={(item) => item.graphHops != null
+        ? <>지식그래프 {item.graphHops}단계 (검색 결과와 연결된 자료)</>
+        : <>키워드 {item.keywordRank ?? '-'} · 벡터 {item.vectorRank ?? '-'} · RRF {fmt(item.score)}</>} />
     <Lane title="2. 모델 재정렬" empty="모델 재정렬을 하지 않았습니다 (규칙 순서 사용 또는 단계 미도달)." items={reranked}
       extra={(item) => <>재정렬 점수 {fmt(item.score)} · {move(before.get(item.chunkRef), item.rank)}</>} />
     <Lane title="3. 재확인 후 LLM 문맥" empty="LLM에 전달된 문맥이 없습니다." items={context}

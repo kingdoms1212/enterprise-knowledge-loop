@@ -76,7 +76,7 @@ class RagTraceDaoImpl implements RagTraceDao {
                 select s.stage, s.rank, s.score, s.keyword_rank, s.vector_rank, s.citation_key, c.id,
                        coalesce(i.document_id, i.version_id),
                        case when i.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end,
-                       coalesce(d.title, k.title), coalesce(dv.version_no, kv.version_no), c.text
+                       coalesce(d.title, k.title), coalesce(dv.version_no, kv.version_no), c.text, s.graph_hops
                   from ops.rag_request_sources s
                   join knowledge.chunks c on c.id = s.chunk_id
                   join knowledge.index_revisions i on i.id = s.index_revision_id
@@ -90,7 +90,7 @@ class RagTraceDaoImpl implements RagTraceDao {
                         row.getObject(3) == null ? null : row.getFloat(3), row.getObject(4, Integer.class),
                         row.getObject(5, Integer.class), row.getString(6), row.getObject(7, UUID.class),
                         row.getObject(8, UUID.class), row.getString(9), row.getString(10),
-                        row.getObject(11, Integer.class), row.getString(12))).list();
+                        row.getObject(11, Integer.class), row.getString(12), row.getObject(13, Integer.class))).list();
     }
 
     @Override

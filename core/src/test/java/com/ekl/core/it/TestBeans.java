@@ -21,6 +21,15 @@ final class TestBeans {
                     "Dummy response", sources.keySet().stream().limit(1).toList(),
                     new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
         }
+
+        /** [S061] Graph fixture: the scenario document and the reviewed knowledge share one symptom entity. */
+        @Bean
+        com.ekl.core.ai.GraphExtractionPort dummyGraphExtraction() {
+            return text -> new com.ekl.core.ai.GraphExtractionPort.ExtractedGraph("DUMMY",
+                    text.contains("contents canary") || text.contains("Reviewed summary")
+                            ? List.of(new com.ekl.core.ai.GraphExtractionPort.Entity("SYMPTOM", "Graph canary symptom"))
+                            : List.of(), List.of());
+        }
     }
 
     static class TransactionProbeService {

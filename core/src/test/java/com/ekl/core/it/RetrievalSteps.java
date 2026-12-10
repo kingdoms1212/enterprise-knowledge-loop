@@ -184,6 +184,7 @@ final class RetrievalSteps extends ScenarioSteps {
         assertThat(knowledge.statusCode()).as(knowledge.body()).isEqualTo(200);
         assertThat(JSON.readTree(knowledge.body()).get("sources").get(0)
                 .get("knowledge_version_id").asString()).isEqualTo(job.version().toString());
+        exerciseGraphExpansion(client, cookie, token, document, job.version());
         assertThat(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body())
                 .contains(pipeline.toString(), evaluation.toString(), "ACTIVATE");
 
@@ -417,5 +418,53 @@ final class RetrievalSteps extends ScenarioSteps {
         assertThat(authRequest(client, "POST", "/api/v1/feedback",
                 body.replace(requestId.toString(), UUID.randomUUID().toString()), cookie, token).statusCode())
                 .isEqualTo(404);
+    }
+
+    /**
+     * [S061] GraphRAG. The document is found by keyword; the reviewed knowledge shares a graph entity with it and is
+     * added as a graph candidate. When the knowledge's policy is blocked the same graph path must not add it, name it
+     * or record it, while the document is still answered. (The knowledge depends on the document, so blocking the
+     * document would hide both; the test blocks the graph neighbour instead.)
+     */
+    void exerciseGraphExpansion(HttpClient client, String cookie, Csrf token, UUID document, UUID knowledgeVersion)
+            throws Exception {
+        var skipped = new java.util.ArrayList<UUID>();
+        for (var next = graphJobs.next(skipped); next.isPresent(); next = graphJobs.next(skipped)) {
+            var job = next.get();
+            if (!graphJobs.complete(job, graphJobs.extract(job))) skipped.add(job.revision());
+        }
+        var knowledgeRevision = jdbc.queryForObject("""
+                select k.active_index_revision_id from knowledge.knowledge k
+                  join knowledge.knowledge_versions v on v.knowledge_id = k.id where v.id = ?
+                """, UUID.class, knowledgeVersion);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from knowledge.graph_mentions m join knowledge.graph_entities e on e.id = m.entity_id
+                 where m.index_revision_id = ? and e.name = 'Graph canary symptom'
+                """, Integer.class, knowledgeRevision)).isOne();
+        var query = "{\"question\":\"contents canary\",\"top_k\":3}";
+        var expanded = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
+        assertThat(expanded.statusCode()).as(expanded.body()).isEqualTo(200);
+        var expandedId = UUID.fromString(JSON.readTree(expanded.body()).get("request_id").asString());
+        assertThat(jdbc.queryForList("""
+                select s.stage from ops.rag_request_sources s
+                 where s.request_id = ? and s.index_revision_id = ? and (s.stage <> 'RETRIEVED' or s.graph_hops = 1)
+                """, String.class, expandedId, knowledgeRevision)).contains("RETRIEVED", "CONTEXT");
+
+        jdbc.update("update iam.resource_policies set blocked = true, blocked_reason = 'graph leak test' where resource_id = ?",
+                knowledgeVersion);
+        try {
+            var hidden = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
+            assertThat(hidden.statusCode()).as(hidden.body()).isEqualTo(200);
+            var hiddenBody = JSON.readTree(hidden.body());
+            assertThat(hiddenBody.get("status").asString()).as(hidden.body()).isEqualTo("ANSWERED");
+            assertThat(hidden.body()).doesNotContain(knowledgeVersion.toString(), "Reviewed summary", "Graph canary");
+            assertThat(jdbc.queryForObject("""
+                    select count(*) from ops.rag_request_sources where request_id = ?
+                       and (index_revision_id = ? or graph_hops is not null)
+                    """, Integer.class, UUID.fromString(hiddenBody.get("request_id").asString()), knowledgeRevision)).isZero();
+        } finally {
+            jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?",
+                    knowledgeVersion);
+        }
     }
 }

@@ -11,6 +11,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S061] 2026-12-10 GraphRAG: 검색 결과에서 지식그래프를 따라 후보 확장(권한 필터 안에서만)
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import com.ekl.common.acl.ResourceSearchScope;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.auth.RequestActor;
 import com.ekl.common.auth.SessionContext;
@@ -47,6 +49,7 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -59,6 +62,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private static final Set<String> MODES = Set.of("DUMMY", "MODEL");
     private static final String PROMPT_VERSION = "content-search-v1";
     private static final int TOKEN_BUDGET = 512;
+    /** Graph candidates added to the 20 search candidates before rerank. */
+    private static final int GRAPH_LIMIT = 6;
     private final LoginService login;
     private final AuthorizationService authorization;
     private final DocumentQueryDao dao;
@@ -66,10 +71,13 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final ObjectProvider<GenerationPort> generation;
     private final ObjectProvider<RetrievalModelPort> retrievalModels;
     private final TextEmbedding embedding;
+    private final int graphDepth;
 
     DocumentQueryBloImpl(LoginService login, AuthorizationService authorization, DocumentQueryDao dao, CommandService commands,
                          ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
-                         TextEmbedding embedding) {
+                         TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth) {
+        if (graphDepth < -1 || graphDepth > 2) throw new IllegalArgumentException("ekl.retrieval.graph-depth must be -1..2");
+        this.graphDepth = graphDepth;
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -113,9 +121,11 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         // keyword-only search, shown to the user as degraded.
         var vector = filter.isEmpty() ? null : embedding.query(pipeline.model(), question);
         trace.stage("embed");
-        var retrieved = filter.isEmpty() ? List.<Hit>of()
-                : dao.search(filter, KeywordQuery.of(question), pipeline, vector, 20);
+        var keywords = KeywordQuery.of(question);
+        var retrieved = filter.isEmpty() ? List.<Hit>of() : dao.search(filter, keywords, pipeline, vector, 20);
         trace.stage("search");
+        retrieved = withGraph(false, filter, pipeline, keywords, retrieved);
+        trace.stage("graph");
         boolean allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
         var config = vector == null ? "FTS" : "HYBRID_RULE";
         if (retrieved.isEmpty()) {
@@ -205,7 +215,9 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         var filter = authorization.searchFilter(subject);
         if (filter.isEmpty()) return new Ranked(List.of(), List.of(), "NONE", true);
         var vector = embedding.query(pipeline.model(), question);
-        var retrieved = dao.searchPipelineIndex(filter, KeywordQuery.of(question), pipeline, vector, 20);
+        var keywords = KeywordQuery.of(question);
+        var retrieved = withGraph(true, filter, pipeline, keywords,
+                dao.searchPipelineIndex(filter, keywords, pipeline, vector, 20));
         if (retrieved.isEmpty()) return new Ranked(retrieved, List.of(), vector == null ? "FTS" : "HYBRID_RULE", vector == null);
         var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, new Trace());
         var hits = reranked != null ? reranked
@@ -273,6 +285,24 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 .toList();
         return hits.stream().allMatch(hit -> scopes.contains(new ResourceSearchScope(current.organizationId(),
                 hit.resource(), hit.acl(), hit.policyRevision())) && dao.isCurrent(current.organizationId(), hit));
+    }
+
+    /**
+     * GraphRAG: adds resources linked to the search hits through the knowledge graph, after the search and before
+     * rerank, so the reranker decides whether they belong in the context. The graph query uses the same filter as
+     * the search; a candidate also passes the same per-hit checks as every other one before any text leaves Core.
+     * A graph depth of -1 turns the graph off (evaluation baseline).
+     */
+    private List<Hit> withGraph(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
+                                List<Hit> retrieved) {
+        if (graphDepth < 0 || retrieved.isEmpty()) return retrieved;
+        var seeds = retrieved.stream().map(Hit::revision).distinct().toList();
+        var neighbors = dao.graphNeighbors(pipelineIndex, filter, pipeline, seeds, keywords, graphDepth, GRAPH_LIMIT);
+        if (neighbors.isEmpty()) return retrieved;
+        var chunks = retrieved.stream().map(Hit::chunk).collect(java.util.stream.Collectors.toSet());
+        var merged = new ArrayList<>(retrieved);
+        neighbors.stream().filter(hit -> chunks.add(hit.chunk())).forEach(merged::add);
+        return List.copyOf(merged);
     }
 
     /**

@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .gateway_client import GatewayClient
 from .generation import DummyTextGenerator, ModelTextGenerator, TextGenerator
+from .graph import GraphExtractor, ModelGraphExtractor, RuleGraphExtractor
 from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
 
 REGISTRY = Path(__file__).resolve().parents[2] / "llm" / "models" / "registry.json"
@@ -49,3 +50,14 @@ def generator_from_env() -> TextGenerator:
     if model is None:
         raise ValueError("the registry has no generation model")
     return ModelTextGenerator(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
+
+
+# [S061] 2026-12-10 GraphRAG 추출기: MODEL 모드는 생성 모델로 JSON 추출, DUMMY 모드는 "원인: …" 같은 표시 줄만 읽음
+def graph_extractor_from_env() -> GraphExtractor:
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return RuleGraphExtractor()
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelGraphExtractor(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
+

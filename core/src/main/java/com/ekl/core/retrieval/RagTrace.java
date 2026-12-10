@@ -20,7 +20,7 @@ public final class RagTrace {
      */
     public record Source(String stage, int rank, Float score, Integer keywordRank, Integer vectorRank,
                          String citationKey, String chunkRef, String resourceType, boolean readable, String title,
-                         Integer versionNumber, String snippet) {}
+                         Integer versionNumber, String snippet, Integer graphHops) {}
 
     public record Detail(Summary summary, String pipeline, long policyEpoch, Integer filterAclCount,
                          Map<String, Integer> stageMs, String generationMode, List<String> flags,
@@ -29,5 +29,5 @@ public final class RagTrace {
     /** A row as stored, before the viewer's current read permission is applied. */
     public record StoredSource(String stage, int rank, Float score, Integer keywordRank, Integer vectorRank,
                                String citationKey, UUID chunk, UUID resource, String resourceType, String title,
-                               Integer versionNumber, String text) {}
+                               Integer versionNumber, String text, Integer graphHops) {}
 }
