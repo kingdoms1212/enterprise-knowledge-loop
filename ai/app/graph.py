@@ -36,16 +36,17 @@ SYSTEM_PROMPT = """당신은 사내 VOC 처리 지식에서 지식그래프를 �
 
 엔티티 종류:
 - PRODUCT: 제품, 서비스, 기능 이름
-- SYMPTOM: 사용자가 겪은 증상, 오류
-- CAUSE: 확인된 원인
-- ACTION: 실제로 한 조치, 해결 방법
+- SYMPTOM: 겪은 증상이나 오류, 또는 운영 기준에서 "~하면", "~일 때"로 적힌 문제 상황
+- CAUSE: 원인으로 적힌 것
+- ACTION: 한 조치, 또는 그 상황에서 하라고 적힌 대응
 
 관계 종류 (from -> to):
 - CAUSED_BY: SYMPTOM -> CAUSE
 - RESOLVED_BY: SYMPTOM 또는 CAUSE -> ACTION
 - AFFECTS: SYMPTOM 또는 CAUSE -> PRODUCT
 
-이름은 글에 쓰인 짧은 명사구(40자 이내)로 적습니다. 사람 이름, 연락처, 고객사 이름은 뽑지 않습니다.
+이름은 다른 글에서도 같은 대상을 같은 이름으로 부를 수 있게 핵심만 남긴 짧은 명사구(20자 이내)로 적습니다.
+예: "검색 응답이 5초를 넘기면" -> "검색 지연", "환불이 영업일 3일을 넘기면" -> "환불 지연". 사람 이름, 연락처, 고객사 이름은 뽑지 않습니다.
 JSON 하나만 출력합니다:
 {"entities":[{"type":"SYMPTOM","name":"..."}],"relations":[{"from":0,"to":1,"type":"CAUSED_BY"}]}
 from과 to는 entities 배열의 번호입니다. 뽑을 것이 없으면 두 배열을 비웁니다."""

@@ -439,7 +439,7 @@ final class RetrievalSteps extends ScenarioSteps {
                 """, UUID.class, knowledgeVersion);
         assertThat(jdbc.queryForObject("""
                 select count(*) from knowledge.graph_mentions m join knowledge.graph_entities e on e.id = m.entity_id
-                 where m.index_revision_id = ? and e.name = 'Graph canary symptom'
+                 where m.index_revision_id = ? and e.name = 'Canary symptom'
                 """, Integer.class, knowledgeRevision)).isOne();
         var query = "{\"question\":\"contents canary\",\"top_k\":3}";
         var expanded = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
@@ -457,7 +457,7 @@ final class RetrievalSteps extends ScenarioSteps {
             assertThat(hidden.statusCode()).as(hidden.body()).isEqualTo(200);
             var hiddenBody = JSON.readTree(hidden.body());
             assertThat(hiddenBody.get("status").asString()).as(hidden.body()).isEqualTo("ANSWERED");
-            assertThat(hidden.body()).doesNotContain(knowledgeVersion.toString(), "Reviewed summary", "Graph canary");
+            assertThat(hidden.body()).doesNotContain(knowledgeVersion.toString(), "Reviewed summary", "Canary symptom");
             assertThat(jdbc.queryForObject("""
                     select count(*) from ops.rag_request_sources where request_id = ?
                        and (index_revision_id = ? or graph_hops is not null)

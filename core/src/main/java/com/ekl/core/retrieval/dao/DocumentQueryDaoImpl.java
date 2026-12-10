@@ -336,10 +336,22 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
         var sql = """
                 with recursive eligible as (
                 """ + (pipelineIndex ? PIPELINE_ELIGIBLE : ELIGIBLE) + """
-                ), seed_entities as (
+                ), mentioned as (
                     select distinct m.entity_id from knowledge.graph_mentions m
                       join eligible e on e.revision_id = m.index_revision_id
                      where m.index_revision_id = any(cast(:seeds as uuid[]))
+                ), seed_entities as (
+                    -- Entity resolution: the same kind of thing named a little more or less specifically in another
+                    -- resource ("모델 응답 지연" / "임베딩 모델 응답 지연") counts as the same entity when one name key
+                    -- contains the other (4 characters or more). Only names, never text, are compared.
+                    select entity_id from mentioned
+                    union
+                    select other.id from mentioned s
+                      join knowledge.graph_entities seed on seed.id = s.entity_id
+                      join knowledge.graph_entities other on other.organization_id = seed.organization_id
+                       and other.entity_type = seed.entity_type and other.id <> seed.id
+                       and least(length(seed.name_key), length(other.name_key)) >= 4
+                       and (strpos(other.name_key, seed.name_key) > 0 or strpos(seed.name_key, other.name_key) > 0)
                 ), edges as (
                     select r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
                       join eligible e on e.revision_id = r.index_revision_id

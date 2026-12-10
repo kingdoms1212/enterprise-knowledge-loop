@@ -22,11 +22,13 @@ final class TestBeans {
                     new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
         }
 
-        /** [S061] Graph fixture: the scenario document and the reviewed knowledge share one symptom entity. */
+        /** [S061] Graph fixture: the document and the reviewed knowledge name one symptom, one more specifically. */
         @Bean
         com.ekl.core.ai.GraphExtractionPort dummyGraphExtraction() {
             return text -> new com.ekl.core.ai.GraphExtractionPort.ExtractedGraph("DUMMY",
-                    text.contains("contents canary") || text.contains("Reviewed summary")
+                    text.contains("Reviewed summary")
+                            ? List.of(new com.ekl.core.ai.GraphExtractionPort.Entity("SYMPTOM", "Canary symptom"))
+                            : text.contains("contents canary")
                             ? List.of(new com.ekl.core.ai.GraphExtractionPort.Entity("SYMPTOM", "Graph canary symptom"))
                             : List.of(), List.of());
         }
