@@ -64,6 +64,7 @@ Core에는 `EKL_AI_ENABLED=true`, `EKL_AI_BASE_URL=https://127.0.0.1:8001`, `EKL
 - `POST /internal/parse`는 PDF·DOCX·UTF-8 TXT에서 페이지 또는 문단 위치가 있는 텍스트를 추출합니다.
 - `POST /internal/generate`는 질문, 문맥, 출처 키, 토큰 예산, 프롬프트 버전을 받아 답변, 인용 키, 토큰 수, 모드, flags를 돌려줍니다. 고정 보안 전제를 붙이고, 출력 검사(링크·규칙 유출)와 의심 답변 재판정을 거칩니다.
 - `POST /internal/embed`, `POST /internal/rerank`는 Core가 고른 문장만 임베딩하거나 재정렬합니다.
+- `POST /internal/tokenize`는 Kiwi 형태소에서 내용어만 남긴 키워드 토큰을 돌려줍니다(`app/morph.py`). kiwipiepy를 불러올 수 없으면 `EKL_KIWI_PYTHON`이 가리키는 다른 파이썬에서 도우미(`app/kiwi_helper.py`)로 돌리고, 둘 다 없으면 503입니다.
 - `POST /internal/extract-graph`는 청크 본문에서 고정 온톨로지(제품·증상·원인·조치, 원인·조치·영향 관계)로 엔티티와 관계를 뽑습니다(`app/graph.py`). 권한 정보는 받지 않고, 저장과 출처 색인 개정 연결은 Core가 합니다.
 
 공유 계약은 [Core–AI OpenAPI](../contracts/core-ai.openapi.json)에 있습니다. `PYTHONPATH=".venv/deps;." python -m pytest -q tests`는 서명·nonce·파싱·생성 규칙·과부하·계약을 확인합니다.

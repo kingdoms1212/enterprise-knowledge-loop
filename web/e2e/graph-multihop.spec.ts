@@ -59,14 +59,32 @@ async function api(page: Page, method: string, path: string, body?: unknown) {
   }, { method, path, body })
 }
 
+/**
+ * Titles this member has already uploaded, read through every page of the list API. The document page shows only
+ * its first page, so checking the screen alone uploaded the corpus again on later runs.
+ */
+async function uploadedTitles(page: Page) {
+  const titles = new Set<string>()
+  let cursor: string | null = null
+  do {
+    const listed = await api(page, 'GET', '/documents?view=UPLOADED_BY_ME' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
+    expect(listed.status, listed.body).toBe(200)
+    const body = JSON.parse(listed.body) as { items: { document: { title: string } }[]; next_cursor?: string | null; nextCursor?: string | null }
+    for (const row of body.items) titles.add(row.document.title)
+    cursor = body.next_cursor ?? body.nextCursor ?? null
+  } while (cursor)
+  return titles
+}
+
 const rail = (page: Page) => page.getByRole('complementary', { name: '주 메뉴' })
 
 test('멀티홉 시연 문서 등록·게시 (운영팀 담당자)', async ({ browser }) => {
   const page = await signIn(browser, fixture.corpus[0].employee, fixture.corpus[0].department)
   await rail(page).getByRole('link', { name: '문서함' }).click()
   await expect(page.getByRole('button', { name: '업로드' })).toBeVisible()
+  const uploaded = await uploadedTitles(page)
   for (const doc of fixture.corpus) {
-    if (await page.getByText(doc.title, { exact: true }).count()) continue
+    if (uploaded.has(doc.title)) continue
     await page.getByRole('button', { name: '업로드' }).click()
     const dialog = page.getByRole('dialog', { name: '문서 업로드' })
     await dialog.getByLabel('파일').setInputFiles({ name: doc.title + '.txt', mimeType: 'text/plain', buffer: Buffer.from(doc.body) })

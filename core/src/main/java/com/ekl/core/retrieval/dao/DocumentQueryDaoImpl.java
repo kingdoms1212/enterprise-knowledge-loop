@@ -358,6 +358,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                        and other.id <> seed.id
                        and least(length(seed.name_key), length(other.name_key)) >= 4
                        and (strpos(other.name_key, seed.name_key) > 0 or strpos(seed.name_key, other.name_key) > 0)
+                       -- Only names this index uses: entities extracted from another pipeline's index (a candidate)
+                       -- or a superseded revision must not change how this index is walked.
+                       and exists (select 1 from knowledge.graph_mentions om
+                                     join eligible oe on oe.revision_id = om.index_revision_id where om.entity_id = other.id)
                 ), edges as (
                     select r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
                       join eligible e on e.revision_id = r.index_revision_id

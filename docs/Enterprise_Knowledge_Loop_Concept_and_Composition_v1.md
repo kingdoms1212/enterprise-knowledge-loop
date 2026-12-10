@@ -453,7 +453,7 @@ flowchart TB
 | AI Service | Python / FastAPI (내부 전용) |
 | 업무 데이터 | PostgreSQL |
 | 검색 | PostgreSQL FTS(키워드) + pgvector(벡터) Hybrid Search, RRF 결합, 로컬 Reranker |
-| 한국어 처리 | 로컬 형태소 분석기 Kiwi로 검색 토큰 생성 |
+| 한국어 처리 | 기본은 조사 떼기 + 앞부분 일치, 로컬 형태소 분석기 Kiwi로 토큰을 만드는 파이프라인을 따로 두고 평가 관문으로 비교 |
 | 웹 | React / TypeScript |
 | 파이프라인 | 실시간 업무 이벤트(outbox + Core worker), 정기 작업은 지금 Core 스케줄러가 대신한다. 업무 자동화 단계(외부 저장소 수집·정기 보고 같은 여러 단계 배치)에서 Airflow를 붙인다 |
 | 평가 | 고정 평가셋, 평가 관문·롤백, 평가 기록은 지금 DB(eval_runs)와 운영 화면이 대신한다. 업무 자동화 단계에서 부서별 모델 학습·대량 실험 비교가 생기면 MLflow를 붙인다 |

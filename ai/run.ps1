@@ -27,7 +27,7 @@ if ($Dummy) {
     # 게이트웨이 키 목록의 첫 키(key_id=base64)를 쓴다
     $env:EKL_LLM_GATEWAY_KEY = (Read-EnvValue "$root\llm\runtime\.env" "EKL_GW_KEYS").Split(",")[0]
 }
-# [S063] 2026-12-10 Kiwi(kiwipiepy)는 Windows ARM64 배포 파일이 없어 x64 파이썬(Anaconda)에서 도우미로 띄운다
+# [S063] 2026-12-10 kiwipiepy has no Windows ARM64 build: run Kiwi in a helper on x64 Python (Anaconda)
 $kiwiPython = "$env:USERPROFILE\anaconda3\python.exe"
 if (-not $env:EKL_KIWI_PYTHON -and (Test-Path $kiwiPython)) { $env:EKL_KIWI_PYTHON = $kiwiPython }
 $env:PYTHONPATH = "$PSScriptRoot\.venv\deps;$PSScriptRoot"

@@ -78,7 +78,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     DocumentQueryBloImpl(LoginService login, AuthorizationService authorization, DocumentQueryDao dao, CommandService commands,
                          ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
                          TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth,
-                         @Value("${ekl.retrieval.graph-link:true}") boolean graphLink,
+                         @Value("${ekl.retrieval.graph-link:false}") boolean graphLink,
                          @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot) {
         if (graphDepth < -1 || graphDepth > 2) throw new IllegalArgumentException("ekl.retrieval.graph-depth must be -1..2");
         this.graphDepth = graphDepth;
