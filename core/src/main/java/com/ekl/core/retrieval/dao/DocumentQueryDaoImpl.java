@@ -341,15 +341,18 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                       join eligible e on e.revision_id = m.index_revision_id
                      where m.index_revision_id = any(cast(:seeds as uuid[]))
                 ), seed_entities as (
-                    -- Entity resolution: the same kind of thing named a little more or less specifically in another
-                    -- resource ("모델 응답 지연" / "임베딩 모델 응답 지연") counts as the same entity when one name key
-                    -- contains the other (4 characters or more). Only names, never text, are compared.
+                    -- Entity resolution: the same thing named a little more or less specifically in another resource
+                    -- ("모델 응답 지연" / "임베딩 모델 응답 지연") counts as the same entity when one name key contains
+                    -- the other (4 characters or more). A cause in one record is the problem a runbook starts from, so
+                    -- SYMPTOM and CAUSE match each other. Only names, never text, are compared.
                     select entity_id from mentioned
                     union
                     select other.id from mentioned s
                       join knowledge.graph_entities seed on seed.id = s.entity_id
                       join knowledge.graph_entities other on other.organization_id = seed.organization_id
-                       and other.entity_type = seed.entity_type and other.id <> seed.id
+                       and (other.entity_type = seed.entity_type
+                            or (other.entity_type in ('SYMPTOM', 'CAUSE') and seed.entity_type in ('SYMPTOM', 'CAUSE')))
+                       and other.id <> seed.id
                        and least(length(seed.name_key), length(other.name_key)) >= 4
                        and (strpos(other.name_key, seed.name_key) > 0 or strpos(seed.name_key, other.name_key) > 0)
                 ), edges as (
