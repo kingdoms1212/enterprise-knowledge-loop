@@ -61,10 +61,10 @@ box(420,320,370,216,'Core worker',[
 'outbox FOR UPDATE SKIP LOCKED · lease 만료 시 재획득 · 멱등·CAS',
 '주기 작업(조직 동기화·만료 정리 등)은 DB lock으로 1회만'],'core','×N')
 box(812,320,370,216,'FastAPI AI · CPU 풀',[
-'parse · clean · embed · rerank · 무상태 · 내부 LB · deadline',
+'parse · clean · embed · 무상태 · 내부 LB · deadline',
 '결과 반영은 Core가 revision으로 판정'],'ai','×N')
 box(1204,320,368,216,'AI GPU 풀 + 로컬 모델',[
-'generate · Ollama(NO_CLOUD)',
+'generate · 그래프 추출 · Ollama(NO_CLOUD)','rerank · llama.cpp(GPU)',
 '노드마다 같은 모델·checksum',
 '장애 시 동시성 제한, 외부 fallback 없음'],'model','×N',ts=17)
 arrow('M398 372 H409 V308 H997 V320')

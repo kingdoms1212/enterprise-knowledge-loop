@@ -63,7 +63,7 @@ Enterprise Knowledge Loop · 2026-12-01 · LLM 단계(구축 검토 → 단독 �
 | AI 서비스 → 검증 게이트웨이 | HTTPS · Ollama REST/JSON (`/api/chat`, `/api/embed`) | LLM 단계 |
 | 검증 게이트웨이 → Ollama | HTTP · 격리 내부 네트워크 | LLM 단계 |
 | Core → PostgreSQL | JDBC, 127.0.0.1 | 구현됨 |
-| AI 서비스 → MLflow | HTTP · MLflow Tracking REST, 지표만 | LLM 단계 |
+| AI 서비스 → MLflow | HTTP · MLflow Tracking REST, 지표만 | 업무 자동화 단계 확장(지금은 Core의 평가 결과 표) |
 
 ### 4.2 TLS 적용
 

@@ -32,5 +32,7 @@
 | 12-search-trace.png | 검색 검증(추적): 질문별 단계 레인과 그래프, 모델 재정렬 순위 이동, 지금 읽을 수 없는 출처는 "열람 권한 없음" (2026-12-09 모델 파이프라인으로 다시 찍음) | 00104 운영팀 |
 | 13-eval-gate.png | 파이프라인·평가 관문: HOLDOUT 평가 통과 후 demo-v2-model 활성화 (2026-12-09 추가, `e2e/eval-gate.spec.ts`) | 00104 운영팀 |
 | 14-injection-eval.png | 파이프라인·평가 관문: 생성 단계 공격 시험(INJECTION) 실행 이력, 공격 성공·문서 도달·의심 표시·출력 검사로 지움 (2026-12-09 추가, `e2e/eval-gate.spec.ts`) | 00104 운영팀 |
+| 15-graphrag-trace.png | 검색 검증(추적): 지식그래프 1단계로 더한 후보 "지식그래프 1단계 (검색 결과와 연결된 자료)" (`e2e/graph-multihop.spec.ts`) | 00104 운영팀 |
+| 16-graphrag-answer.png | 멀티홉 질문 답변: 그래프로만 찾은 조치 문서를 인용 (`e2e/graph-multihop.spec.ts`) | 00104 운영팀 |
 
 다시 찍기: 스택을 띄운 뒤 `web`에서 `EKL_LIVE_URL=https://localhost:5173`, `EKL_LIVE_PASSWORD`(web/.env.local), `EKL_SHOTS=<폴더>`를 주고 `npm run test:live`.

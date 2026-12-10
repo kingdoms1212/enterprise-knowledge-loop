@@ -63,7 +63,7 @@
 <path d="M1235 379 V405" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
 <rect x="342" y="405" width="980" height="775" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="360" y="438" font-size="23" font-weight="700" fill="#204b81" text-anchor="start">Spring Core(kl-core) · Modular Monolith</text>
-<text x="360" y="470" font-size="15" font-weight="400" fill="#475569" text-anchor="start">Java 21 · 업무 원장 단일 소유 · Flyway(Core 단독) · 낙관적 잠금 · Idempotency-Key</text>
+<text x="360" y="470" font-size="15" font-weight="400" fill="#475569" text-anchor="start">Java 21 · 업무 원장 단일 소유 · Controller → Service(트랜잭션) → BLO(업무 규칙) → DAO · 낙관적 잠금 · Idempotency-Key</text>
 <rect x="360" y="500" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="376" y="529" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Identity · Organization</text>
 <text x="376" y="563.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">사번 로그인, 조직·발령 동기화, 겸직, 조직 변경 승계</text>
@@ -91,13 +91,15 @@
 <text x="376" y="959.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">승인 시 배포 예약, 조직도 대상 규칙, 색인 준비 후 부서 지식함 전달</text>
 <rect x="834" y="896" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="850" y="925" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Retrieval · Reuse</text>
-<text x="850" y="959.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">ACL 사전 필터 하이브리드 검색(FTS + pgvector, RRF), 출처, 재사용 기록</text>
+<text x="850" y="959.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">ACL 사전 필터 하이브리드 검색(FTS + pgvector, RRF) + 지식그래프</text>
+<text x="850" y="981.0500000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">확장(출처 개정이 같은 권한 조건을 통과할 때만), 출처, 재사용 기록</text>
 <rect x="360" y="1028" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="376" y="1057" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Job · outbox worker</text>
 <text x="376" y="1091.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">재시도·멱등, 게시 → 색인 → 배포 연쇄, ACL_CHANGED 이벤트</text>
 <rect x="834" y="1028" width="456" height="120" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
 <text x="850" y="1057" font-size="17" font-weight="700" fill="#20354d" text-anchor="start">Audit · Evaluation</text>
-<text x="850" y="1091.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">감사 이벤트(수정·삭제 금지), 고정 평가셋·평가 관문·롤백</text>
+<text x="850" y="1091.35" font-size="14" font-weight="400" fill="#475569" text-anchor="start">감사 이벤트(수정·삭제 금지), 후보 색인·평가 관문(권한 누출·공격</text>
+<text x="850" y="1113.05" font-size="14" font-weight="400" fill="#475569" text-anchor="start">시험)·롤백, 검색 검증 추적</text>
 <path d="M292 747 H320 V450 H342" fill="none" stroke="#8091a7" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr)"/>
 <path d="M292 946 H326 V1160 H342" fill="none" stroke="#8091a7" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr)"/>
 <rect x="1344" y="405" width="202" height="255" rx="12" fill="#fff" stroke="#a4aeba" stroke-width="1.4"/>
@@ -113,8 +115,8 @@
 <path d="M1322 747 H1344" fill="none" stroke="#8091a7" stroke-width="1.7" stroke-dasharray="5 4" marker-end="url(#arr)"/>
 <rect x="342" y="1220" width="510" height="185" rx="12" fill="#fff7e8" stroke="#bf8a36" stroke-width="1.4"/>
 <text x="358" y="1249" font-size="20" font-weight="700" fill="#20354d" text-anchor="start">PostgreSQL 16 (단일 원장)</text>
-<text x="358" y="1288.0" font-size="15" font-weight="400" fill="#475569" text-anchor="start">업무 원장 + pgvector(벡터) + FTS(키워드)</text>
-<text x="358" y="1315.25" font-size="15" font-weight="400" fill="#475569" text-anchor="start">청크에는 권한 사본 없이 acl_id만.</text>
+<text x="358" y="1288.0" font-size="15" font-weight="400" fill="#475569" text-anchor="start">업무 원장 + pgvector(벡터) + FTS(키워드) + 지식그래프(재귀 CTE)</text>
+<text x="358" y="1315.25" font-size="15" font-weight="400" fill="#475569" text-anchor="start">청크·그래프에는 권한 사본 없이 acl_id·출처 개정만.</text>
 <text x="358" y="1342.5" font-size="15" font-weight="400" fill="#475569" text-anchor="start">업무 규칙은 DB 트리거가 아니라 Core에서, DB는 선언형 제약과 감사 이력</text>
 <text x="358" y="1365.75" font-size="15" font-weight="400" fill="#475569" text-anchor="start">보호만.</text>
 <rect x="874" y="1220" width="448" height="185" rx="12" fill="#fff7e8" stroke="#bf8a36" stroke-width="1.4"/>
@@ -133,9 +135,9 @@
 <text x="534" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">분류·부서·중복 후보</text>
 <text x="534" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">제안</text>
 <rect x="676" y="1515" width="148" height="102" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
-<text x="692" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">draft</text>
-<text x="692" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">종결 결과 → 지식</text>
-<text x="692" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">초안</text>
+<text x="692" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">draft·graph</text>
+<text x="692" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">지식 초안 · 그래프</text>
+<text x="692" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">추출</text>
 <rect x="834" y="1515" width="148" height="102" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
 <text x="850" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">embed·tokenize</text>
 <text x="850" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">임베딩·검색 토큰</text>
@@ -144,19 +146,18 @@
 <text x="1008" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">Core가 넘긴 허용</text>
 <text x="1008" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">청크만</text>
 <rect x="1150" y="1515" width="148" height="102" rx="12" fill="#f5f0ff" stroke="#8658c9" stroke-width="1.4"/>
-<text x="1166" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">generate·evaluate</text>
-<text x="1166" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">허용 문맥만</text>
-<text x="1166" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">생성·평가</text>
+<text x="1166" y="1544" font-size="13" font-weight="700" fill="#20354d" text-anchor="start">generate</text>
+<text x="1166" y="1572.15" font-size="13" font-weight="400" fill="#475569" text-anchor="start">허용 문맥만, 보안</text>
+<text x="1166" y="1592.3000000000002" font-size="13" font-weight="400" fill="#475569" text-anchor="start">전제·출력 검사</text>
 <path d="M1322 1110 H1333 V1470 H1322" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
 <path d="M1322 1500 H1338 V1140 H1322" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
 <rect x="1352" y="1435" width="194" height="200" rx="12" fill="#edf8f0" stroke="#4a9662" stroke-width="1.4"/>
 <text x="1368" y="1464" font-size="18" font-weight="700" fill="#20354d" text-anchor="start">로컬 모델 런타임</text>
-<text x="1368" y="1499.9" font-size="14" font-weight="400" fill="#475569" text-anchor="start">검증 게이트웨이(HTTPS+H</text>
-<text x="1368" y="1521.6000000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">MAC)</text>
+<text x="1368" y="1499.9" font-size="14" font-weight="400" fill="#475569" text-anchor="start">게이트웨이(HTTPS+HMAC)</text>
+<text x="1368" y="1521.6000000000001" font-size="14" font-weight="400" fill="#475569" text-anchor="start">· 격리망</text>
 <text x="1368" y="1547.3000000000002" font-size="14" font-weight="400" fill="#475569" text-anchor="start">Ollama qwen3:8b ·</text>
 <text x="1368" y="1569.0000000000002" font-size="14" font-weight="400" fill="#475569" text-anchor="start">bge-m3</text>
-<text x="1368" y="1594.7000000000003" font-size="14" font-weight="400" fill="#475569" text-anchor="start">격리 네트워크 ·</text>
-<text x="1368" y="1616.4000000000003" font-size="14" font-weight="400" fill="#475569" text-anchor="start">NO_CLOUD</text>
+<text x="1368" y="1594.7000000000003" font-size="14" font-weight="400" fill="#475569" text-anchor="start">llama.cpp 재정렬(GPU)</text>
 <path d="M1322 1560 H1352" fill="none" stroke="#8091a7" stroke-width="1.7" marker-end="url(#arr)"/>
 <text x="32" y="1700" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">VOC 한 건 = 이슈 한 건 · AI는 제안, 사람이 확정</text>
 <polygon points="32,1722 170,1722 182,1786.0 170,1850 32,1850 42,1786.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
@@ -214,12 +215,11 @@
 <text x="260.0" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">② Core 권한 문맥(허용</text>
 <text x="260.0" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">acl 계산)</text>
 <polygon points="353,2395 608,2395 620,2455.0 608,2515 353,2515 363,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="486.5" y="2438.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">③ 사전 필터 하이브리드</text>
-<text x="486.5" y="2460.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">검색(PostgreSQL FTS + pgvector, 한</text>
-<text x="486.5" y="2482.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">SQL)</text>
+<text x="486.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">③ 사전 필터 검색(FTS + pgvector) +</text>
+<text x="486.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">그래프 확장(같은 권한 조건)</text>
 <polygon points="626,2395 773,2395 785,2455.0 773,2515 626,2515 636,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="705.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ Core 재검증(ID·버</text>
-<text x="705.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">전·권한)</text>
+<text x="705.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">④ 재정렬 직전</text>
+<text x="705.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">재검사(ID·버전·권한)</text>
 <polygon points="791,2395 943,2395 955,2455.0 943,2515 791,2515 801,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="873.0" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑤ 로컬 Rerank(허용</text>
 <text x="873.0" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">청크만)</text>
@@ -228,15 +228,15 @@
 <text x="1012.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">구성</text>
 <polygon points="1070,2395 1190,2395 1202,2455.0 1190,2515 1070,2515 1080,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="1136.0" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑦ 로컬 LLM</text>
-<text x="1136.0" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">생성</text>
+<text x="1136.0" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">생성(잠금 밖)</text>
 <polygon points="1208,2395 1389,2395 1401,2455.0 1389,2515 1208,2515 1218,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
-<text x="1304.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑧ 출력 검사(인용·상태,</text>
-<text x="1304.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">권한 재검사)</text>
+<text x="1304.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑧ 출력 검사(인용·규칙</text>
+<text x="1304.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">유출, 권한 재검사)</text>
 <polygon points="1407,2395 1556,2395 1568,2455.0 1556,2515 1407,2515 1417,2455.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="1487.5" y="2449.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">⑨ 답변(근거 없음</text>
 <text x="1487.5" y="2471.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">별도 처리)</text>
 <rect x="32" y="2536" width="1536" height="65" rx="12" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.4"/>
-<text x="48" y="2573" font-size="15" font-weight="400" fill="#475569" text-anchor="start">권한 변경 = 같은 트랜잭션에서 청크 acl_id 교체 → 재색인 없이 다음 질문부터 반영 · 답변 중 권한을 잃은 근거는 빼고 다시 생성(ACL_CHANGED)</text>
+<text x="48" y="2573" font-size="15" font-weight="400" fill="#475569" text-anchor="start">권한 변경 = 같은 트랜잭션에서 청크 acl_id 교체 → 재색인·그래프 재생성 없이 다음 질문부터 반영 · 답변 중 권한을 잃은 근거는 빼고 다시 생성(ACL_CHANGED)</text>
 <text x="32" y="2640" font-size="21" font-weight="700" fill="#20354d" text-anchor="start">권한 판정 · 모든 조건 AND</text>
 <polygon points="32,2662 206.75,2662 218.75,2704.0 206.75,2746 32,2746 42,2704.0" fill="#f0f5ff" stroke="#3774cf" stroke-width="1.2"/>
 <text x="125.375" y="2709.0" font-size="14" font-weight="700" fill="#334155" text-anchor="middle">① 인증·활성</text>

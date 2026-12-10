@@ -79,13 +79,13 @@ arrow('M292 316 H342');arrow('M897 316 H934');arrow('M1235 379 V405')
 # Core: authority is explicitly centralized; 10 modules.
 rect(342,405,980,775,'core')
 para(360,438,'Spring Core(kl-core) · Modular Monolith',940,23,True,'#204b81')
-para(360,470,'Java 21 · 업무 원장 단일 소유 · Flyway(Core 단독) · 낙관적 잠금 · Idempotency-Key',940,15)
+para(360,470,'Java 21 · 업무 원장 단일 소유 · Controller → Service(트랜잭션) → BLO(업무 규칙) → DAO · 낙관적 잠금 · Idempotency-Key',940,15)
 rows=[
  [('Identity · Organization',['사번 로그인, 조직·발령 동기화, 겸직, 조직 변경 승계']),('Permission · AuthorizationService',['권한 판단은 Core만. 네 지점 = 요청 필터 · 메서드 보안 AOP · 질의 사전 필터(목록·검색·RAG) · 단계별 재검사. DB는 판단하지 않음'])],
  [('Document · 문서함',['폴더 권한 상속, 객체 예외(사유), 넓히는 변경은 승인']),('Issue · 접수·분류',['VOC 한 건 = 이슈 한 건. 반입·정제, AI 분류 제안 → 같은 이슈에서 사람이 분류 확정(상태 전이), 이슈 연결(중복·관련·선행·원인)'])],
  [('Issue · 처리·종결',['메인·관련 부서 협업, 결정·조치·결과, 종결 유형 3가지(AI 지식 참조·일반 종결·종료)와 지식으로 남기기']),('Knowledge · 승인',['AI 초안, 결재선 자동 구성(협업한 부서만 합의 → 최종 승인 1명), 최종 승인 = 결과 검증 + 게시'])],
- [('Distribution',['승인 시 배포 예약, 조직도 대상 규칙, 색인 준비 후 부서 지식함 전달']),('Retrieval · Reuse',['ACL 사전 필터 하이브리드 검색(FTS + pgvector, RRF), 출처, 재사용 기록'])],
- [('Job · outbox worker',['재시도·멱등, 게시 → 색인 → 배포 연쇄, ACL_CHANGED 이벤트']),('Audit · Evaluation',['감사 이벤트(수정·삭제 금지), 고정 평가셋·평가 관문·롤백'])]
+ [('Distribution',['승인 시 배포 예약, 조직도 대상 규칙, 색인 준비 후 부서 지식함 전달']),('Retrieval · Reuse',['ACL 사전 필터 하이브리드 검색(FTS + pgvector, RRF) + 지식그래프 확장(출처 개정이 같은 권한 조건을 통과할 때만), 출처, 재사용 기록'])],
+ [('Job · outbox worker',['재시도·멱등, 게시 → 색인 → 배포 연쇄, ACL_CHANGED 이벤트']),('Audit · Evaluation',['감사 이벤트(수정·삭제 금지), 후보 색인·평가 관문(권한 누출·공격 시험)·롤백, 검색 검증 추적'])]
 ]
 for r,row in enumerate(rows):
     for c,(title,body) in enumerate(row):box(360+c*474,500+r*132,456,120,title,body,'core',ts=17,fs=14)
@@ -97,17 +97,17 @@ arrow('M1344 555 H1322',dash=True)
 arrow('M1322 747 H1344',dash=True)
 
 # Storage and internal AI execution. No AI -> DB edge.
-box(342,1220,510,185,'PostgreSQL 16 (단일 원장)',['업무 원장 + pgvector(벡터) + FTS(키워드)','청크에는 권한 사본 없이 acl_id만.','업무 규칙은 DB 트리거가 아니라 Core에서, DB는 선언형 제약과 감사 이력 보호만.'],'store',ts=20)
+box(342,1220,510,185,'PostgreSQL 16 (단일 원장)',['업무 원장 + pgvector(벡터) + FTS(키워드) + 지식그래프(재귀 CTE)','청크·그래프에는 권한 사본 없이 acl_id·출처 개정만.','업무 규칙은 DB 트리거가 아니라 Core에서, DB는 선언형 제약과 감사 이력 보호만.'],'store',ts=20)
 box(874,1220,448,185,'내부 파일 저장',['원본·정제문, 랜덤 키, ObjectStore 어댑터'],'store',ts=20)
 arrow('M585 1180 V1220');arrow('M1080 1180 V1220')
 rect(342,1435,980,200,'ai')
 para(360,1465,'FastAPI AI(kl-ai, 내부 전용)',940,22,True,'#614399')
 para(360,1495,'원장을 직접 바꾸지 않고 결과를 Core에 반환, 검색 SQL·권한 판단 안 함.',940,15)
-ai=[('parse·clean','파싱·마스킹'),('analyze·triage','분류·부서·중복 후보 제안'),('draft','종결 결과 → 지식 초안'),('embed·tokenize','임베딩·검색 토큰'),('rerank','Core가 넘긴 허용 청크만'),('generate·evaluate','허용 문맥만 생성·평가')]
+ai=[('parse·clean','파싱·마스킹'),('analyze·triage','분류·부서·중복 후보 제안'),('draft·graph','지식 초안 · 그래프 추출'),('embed·tokenize','임베딩·검색 토큰'),('rerank','Core가 넘긴 허용 청크만'),('generate','허용 문맥만, 보안 전제·출력 검사')]
 for i,(title,body) in enumerate(ai):box(360+i*158,1515,148,102,title,[body],'ai',ts=13,fs=13)
 arrow('M1322 1110 H1333 V1470 H1322')
 arrow('M1322 1500 H1338 V1140 H1322')
-box(1352,1435,194,200,'로컬 모델 런타임',['검증 게이트웨이(HTTPS+HMAC)','Ollama qwen3:8b · bge-m3','격리 네트워크 · NO_CLOUD'],'model',ts=18,fs=14)
+box(1352,1435,194,200,'로컬 모델 런타임',['게이트웨이(HTTPS+HMAC) · 격리망','Ollama qwen3:8b · bge-m3','llama.cpp 재정렬(GPU)'],'model',ts=18,fs=14)
 arrow('M1322 1560 H1352')
 
 # Flow ribbons: preserve supplied wording.
@@ -125,8 +125,8 @@ lane(2210,'공유', ['게시','두 색인 준비(FTS·벡터)','부서 지식함
 text(1568,2320,'대상 지정은 권한 부여가 아님',15,True,'#8b642b','end')
 
 lane(2373,'권한은 검색 전부터 매 전달 경계마다 다시 확인',[
-'① 인증·현재 소속','② Core 권한 문맥(허용 acl 계산)','③ 사전 필터 하이브리드 검색(PostgreSQL FTS + pgvector, 한 SQL)','④ Core 재검증(ID·버전·권한)','⑤ 로컬 Rerank(허용 청크만)','⑥ 문맥 구성','⑦ 로컬 LLM 생성','⑧ 출력 검사(인용·상태, 권한 재검사)','⑨ 답변(근거 없음 별도 처리)'],height=120,widths=[135,174,267,159,164,103,132,193,161])
-box(32,2536,1536,65,'', ['권한 변경 = 같은 트랜잭션에서 청크 acl_id 교체 → 재색인 없이 다음 질문부터 반영 · 답변 중 권한을 잃은 근거는 빼고 다시 생성(ACL_CHANGED)'],'core',ts=1,fs=15)
+'① 인증·현재 소속','② Core 권한 문맥(허용 acl 계산)','③ 사전 필터 검색(FTS + pgvector) + 그래프 확장(같은 권한 조건)','④ 재정렬 직전 재검사(ID·버전·권한)','⑤ 로컬 Rerank(허용 청크만)','⑥ 문맥 구성','⑦ 로컬 LLM 생성(잠금 밖)','⑧ 출력 검사(인용·규칙 유출, 권한 재검사)','⑨ 답변(근거 없음 별도 처리)'],height=120,widths=[135,174,267,159,164,103,132,193,161])
+box(32,2536,1536,65,'', ['권한 변경 = 같은 트랜잭션에서 청크 acl_id 교체 → 재색인·그래프 재생성 없이 다음 질문부터 반영 · 답변 중 권한을 잃은 근거는 빼고 다시 생성(ACL_CHANGED)'],'core',ts=1,fs=15)
 
 lane(2640,'권한 판정 · 모든 조건 AND',[
 '① 인증·활성','② 역할 행위(RBAC)','③ 상태 허용','④ 보안등급(clearance ≥ 등급)','⑤ 업무 범위(부서·고객·프로젝트)','⑥ ALLOW 존재(직접 또는 폴더 상속)','⑦ 출처 의존(복수 출처 교집합)','⑧ 시간 경계(valid_until)'],height=84)
