@@ -14,6 +14,7 @@ import java.util.UUID;
 import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.Source;
 import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.core.job.DocumentIndexJob.PendingTokens;
 import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
@@ -127,21 +128,25 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 .param("kind", knowledge ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
                 .param("key", (publish ? "content-index:" : "candidate-index:") + source.pipeline() + ":" + job.id())
                 .param("event", job.id()).query(UUID.class).single();
+        // [S063] A Kiwi pipeline leaves search_tokens empty: KeywordTokenScheduler fills them outside this transaction
+        // and only then marks the keyword index READY, so the revision is not searched with untokenized text.
+        boolean kiwi = jdbc.sql("select chunk_config ->> 'keyword' = 'kiwi' from ops.pipeline_versions where id = :pipeline")
+                .param("pipeline", source.pipeline()).query(Boolean.class).optional().orElse(null) == Boolean.TRUE;
         jdbc.sql("""
                 insert into knowledge.chunks
                     (id, index_revision_id, ordinal, text, text_hash, source_locator,
                      pipeline_run_id, acl_id, policy_epoch, search_tokens)
                 select c.id, :revision, c.ordinal, c.text, sha256(convert_to(c.text, 'UTF8')),
-                       c.locator, :run, :acl, :epoch, c.text
+                       c.locator, :run, :acl, :epoch, case when :kiwi then null else c.text end
                 from jsonb_to_recordset(cast(:chunks as jsonb)) as c(id uuid, ordinal int, text text, locator jsonb)
                 on conflict (index_revision_id, ordinal) do nothing
                 """).param("chunks", json.writeValueAsString(chunks)).param("revision", revision)
-                .param("run", run).param("acl", source.acl()).param("epoch", source.epoch()).update();
+                .param("run", run).param("acl", source.acl()).param("epoch", source.epoch()).param("kiwi", kiwi).update();
         boolean vectorReady = writeVectors(source.pipeline(), chunks);
         jdbc.sql("""
-                update knowledge.index_revisions set keyword_state = 'READY', vector_state = :vector, chunk_count = :count
+                update knowledge.index_revisions set keyword_state = :keyword, vector_state = :vector, chunk_count = :count
                  where id = :revision
-                """).param("revision", revision).param("count", chunks.size())
+                """).param("revision", revision).param("count", chunks.size()).param("keyword", kiwi ? "WRITING" : "READY")
                 .param("vector", vectorReady ? "READY" : "PENDING").update();
         if (!publish) supersedeOlderCandidates(revision, source.pipeline(), knowledge ? null : job.document(), source.version());
         else if (knowledge) publishKnowledge(source.version(), revision);
@@ -234,6 +239,40 @@ class DocumentIndexDaoImpl implements DocumentIndexDao {
                 .query((row, i) -> new Chunk(row.getObject(1, UUID.class), row.getInt(2), row.getString(3), Map.of()))
                 .list();
         return Optional.of(new PendingVectors(revision.get()[0], model.get(), chunks));
+    }
+
+    @Override
+    public Optional<PendingTokens> nextPendingTokens(List<UUID> skipped) {
+        var revision = jdbc.sql("""
+                select i.id from knowledge.index_revisions i
+                 where i.keyword_state = 'WRITING' and i.superseded_at is null
+                   and not (i.id = any(cast(:skipped as uuid[])))
+                 order by i.created_at, i.id limit 1
+                """).param("skipped", skipped.toArray(UUID[]::new)).query(UUID.class).optional();
+        if (revision.isEmpty()) return Optional.empty();
+        var chunks = jdbc.sql("""
+                select id, ordinal, text from knowledge.chunks where index_revision_id = :revision order by ordinal
+                """).param("revision", revision.get())
+                .query((row, i) -> new Chunk(row.getObject(1, UUID.class), row.getInt(2), row.getString(3), Map.of()))
+                .list();
+        return Optional.of(new PendingTokens(revision.get(), chunks));
+    }
+
+    @Override
+    public boolean completeTokens(PendingTokens pending, Map<UUID, String> tokens) {
+        // Same guard as vectors: a revision superseded while Kiwi ran keeps its state and is not searched.
+        var updated = jdbc.sql("""
+                update knowledge.index_revisions set keyword_state = 'READY'
+                 where id = :revision and keyword_state = 'WRITING' and superseded_at is null
+                """).param("revision", pending.revision()).update();
+        if (updated == 1) {
+            jdbc.sql("""
+                    update knowledge.chunks c set search_tokens = entry.value
+                      from jsonb_each_text(cast(:rows as jsonb)) as entry
+                     where c.index_revision_id = :revision and c.id = cast(entry.key as uuid)
+                    """).param("revision", pending.revision()).param("rows", json.writeValueAsString(tokens)).update();
+        }
+        return updated == 1;
     }
 
     @Override

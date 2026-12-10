@@ -170,6 +170,18 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
     }
 
     @Override
+    public Tokens tokenize(List<String> texts) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(RERANK_DEADLINE), UUID.randomUUID());
+        data.put("texts", texts);
+        var result = send("/internal/tokenize", data, Tokens.class);
+        if (result.analyzer() == null || !result.analyzer().startsWith("kiwi-") || result.tokens() == null
+                || result.tokens().size() != texts.size() || result.tokens().stream().anyMatch(java.util.Objects::isNull)) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result;
+    }
+
+    @Override
     public ExtractedGraph extract(String text) {
         var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
         data.put("ontology_version", ONTOLOGY_VERSION);

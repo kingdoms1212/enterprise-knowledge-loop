@@ -25,4 +25,8 @@ public final class DocumentIndexJob {
     /** An index revision whose chunks still need model vectors (see VectorBackfillScheduler). */
     public record PendingVectors(UUID revision, EmbeddingModel model, List<Chunk> chunks) {
     }
+
+    /** [S063] Chunks of a Kiwi pipeline revision waiting for keyword tokens. */
+    public record PendingTokens(UUID revision, List<Chunk> chunks) {
+    }
 }

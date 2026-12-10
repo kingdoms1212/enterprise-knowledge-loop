@@ -27,6 +27,9 @@ if ($Dummy) {
     # 게이트웨이 키 목록의 첫 키(key_id=base64)를 쓴다
     $env:EKL_LLM_GATEWAY_KEY = (Read-EnvValue "$root\llm\runtime\.env" "EKL_GW_KEYS").Split(",")[0]
 }
+# [S063] 2026-12-10 Kiwi(kiwipiepy)는 Windows ARM64 배포 파일이 없어 x64 파이썬(Anaconda)에서 도우미로 띄운다
+$kiwiPython = "$env:USERPROFILE\anaconda3\python.exe"
+if (-not $env:EKL_KIWI_PYTHON -and (Test-Path $kiwiPython)) { $env:EKL_KIWI_PYTHON = $kiwiPython }
 $env:PYTHONPATH = "$PSScriptRoot\.venv\deps;$PSScriptRoot"
 Set-Location $PSScriptRoot
 # uvicorn은 로그를 stderr로 쓴다. Windows PowerShell 5.1이 이를 오류로 보고 멈추지 않게 한다.

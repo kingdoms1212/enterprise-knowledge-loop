@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.job.DocumentIndexJob.Chunk;
+import com.ekl.core.job.DocumentIndexJob.PendingTokens;
 import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.job.DocumentIndexJob.Source;
 import com.ekl.core.job.DocumentOutboxJob;
@@ -25,6 +26,11 @@ public interface DocumentIndexDao {
                            boolean publish);
     /** The organization's active pipeline version, if any. */
     Optional<UUID> activePipeline(UUID organization);
+
+    /** [S063] The oldest revision of a Kiwi pipeline whose chunks still need keyword tokens. */
+    Optional<PendingTokens> nextPendingTokens(List<UUID> skipped);
+
+    boolean completeTokens(PendingTokens pending, Map<UUID, String> tokens);
     void retireKnowledge(UUID version);
     Optional<PendingVectors> nextPendingVectors(List<UUID> skipped);
     boolean completeVectors(PendingVectors pending, Map<UUID, String> vectors);

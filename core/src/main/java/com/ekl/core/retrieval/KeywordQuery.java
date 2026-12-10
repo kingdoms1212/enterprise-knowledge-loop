@@ -42,6 +42,22 @@ public final class KeywordQuery {
         return terms.isEmpty() ? null : String.join(" | ", new ArrayList<>(terms));
     }
 
+    /**
+     * [S063] The keyword query from analyzer tokens of the question (Kiwi morphemes, space separated), built the same
+     * way: letters and digits only, two characters or more (or a number), OR-ed prefix terms.
+     */
+    public static String ofTokens(String tokens) {
+        var terms = new LinkedHashSet<String>();
+        var words = WORD.matcher(tokens.toLowerCase(Locale.ROOT));
+        while (words.find() && terms.size() < MAX_TERMS) {
+            var term = words.group();
+            if (term.codePointCount(0, term.length()) >= 2 || term.chars().allMatch(Character::isDigit)) {
+                terms.add(term + ":*");
+            }
+        }
+        return terms.isEmpty() ? null : String.join(" | ", new ArrayList<>(terms));
+    }
+
     static String stem(String word) {
         if (!HANGUL.matcher(word).matches()) return word;
         for (var particle : PARTICLES) {

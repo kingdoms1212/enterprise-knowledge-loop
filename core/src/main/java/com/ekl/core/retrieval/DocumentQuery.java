@@ -41,8 +41,12 @@ public final class DocumentQuery {
 
     public record Hit(UUID chunk, UUID revision, UUID resource, String type, UUID version, UUID acl, long policyRevision,
                       int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady,
-                      Integer keywordRank, Integer vectorRank, Integer graphHops) {
-        /** [S061] Found by following the knowledge graph from a search hit (graphHops: 1 = shares an entity). */
+                      Integer keywordRank, Integer vectorRank, Integer graphHops, String graphLink) {
+        /**
+         * [S061] Found by following the knowledge graph from a search hit (graphHops: 1 = shares an entity).
+         * [S062] graphLink names how it is linked ("seed title → entity"), for the reranker only. Both names come from
+         * resources that passed the same search filter; the link is never sent to the LLM or recorded.
+         */
         public boolean fromGraph() {
             return graphHops != null;
         }
@@ -103,7 +107,11 @@ public final class DocumentQuery {
     }
 
     /** reranker: model name served by the AI service, or null to use the rule-based order. */
-    public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker) {
+    /** keyword: how the pipeline builds its keyword index ("kiwi" = Kiwi morphemes, otherwise the chunk text). */
+    public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker, String keyword) {
+        public boolean kiwi() {
+            return "kiwi".equals(keyword);
+        }
     }
 
     /**

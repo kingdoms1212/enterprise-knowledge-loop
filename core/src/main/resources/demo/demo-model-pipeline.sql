@@ -18,3 +18,11 @@ VALUES ('90000000-0000-0000-0000-0000000000a4', 'demo-v2-model', '{}',
     '90000000-0000-0000-0000-0000000000a2', '90000000-0000-0000-0000-0000000000a3', 'content-search-v1',
     'demo-v2-model', sha256('ekl-demo-pipeline-v2-model'))
 ON CONFLICT DO NOTHING;
+-- [S063] 2026-12-10 Same models, keyword index from Kiwi morphemes (the AI service's /internal/tokenize).
+INSERT INTO ops.pipeline_versions (id, code, parser_config, chunk_config, embedding_model_id, reranker_model_id,
+    generation_model_id, prompt_id, index_namespace, config_hash)
+VALUES ('90000000-0000-0000-0000-0000000000a5', 'demo-v3-kiwi', '{}',
+    '{"max_chars":1000,"keyword":"kiwi"}', '90000000-0000-0000-0000-0000000000a1',
+    '90000000-0000-0000-0000-0000000000a2', '90000000-0000-0000-0000-0000000000a3', 'content-search-v1',
+    'demo-v3-kiwi', sha256('ekl-demo-pipeline-v3-kiwi'))
+ON CONFLICT DO NOTHING;

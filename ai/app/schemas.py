@@ -82,6 +82,16 @@ class RerankResponse(BaseModel):
     scores: list[float]
 
 
+# [S063] 2026-12-10 Kiwi 형태소 키워드 토큰
+class TokenizeRequest(InternalRequest):
+    texts: list[str] = Field(min_length=1, max_length=64)
+
+
+class TokenizeResponse(BaseModel):
+    analyzer: str
+    tokens: list[str]
+
+
 # [S061] 2026-12-10 GraphRAG 엔티티·관계 추출
 class ExtractGraphRequest(InternalRequest):
     ontology_version: Literal["issue-graph-v1"]

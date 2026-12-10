@@ -26,9 +26,10 @@ from .gateway_client import ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, TextGenerator
 from .config import generator_from_env, graph_extractor_from_env, retrieval_from_env
 from .graph import ONTOLOGY_VERSION, GraphExtractor, RuleGraphExtractor
+from .morph import MAX_TEXT as MAX_MORPH_TEXT, MorphUnavailable, morph_from_env
 from .parsing import MAX_INPUT
 from .schemas import (EmbedRequest, EmbedResponse, ExtractGraphRequest, ExtractGraphResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
-                      ParseResponse, RerankRequest, RerankResponse)
+                      ParseResponse, RerankRequest, RerankResponse, TokenizeRequest, TokenizeResponse)
 from .retrieval import Embedder, Reranker
 
 MAX_REQUEST = ((MAX_INPUT + 2) // 3) * 4 + 65_536
@@ -68,7 +69,8 @@ class GenerationSlots:
 
 def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None = None, *,
                generation_concurrency: int = 1, generation_queue: int = 4, embedder: Embedder | None = None,
-               reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None) -> FastAPI:
+               reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None,
+               morph=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
     graph_extractor = graph_extractor if graph_extractor is not None else RuleGraphExtractor()
@@ -247,6 +249,21 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
         log.info("reranked request=%s model=%s count=%d", payload.request_id, reranker.model, len(scores))
         return {"model": reranker.model, "scores": scores}
 
+    # [S063] 2026-12-10 Kiwi 형태소 토큰: 키워드 색인과 질문을 같은 규칙으로
+    @app.post("/internal/tokenize", response_model=TokenizeResponse)
+    def tokenize(payload: TokenizeRequest):
+        validate_envelope(payload)
+        if morph is None:
+            raise HTTPException(503, "MODEL_UNAVAILABLE")
+        if any(len(text) > MAX_MORPH_TEXT for text in payload.texts):
+            raise HTTPException(422, "INVALID_REQUEST")
+        try:
+            tokens = morph.tokenize(payload.texts)
+        except MorphUnavailable:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        log.info("tokenized request=%s analyzer=%s count=%d", payload.request_id, morph.analyzer, len(tokens))
+        return {"analyzer": morph.analyzer, "tokens": tokens}
+
     # [S061] 2026-12-10 GraphRAG 추출. 생성 모델을 쓰므로 생성과 같은 대기열을 나눠 쓴다(질문이 밀리지 않게 대기는 짧게)
     @app.post("/internal/extract-graph", response_model=ExtractGraphResponse, response_model_by_alias=True)
     def extract_graph(payload: ExtractGraphRequest):
@@ -278,4 +295,5 @@ def main() -> FastAPI:
     return create_app(signing.parse_keys(os.environ.get("EKL_AI_SIGNING_KEY", "")), generator_from_env(),
                       generation_concurrency=int(os.environ.get("EKL_AI_GENERATION_CONCURRENCY", "1")),
                       generation_queue=int(os.environ.get("EKL_AI_GENERATION_QUEUE", "4")),
-                      embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env())
+                      embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env(),
+                      morph=morph_from_env())

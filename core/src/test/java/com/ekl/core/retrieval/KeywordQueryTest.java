@@ -16,6 +16,14 @@ class KeywordQueryTest {
     }
 
     @Test
+    void kiwiTokensBecomePrefixTermsWithoutDuplicatesOrSingleSyllables() {
+        // [S063] tokens from the AI service for "결제 오류 E7731이 나면 PG 인증서 만료를"
+        assertThat(KeywordQuery.ofTokens("결제 오류 e 7731 나 pg 인증 서 만료 e7731 pg"))
+                .isEqualTo("결제:* | 오류:* | 7731:* | pg:* | 인증:* | 만료:* | e7731:*");
+        assertThat(KeywordQuery.ofTokens("서 & |")).isNull();
+    }
+
+    @Test
     void keepsShortNounsAndNumbersAndDropsOperators() {
         assertThat(KeywordQuery.stem("회의")).isEqualTo("회의");
         assertThat(KeywordQuery.stem("직원")).isEqualTo("직원");

@@ -72,12 +72,18 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final ObjectProvider<RetrievalModelPort> retrievalModels;
     private final TextEmbedding embedding;
     private final int graphDepth;
+    private final boolean graphLink;
+    private final boolean graphSlot;
 
     DocumentQueryBloImpl(LoginService login, AuthorizationService authorization, DocumentQueryDao dao, CommandService commands,
                          ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
-                         TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth) {
+                         TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth,
+                         @Value("${ekl.retrieval.graph-link:true}") boolean graphLink,
+                         @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot) {
         if (graphDepth < -1 || graphDepth > 2) throw new IllegalArgumentException("ekl.retrieval.graph-depth must be -1..2");
         this.graphDepth = graphDepth;
+        this.graphLink = graphLink;
+        this.graphSlot = graphSlot;
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -121,7 +127,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         // keyword-only search, shown to the user as degraded.
         var vector = filter.isEmpty() ? null : embedding.query(pipeline.model(), question);
         trace.stage("embed");
-        var keywords = KeywordQuery.of(question);
+        var keywords = keywords(pipeline, question);
         var retrieved = filter.isEmpty() ? List.<Hit>of() : dao.search(filter, keywords, pipeline, vector, 20);
         trace.stage("search");
         retrieved = withGraph(false, filter, pipeline, keywords, retrieved);
@@ -215,7 +221,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         var filter = authorization.searchFilter(subject);
         if (filter.isEmpty()) return new Ranked(List.of(), List.of(), "NONE", true);
         var vector = embedding.query(pipeline.model(), question);
-        var keywords = KeywordQuery.of(question);
+        var keywords = keywords(pipeline, question);
         var retrieved = withGraph(true, filter, pipeline, keywords,
                 dao.searchPipelineIndex(filter, keywords, pipeline, vector, 20));
         if (retrieved.isEmpty()) return new Ranked(retrieved, List.of(), vector == null ? "FTS" : "HYBRID_RULE", vector == null);
@@ -288,6 +294,23 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     /**
+     * [S063] A pipeline that indexed chunks as Kiwi morphemes is searched with the question's morphemes. When the
+     * analyzer is not reachable the particle-stripping query is used; it still matches most morpheme tokens by prefix.
+     */
+    private String keywords(Pipeline pipeline, String question) {
+        var port = pipeline.kiwi() ? retrievalModels.getIfAvailable() : null;
+        if (port != null) {
+            try {
+                var keywords = KeywordQuery.ofTokens(port.tokenize(List.of(question)).tokens().get(0));
+                if (keywords != null) return keywords;
+            } catch (AiCallFailure failure) {
+                // fall through to the rule-based query
+            }
+        }
+        return KeywordQuery.of(question);
+    }
+
+    /**
      * GraphRAG: adds resources linked to the search hits through the knowledge graph, after the search and before
      * rerank, so the reranker decides whether they belong in the context. The graph query uses the same filter as
      * the search; a candidate also passes the same per-hit checks as every other one before any text leaves Core.
@@ -313,7 +336,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
      */
     private List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
                                 List<Hit> retrieved, List<Hit> hits) {
-        if (graphDepth < 0 || hits.isEmpty() || hits.stream().anyMatch(Hit::fromGraph)) return hits;
+        if (!graphSlot || graphDepth < 0 || hits.isEmpty() || hits.stream().anyMatch(Hit::fromGraph)) return hits;
         var neighbor = dao.graphNeighbors(pipelineIndex, filter, pipeline, List.of(hits.get(0).revision()), keywords,
                 graphDepth, 1);
         if (neighbor.isEmpty()) return hits;
@@ -335,7 +358,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (port == null) return null;
         List<Double> scores;
         try {
-            scores = port.rerank(model, question, candidates.stream().map(Hit::text).toList());
+            scores = port.rerank(model, question, candidates.stream().map(this::rerankText).toList());
         } catch (AiCallFailure failure) {
             return null;
         }
@@ -346,6 +369,15 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 .toList();
         trace.reranked(ordered, score);
         return diversify(ordered, limit);
+    }
+
+    /**
+     * [S062] A graph candidate is scored with the link that brought it ("연결: 결제 오류 기록 → PG 인증서 만료"), so the
+     * reranker can see why a runbook that never repeats the question's words belongs to it. Only the reranker reads
+     * this line; the LLM context and the records keep the chunk text alone.
+     */
+    private String rerankText(Hit hit) {
+        return graphLink && hit.graphLink() != null ? "연결: " + hit.graphLink() + "\n" + hit.text() : hit.text();
     }
 
     /** Development fallback: how many question words a chunk contains. */

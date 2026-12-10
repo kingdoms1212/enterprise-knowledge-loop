@@ -13,4 +13,13 @@ public interface RetrievalModelPort {
 
     /** One score per document, in the order given. A higher score is more relevant. */
     List<Double> rerank(String model, String query, List<String> documents);
+
+    /**
+     * [S063] Keyword tokens (Kiwi morphemes) for each text, in order: chunks when a pipeline indexes with Kiwi, and
+     * the question when it searches that index. analyzer names the analyzer and its version ("kiwi-0.25.1").
+     */
+    Tokens tokenize(List<String> texts);
+
+    record Tokens(String analyzer, List<String> tokens) {
+    }
 }

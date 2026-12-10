@@ -207,7 +207,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 : "(select cast(:org as uuid) as organization_id, cast(:version as uuid) as pipeline_version_id) p"
                   + " join ops.pipeline_versions version on version.id = p.pipeline_version_id";
         return jdbc.sql("""
-                select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim, m.name, m.runtime, r.name
+                select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim, m.name, m.runtime, r.name,
+                       version.chunk_config ->> 'keyword'
                 """ + " from " + source + "\n" + """
                   left join iam.policy_epoch e on e.organization_id = p.organization_id
                   left join ops.model_versions r on r.id = version.reranker_model_id and r.role = 'RERANKER'
@@ -223,7 +224,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .query((row, index) -> {
                     var model = row.getObject(3, UUID.class);
                     return new Pipeline(row.getObject(1, UUID.class), row.getLong(2), model == null ? null
-                            : new EmbeddingModel(model, row.getString(5), row.getString(6), row.getInt(4)), row.getString(7));
+                            : new EmbeddingModel(model, row.getString(5), row.getString(6), row.getInt(4)), row.getString(7),
+                            row.getString(8));
                 }).optional();
     }
 
@@ -326,7 +328,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
                 row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14),
-                row.getObject(15, Integer.class), row.getObject(16, Integer.class), null)).list();
+                row.getObject(15, Integer.class), row.getObject(16, Integer.class), null, null)).list();
     }
 
     @Override
@@ -337,7 +339,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 with recursive eligible as (
                 """ + (pipelineIndex ? PIPELINE_ELIGIBLE : ELIGIBLE) + """
                 ), mentioned as (
-                    select distinct m.entity_id from knowledge.graph_mentions m
+                    select distinct m.entity_id, m.index_revision_id as seed_revision from knowledge.graph_mentions m
                       join eligible e on e.revision_id = m.index_revision_id
                      where m.index_revision_id = any(cast(:seeds as uuid[]))
                 ), seed_entities as (
@@ -345,9 +347,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                     -- ("모델 응답 지연" / "임베딩 모델 응답 지연") counts as the same entity when one name key contains
                     -- the other (4 characters or more). A cause in one record is the problem a runbook starts from, so
                     -- SYMPTOM and CAUSE match each other. Only names, never text, are compared.
-                    select entity_id from mentioned
+                    -- via: the entity as the seed resource names it, for the link the reranker reads.
+                    select entity_id, seed_revision, entity_id as via from mentioned
                     union
-                    select other.id from mentioned s
+                    select other.id, s.seed_revision, s.entity_id from mentioned s
                       join knowledge.graph_entities seed on seed.id = s.entity_id
                       join knowledge.graph_entities other on other.organization_id = seed.organization_id
                        and (other.entity_type = seed.entity_type
@@ -359,16 +362,19 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                     select r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
                       join eligible e on e.revision_id = r.index_revision_id
                      where r.organization_id = :org and r.valid_to is null
-                ), walk(entity_id, depth) as (
-                    select entity_id, 0 from seed_entities
+                ), walk(entity_id, depth, seed_revision, via) as (
+                    select entity_id, 0, seed_revision, via from seed_entities
                     union all
-                    select case when w.entity_id = ed.a then ed.b else ed.a end, w.depth + 1
+                    select case when w.entity_id = ed.a then ed.b else ed.a end, w.depth + 1, w.seed_revision, w.via
                       from walk w join edges ed on w.entity_id = ed.a or w.entity_id = ed.b
                      where w.depth < :depth
                 ) cycle entity_id set looped using visited, reached as (
-                    select entity_id, min(depth) as depth from walk group by entity_id
+                    select distinct on (entity_id) entity_id, depth, seed_revision, via from walk
+                     order by entity_id, depth, seed_revision, via
                 ), targets as (
-                    select m.index_revision_id as revision_id, min(r.depth) as depth, count(*) as shared
+                    select m.index_revision_id as revision_id, min(r.depth) as depth, count(*) as shared,
+                           (array_agg(r.seed_revision order by r.depth, r.seed_revision))[1] as seed_revision,
+                           (array_agg(r.via order by r.depth, r.seed_revision))[1] as via
                       from knowledge.graph_mentions m join reached r on r.entity_id = m.entity_id
                       join eligible e on e.revision_id = m.index_revision_id
                      where not (m.index_revision_id = any(cast(:seeds as uuid[])))
@@ -377,8 +383,11 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 )
                 select c.id, i.revision_id, i.resource_id, i.resource_type, i.version_id, i.acl_id,
                        i.policy_revision, i.version_no, i.title, (c.source_locator ->> 'page')::integer,
-                       (c.source_locator ->> 'paragraph')::integer, c.text, i.vector_ready, t.depth + 1
+                       (c.source_locator ->> 'paragraph')::integer, c.text, i.vector_ready, t.depth + 1,
+                       s.title || ' → ' || v.name
                   from targets t join eligible i on i.revision_id = t.revision_id
+                  join eligible s on s.revision_id = t.seed_revision
+                  join knowledge.graph_entities v on v.id = t.via
                   cross join lateral (
                     select ch.* from knowledge.chunks ch
                      where ch.index_revision_id = i.revision_id and ch.acl_id = i.acl_id
@@ -395,7 +404,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
                 row.getObject(11, Integer.class), row.getString(12), 0f, row.getBoolean(13), null, null,
-                row.getInt(14))).list();
+                row.getInt(14), row.getString(15))).list();
     }
 
     @Override
