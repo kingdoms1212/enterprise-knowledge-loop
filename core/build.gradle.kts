@@ -35,12 +35,25 @@ configurations.configureEach {
 }
 
 val migrations = layout.projectDirectory.dir("../db/migration")
+// [S064] Without the private migrations (public repository, or -PtestSchema), tests run on the one-file test schema.
+val privateMigrations = migrations.asFile.isDirectory && !project.hasProperty("testSchema")
+tasks.processTestResources {
+    if (!privateMigrations) {
+        from("src/test/schema") {
+            include("V*__*.sql")
+            into("db/migration")
+        }
+    }
+}
 tasks.processResources {
-    from(migrations) {
-        include("V*__*.sql")
-        into("db/migration")
+    if (privateMigrations) {
+        from(migrations) {
+            include("V*__*.sql")
+            into("db/migration")
+        }
     }
     doFirst {
+        if (!privateMigrations) return@doFirst
         val versions = migrations.asFile.listFiles().orEmpty()
             .mapNotNull { Regex("V(\\d+)__.+\\.sql").matchEntire(it.name)?.groupValues?.get(1)?.toInt() }
             .toSet()
@@ -52,6 +65,7 @@ tasks.processResources {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("ekl.privateMigrations", privateMigrations.toString())
     inputs.files(fileTree("../db") { include("smoke_test*.sql") })
     inputs.file("../infra/db/init-ekl.sh")
 }

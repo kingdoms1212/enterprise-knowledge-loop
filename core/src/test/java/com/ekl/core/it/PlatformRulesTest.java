@@ -26,8 +26,10 @@ class PlatformRulesTest extends IntegrationTestBase {
         var history = DATABASE.execInContainer("psql", "-U", "postgres", "-d", "ekl", "-Atc",
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
-        assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(
-                java.util.stream.IntStream.rangeClosed(1, 35).mapToObj(Integer::toString).toList());
+        // [S064] The public test schema is the same result applied as one script (V35).
+        var expected = Boolean.parseBoolean(System.getProperty("ekl.privateMigrations", "true"))
+                ? java.util.stream.IntStream.rangeClosed(1, 35).mapToObj(Integer::toString).toList() : List.of("35");
+        assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(expected);
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",
                 Boolean.class)).isFalse();
@@ -37,6 +39,9 @@ class PlatformRulesTest extends IntegrationTestBase {
 
     @Test
     void restoredSqlSmokeTestsPass() throws Exception {
+        // [S064] The smoke scripts live with the private migrations (db/); the public test schema has neither.
+        org.junit.jupiter.api.Assumptions.assumeTrue(Boolean.parseBoolean(System.getProperty("ekl.privateMigrations", "true"))
+                && Files.isDirectory(ROOT.resolve("db")), "private db/ smoke scripts are not present");
         // Scripts up to V28 check the VOC/Case schema they were written for; V29 (issue model, ADR18) has its own.
         var legacy = smokeDatabase(SMOKE_DATABASE, "28");
         var current = smokeDatabase(SMOKE_DATABASE + "_current", null);

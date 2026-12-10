@@ -56,7 +56,7 @@ com.ekl
 
 ## DB 마이그레이션
 
-Flyway로 적용합니다. 마이그레이션 V1~V35는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
+Flyway로 적용합니다. 마이그레이션 V1~V35는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. 공개 저장소의 시험은 그 결과를 한 파일로 만든 시험용 스키마(`src/test/schema/`)를 씁니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
 
 ## 실행
 
@@ -89,7 +89,7 @@ cd core
 
 ## 시험
 
-`./gradlew test` (Docker 필요). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
+`./gradlew test` (Docker 필요). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
 
 | 시험 | 확인하는 것 |
 |---|---|

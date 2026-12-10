@@ -3,7 +3,7 @@
 EKL은 한 PC에서 업무 Core, 내부 AI 서비스, 로컬 LLM 런타임, DB, Web을 모두 띄워 시연·검증했습니다.
 이 문서는 **검증한 환경**과, 같은 구성을 **다른 Windows·Linux PC에서 세우는 방법**을 정리합니다.
 
-> **공개 범위**: 이 저장소는 개인 포트폴리오로, 코드 구성과 설계를 보여 주는 용도입니다. 기본 DB 스키마(`db/`: 마이그레이션 V1~V35와 스키마 점검 SQL)와 상세 기획서는 공개하지 않으므로 저장소만으로는 Core를 빌드하거나 통합 시험을 돌릴 수 없습니다. 아래 절차는 비공개 자료를 가진 환경 기준이며, 검증 결과는 README의 측정값과 실행 화면으로 확인할 수 있습니다.
+> **공개 범위**: 이 저장소는 개인 포트폴리오로, 코드 구성과 설계를 보여 주는 용도입니다. 기본 DB 스키마(`db/`: 마이그레이션 V1~V35와 스키마 점검 SQL)와 상세 기획서는 공개하지 않습니다. 대신 시험용 스키마(`core/src/test/schema/`, 마이그레이션 결과를 한 파일로 만든 것)가 있어 저장소만으로도 Core 통합 시험을 돌릴 수 있습니다. 실행용 JAR를 만들려면 비공개 마이그레이션이 필요하고, 아래 기동 절차는 그 환경 기준이며, 검증 결과는 README의 측정값과 실행 화면으로 확인할 수 있습니다.
 
 ## 1. 검증한 환경과 그 때문에 생긴 제약
 
@@ -125,7 +125,7 @@ GPU가 없거나 모델을 받기 어려우면 AI 서비스를 더미 모드로 
 
 | 대상 | 명령 | 필요한 것 |
 |---|---|---|
-| Core 통합 시험 | `cd core && ./gradlew test` | JDK 21, Docker (Testcontainers가 `pgvector/pgvector:0.8.1-pg16`을 임시로 띄움), 비공개 `db/` |
+| Core 통합 시험 | `cd core && ./gradlew test` | JDK 21, Docker (Testcontainers가 `pgvector/pgvector:0.8.1-pg16`을 임시로 띄움). `db/`가 없으면 시험용 스키마로 돌고 스키마 점검 SQL 시험은 건너뜀 (`-PtestSchema`로 강제) |
 | AI 서비스 | `cd ai && python -m pytest -q tests` | Python 의존성 (`requirements.lock`) |
 | 게이트웨이 | `cd llm/gateway && python -m pytest -q tests` | |
 | Web 화면 (모의 API) | `cd web && npx playwright test e2e/web.spec.ts` | Node.js, Playwright Chromium |
