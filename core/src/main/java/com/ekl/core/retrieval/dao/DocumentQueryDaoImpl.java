@@ -382,7 +382,9 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   cross join lateral (
                     select ch.* from knowledge.chunks ch
                      where ch.index_revision_id = i.revision_id and ch.acl_id = i.acl_id
-                     order by ts_rank(ch.search_tsv, to_tsquery('simple', cast(:keywords as text))) desc, ch.ordinal
+                     -- A heading alone says nothing a reader can act on: prefer a body paragraph.
+                     order by length(ch.text) < 30, ts_rank(ch.search_tsv, to_tsquery('simple', cast(:keywords as text))) desc,
+                              ch.ordinal
                      limit 1) c
                  order by t.depth, t.shared desc, c.id
                 """;

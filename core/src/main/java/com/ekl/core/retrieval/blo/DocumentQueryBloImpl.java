@@ -140,8 +140,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, trace);
         trace.stage("rerank");
         if (reranked != null) config = "HYBRID_MODEL";
-        var hits = reranked != null ? reranked
-                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+        var hits = graphSlot(false, filter, pipeline, keywords, retrieved, reranked != null ? reranked
+                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK));
         boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
                 || (pipeline.reranker() != null && reranked == null);
         if (!stillAllowed(actor, session, hits)) {
@@ -220,8 +220,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                 dao.searchPipelineIndex(filter, keywords, pipeline, vector, 20));
         if (retrieved.isEmpty()) return new Ranked(retrieved, List.of(), vector == null ? "FTS" : "HYBRID_RULE", vector == null);
         var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, new Trace());
-        var hits = reranked != null ? reranked
-                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK);
+        var hits = graphSlot(true, filter, pipeline, keywords, retrieved, reranked != null ? reranked
+                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK));
         var config = reranked != null ? "HYBRID_MODEL" : vector == null ? "FTS" : "HYBRID_RULE";
         boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
                 || (pipeline.reranker() != null && reranked == null);
@@ -303,6 +303,27 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         var merged = new ArrayList<>(retrieved);
         neighbors.stream().filter(hit -> chunks.add(hit.chunk())).forEach(merged::add);
         return List.copyOf(merged);
+    }
+
+    /**
+     * Multi-hop context: the reranker scores each chunk against the question alone, so a resource that is only linked
+     * to the best evidence (a runbook for the cause the top hit names) ranks low. When no graph candidate made the
+     * context, the graph neighbour of the top hit takes the last place. Only a candidate already in {@code retrieved}
+     * is used, so it went through the same filter and is checked again with the rest before any text is sent.
+     */
+    private List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
+                                List<Hit> retrieved, List<Hit> hits) {
+        if (graphDepth < 0 || hits.isEmpty() || hits.stream().anyMatch(Hit::fromGraph)) return hits;
+        var neighbor = dao.graphNeighbors(pipelineIndex, filter, pipeline, List.of(hits.get(0).revision()), keywords,
+                graphDepth, 1);
+        if (neighbor.isEmpty()) return hits;
+        var revision = neighbor.get(0).revision();
+        var candidate = retrieved.stream().filter(hit -> hit.fromGraph() && hit.revision().equals(revision)).findFirst();
+        if (candidate.isEmpty()) return hits;
+        // With a single hit the neighbour is added beside it; otherwise it takes the lowest place.
+        var slotted = new ArrayList<>(hits.size() < 2 ? hits : hits.subList(0, hits.size() - 1));
+        slotted.add(candidate.get());
+        return List.copyOf(slotted);
     }
 
     /**
