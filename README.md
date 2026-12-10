@@ -268,7 +268,7 @@ LLM이 문서 속 지시에 속지 않게 만드는 것은 큰 모델도 완전�
 
 | 영역 | 구성 |
 |---|---|
-| 업무 Core | Java 21 / Spring Boot, Modular Monolith, Flyway, Testcontainers 통합 시험 |
+| 업무 Core | Java 21 / Spring Boot, Modular Monolith(Controller → Service → BLO → DAO, 모듈 사이는 Service로만), Flyway, Testcontainers 통합 시험 |
 | AI Service | Python / FastAPI, 내부 전용(파싱·분류 제안·임베딩·재정렬·생성) |
 | 데이터·검색 | PostgreSQL 16 하나에 업무 원장 + pgvector(HNSW) + FTS, RRF 결합 |
 | 로컬 모델 | Ollama(qwen3:8b, bge-m3), llama.cpp CUDA(bge-reranker-v2-m3), sha256 검증 반입, WSL2 Docker GPU 컨테이너 |

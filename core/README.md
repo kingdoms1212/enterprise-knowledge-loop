@@ -56,8 +56,7 @@ com.ekl
 
 ## DB 마이그레이션
 
-Flyway로 적용합니다. V1~V21은 저장소 루트 `db/migration/`(비공개, 공개 저장소에 없음), V22 이후는 `src/main/resources/db/migration/`에 있고,
-빌드가 두 곳을 합쳐 JAR에 넣습니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
+Flyway로 적용합니다. 마이그레이션 V1~V34는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
 
 ## 실행
 
