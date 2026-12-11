@@ -1,6 +1,7 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
 # [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+# [S064] 2026-12-11 생성 서버 여러 대 주소와 용량 설정값
 import asyncio
 import base64
 import json
@@ -12,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from gateway import signing
-from gateway.app import Config, Limiter, Model, Rejected, create_app, parse_keys
+from gateway.app import Config, Limiter, Model, Rejected, create_app, parse_keys, parse_upstreams
 
 SECRET = b"k" * 32
 KEY = "test-1"
@@ -201,3 +202,36 @@ def test_rerank_without_a_configured_server_is_unavailable(upstream):
         response, _ = signed(test_client, "/api/rerank", rerank_body())
     assert (response.status_code, response.json()["detail"]) == (503, "RERANK_UNAVAILABLE")
     assert not upstream.calls
+
+
+def test_one_upstream_by_default_and_several_are_used_in_turn():
+    assert parse_upstreams("http://ollama:11434/") == ["http://ollama:11434"]
+    hosts = []
+
+    def record(request):
+        hosts.append(request.url.host)
+        return httpx.Response(200, json={"message": {"role": "assistant", "content": "답"}, "done": True})
+    app = create_app(config(upstream="http://gpu-a:11434, http://gpu-b:11434"), httpx.MockTransport(record))
+    with TestClient(app) as test_client:
+        for _ in range(3):
+            assert signed(test_client, "/api/chat", chat_body())[0].status_code == 200
+    assert hosts == ["gpu-a", "gpu-b", "gpu-a"]
+
+
+@pytest.mark.parametrize("raw", ["", "ollama:11434", "http://a:1/api"])
+def test_bad_upstream_addresses_are_refused_at_start(raw):
+    with pytest.raises(ValueError):
+        create_app(config(upstream=raw))
+
+
+def test_capacity_comes_from_settings(monkeypatch, tmp_path):
+    registry = tmp_path / "registry.json"
+    registry.write_text(json.dumps({"models": []}), encoding="utf-8")
+    monkeypatch.setenv("EKL_GW_KEYS", KEY + "=" + base64.b64encode(SECRET).decode())
+    monkeypatch.setenv("EKL_GW_REGISTRY", str(registry))
+    for name, value in {"CHAT_CONCURRENCY": "4", "CHAT_QUEUE": "32", "EMBED_CONCURRENCY": "6", "EMBED_QUEUE": "16",
+                        "RERANK_CONCURRENCY": "3", "RERANK_QUEUE": "12", "QUEUE_WAIT_SECONDS": "5"}.items():
+        monkeypatch.setenv("EKL_GW_" + name, value)
+    loaded = Config.from_env()
+    assert (loaded.chat_concurrency, loaded.chat_queue, loaded.embed_concurrency, loaded.embed_queue,
+            loaded.rerank_concurrency, loaded.rerank_queue, loaded.queue_wait_seconds) == (4, 32, 6, 16, 3, 12, 5.0)

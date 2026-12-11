@@ -1,6 +1,7 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S039] 2026-12-02 로컬 LLM 격리 런타임과 검증 게이트웨이
 # [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+# [S064] 2026-12-11 동시 처리·대기열 전부 설정값으로, 생성 서버 여러 대 주소 받기(기본 1대)
 """Verification gateway in front of Ollama (LLM security strategy 5).
 
 Ollama has no authentication, so it lives on an internal network with no published port and this gateway is the only
@@ -16,7 +17,7 @@ import logging
 import os
 import re
 import time
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -75,13 +76,44 @@ class Config:
 
     @staticmethod
     def from_env() -> "Config":
-        return Config(keys=parse_keys(os.environ.get("EKL_GW_KEYS", "")),
-                      models=load_registry(Path(os.environ.get("EKL_GW_REGISTRY", "/etc/ekl/registry.json"))),
-                      upstream=os.environ.get("EKL_GW_UPSTREAM", "http://ollama:11434"),
-                      rerank_upstream=os.environ.get("EKL_GW_RERANK_UPSTREAM", ""),
-                      chat_concurrency=int(os.environ.get("EKL_GW_CHAT_CONCURRENCY", "1")),
-                      chat_queue=int(os.environ.get("EKL_GW_CHAT_QUEUE", "4")),
-                      max_predict=int(os.environ.get("EKL_GW_MAX_PREDICT", "2048")))
+        """Every capacity number is a setting: one GPU today, a server with more GPUs or hosts needs only new values."""
+        env = os.environ.get
+        return Config(keys=parse_keys(env("EKL_GW_KEYS", "")),
+                      models=load_registry(Path(env("EKL_GW_REGISTRY", "/etc/ekl/registry.json"))),
+                      upstream=env("EKL_GW_UPSTREAM", "http://ollama:11434"),
+                      rerank_upstream=env("EKL_GW_RERANK_UPSTREAM", ""),
+                      chat_concurrency=int(env("EKL_GW_CHAT_CONCURRENCY", "1")),
+                      chat_queue=int(env("EKL_GW_CHAT_QUEUE", "4")),
+                      embed_concurrency=int(env("EKL_GW_EMBED_CONCURRENCY", "2")),
+                      embed_queue=int(env("EKL_GW_EMBED_QUEUE", "8")),
+                      rerank_concurrency=int(env("EKL_GW_RERANK_CONCURRENCY", "1")),
+                      rerank_queue=int(env("EKL_GW_RERANK_QUEUE", "8")),
+                      queue_wait_seconds=float(env("EKL_GW_QUEUE_WAIT_SECONDS", "30")),
+                      max_predict=int(env("EKL_GW_MAX_PREDICT", "2048")))
+
+
+def parse_upstreams(raw: str) -> list[str]:
+    """`http://a:11434[,http://b:11434]`. One address (the default) behaves exactly as before."""
+    addresses = [part.strip().rstrip("/") for part in raw.split(",") if part.strip()]
+    if not addresses or any(not re.fullmatch(r"https?://[^/\s]+", item) for item in addresses):
+        raise ValueError("EKL_GW_UPSTREAM must be http(s)://host:port[,http(s)://host:port]")
+    return addresses
+
+
+class UpstreamPool:
+    """Ollama servers for chat, embed and version. Picks them in turn; with one server it is always that one.
+
+    Only the seam for a bigger deployment: no health checks or weights. With N servers, raise EKL_GW_CHAT_CONCURRENCY
+    to the total number of generations they can run at once.
+    """
+
+    def __init__(self, clients: list[httpx.AsyncClient]):
+        self.clients, self.turn = clients, 0
+
+    def pick(self) -> httpx.AsyncClient:
+        client = self.clients[self.turn % len(self.clients)]
+        self.turn += 1
+        return client
 
 
 def parse_keys(raw: str) -> dict[str, bytes]:
@@ -146,6 +178,7 @@ class Limiter:
 def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     if not config.keys:
         raise ValueError("EKL_GW_KEYS is required")
+    upstreams = parse_upstreams(config.upstream)
     nonces = NonceStore(config.nonce_capacity)
     limiters = {"/api/chat": Limiter(config.chat_concurrency, config.chat_queue, config.queue_wait_seconds),
                 "/api/embed": Limiter(config.embed_concurrency, config.embed_queue, config.queue_wait_seconds),
@@ -158,8 +191,10 @@ def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        async with httpx.AsyncClient(base_url=config.upstream, transport=transport, follow_redirects=False) as client:
-            app.state.client = client
+        async with AsyncExitStack() as stack:
+            app.state.pool = UpstreamPool([await stack.enter_async_context(
+                httpx.AsyncClient(base_url=address, transport=transport, follow_redirects=False))
+                for address in upstreams])
             yield
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -267,7 +302,7 @@ def create_app(config: Config, transport: httpx.AsyncBaseTransport | None = None
 
     async def forward(request: Request, path: str, key_id: str, nonce: str, payload: dict | None) -> Response:
         started = time.monotonic()
-        client: httpx.AsyncClient = request.app.state.client
+        client: httpx.AsyncClient = request.app.state.pool.pick()
         try:
             if payload is None:
                 upstream = await client.get(targets[path], timeout=timeouts[path])

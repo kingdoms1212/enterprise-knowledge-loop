@@ -61,7 +61,7 @@ services:
     user: "10001:10001"              # 이미지 안 전용 사용자. gateway.key는 이 사용자만 읽는다
     env_file: .env                    # EKL_GW_KEYS (git 제외)
     environment:
-      EKL_GW_UPSTREAM: http://ollama:11434
+      EKL_GW_UPSTREAM: http://ollama:11434   # [S064] 서버가 여럿이면 쉼표로 나열(차례로 보냄). 용량 설정은 llm/README 7-2
       EKL_GW_RERANK_UPSTREAM: http://reranker:8080
       EKL_GW_CHAT_QUEUE: "8"           # [S059] 재정렬이 빨라져 생성 요청이 몰린다. 동시 생성은 1건 그대로, 대기만 4 → 8
       EKL_GW_REGISTRY: /etc/ekl/registry.json

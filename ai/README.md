@@ -46,6 +46,7 @@ Core에는 `EKL_AI_ENABLED=true`, `EKL_AI_BASE_URL=https://127.0.0.1:8001`, `EKL
 | `EKL_LLM_GATEWAY_KEY` | (MODEL 필수) | 게이트웨이 서명 키 `key_id=base64` |
 | `EKL_LLM_GENERATION_MODEL` | registry의 첫 GENERATION | `llm/models/registry.json`에 있는 이름만 허용합니다 |
 | `EKL_AI_GENERATION_CONCURRENCY` / `_QUEUE` | `1` / `4` | 동시 생성 수와 대기열. 넘치면 바로 503 `GENERATION_BUSY` |
+| `EKL_AI_RETRIEVAL_CONCURRENCY` / `_QUEUE` | `2` / `8` | 임베딩·재정렬 요청의 동시 처리 수와 대기열 |
 
 ## 보안 동작
 

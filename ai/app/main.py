@@ -3,6 +3,7 @@
 # [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 # [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 # [S060] 2026-12-09 계약 형식은 schemas.py, 환경 설정은 config.py로 분리
+# [S064] 2026-12-11 검색 모델 동시 처리·대기열도 설정값으로
 import base64
 import binascii
 from collections import OrderedDict
@@ -68,7 +69,8 @@ class GenerationSlots:
 
 
 def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None = None, *,
-               generation_concurrency: int = 1, generation_queue: int = 4, embedder: Embedder | None = None,
+               generation_concurrency: int = 1, generation_queue: int = 4,
+               retrieval_concurrency: int = 2, retrieval_queue: int = 8, embedder: Embedder | None = None,
                reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None,
                morph=None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -80,7 +82,7 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
     header_nonces: OrderedDict[str, float] = OrderedDict()
     parser_slots = BoundedSemaphore(2)
     generation_slots = GenerationSlots(generation_concurrency, generation_queue)
-    retrieval_slots = GenerationSlots(2, 8)
+    retrieval_slots = GenerationSlots(retrieval_concurrency, retrieval_queue)
 
     def reject(status: int, code: str) -> JSONResponse:
         return JSONResponse({"detail": code}, status)
@@ -295,5 +297,7 @@ def main() -> FastAPI:
     return create_app(signing.parse_keys(os.environ.get("EKL_AI_SIGNING_KEY", "")), generator_from_env(),
                       generation_concurrency=int(os.environ.get("EKL_AI_GENERATION_CONCURRENCY", "1")),
                       generation_queue=int(os.environ.get("EKL_AI_GENERATION_QUEUE", "4")),
+                      retrieval_concurrency=int(os.environ.get("EKL_AI_RETRIEVAL_CONCURRENCY", "2")),
+                      retrieval_queue=int(os.environ.get("EKL_AI_RETRIEVAL_QUEUE", "8")),
                       embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env(),
                       morph=morph_from_env())

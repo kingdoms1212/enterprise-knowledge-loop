@@ -147,6 +147,23 @@ Core ──HTTPS + HMAC(키 A)──▶ AI 서비스 127.0.0.1:8001 ──HTTPS 
 - 모델 파일은 `~/ekl-llm/rerank/`에 둔다. `registry.json`의 RERANKER 항목(`file.sha256`)과 다르면 `llm.sh up`이 멈춘다(`llm.sh rerank-check`). 원본: huggingface.co/gpustack/bge-reranker-v2-m3-GGUF
 - 실측: 문서 4개 재정렬 145ms, bge-m3 임베딩 5문장 1.2초(첫 적재 35초).
 
+## 7-2. 처리 용량 설정 (2026-12-11)
+
+동시 생성 1건·대기 8건은 GPU 한 장이라서 정한 값이다. 코드에 박힌 숫자는 없고 모두 환경 변수라, 서버급에서는 값만 바꾸면 된다.
+
+| 위치 | 환경 변수 | 기본값 | 뜻 |
+|---|---|---|---|
+| 게이트웨이 | `EKL_GW_UPSTREAM` | `http://ollama:11434` | 생성·임베딩 서버 주소. 쉼표로 여러 대를 주면 차례로 보낸다(기본 1대는 지금과 같음) |
+| 게이트웨이 | `EKL_GW_RERANK_UPSTREAM` | (없음) | 재정렬 서버 주소 |
+| 게이트웨이 | `EKL_GW_CHAT_CONCURRENCY` / `_CHAT_QUEUE` | `1` / `4` (compose는 대기 `8`) | 동시 생성 수 / 대기열 |
+| 게이트웨이 | `EKL_GW_EMBED_CONCURRENCY` / `_EMBED_QUEUE` | `2` / `8` | 임베딩 동시 수 / 대기열 |
+| 게이트웨이 | `EKL_GW_RERANK_CONCURRENCY` / `_RERANK_QUEUE` | `1` / `8` | 재정렬 동시 수 / 대기열 |
+| 게이트웨이 | `EKL_GW_QUEUE_WAIT_SECONDS` | `30` | 대기열에서 기다리는 최대 시간. 넘으면 503 |
+| AI 서비스 | `EKL_AI_GENERATION_CONCURRENCY` / `_QUEUE` | `1` / `4` (`run.ps1`은 대기 `8`) | AI 서비스 쪽 생성 칸. 게이트웨이 값과 같게 맞춘다 |
+| AI 서비스 | `EKL_AI_RETRIEVAL_CONCURRENCY` / `_QUEUE` | `2` / `8` | 임베딩·재정렬 칸 |
+
+예: 생성 서버(GPU) 4대라면 `EKL_GW_UPSTREAM=http://gpu1:11434,...,http://gpu4:11434`, 동시 생성을 게이트웨이·AI 서비스 모두 `4`로, 대기열은 `16` 정도로 올린다. 게이트웨이의 여러 대 지원은 차례로 나눠 보내는 것까지만 있고, 서버 상태 확인이나 가중치는 없다. 운영에서 그게 필요하면 앞단 부하 분산기 주소 하나를 `EKL_GW_UPSTREAM`에 넣으면 된다.
+
 ## 8. git에 올리지 않는 것
 
 GitHub는 파일 하나 100MB 제한이 있고, 비밀 값은 저장소에 두지 않는다. 아래는 저장소 밖이나 `.gitignore`에 두고, 6장의 재현 스크립트가 다시 만든다.
