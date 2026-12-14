@@ -3,6 +3,8 @@
 > **Human-Verified Enterprise AI Knowledge Platform**
 > 권한(ACL)을 검색 안에서 먼저 거는 로컬 LLM RAG, 그리고 업무 결과를 사람이 검증한 지식으로 되돌리는 고리
 
+**📝 개발 기록** · [블로그에서 보기](https://kingdoms1212.tistory.com/category/%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8/%5BEKL%5D%20%EC%97%94%ED%84%B0%ED%94%84%EB%9D%BC%EC%9D%B4%EC%A6%88%20%EC%A7%80%EC%8B%9D%20%EC%88%9C%ED%99%98%20%EC%8B%9C%EC%8A%A4%ED%85%9C)
+
 `enterprise-knowledge-loop`(EKL)는 사내 문서와 VOC 처리 과정에서 생기는 의견·판단·조치·결과를
 사람이 검증한 기업 지식으로 바꾸고, 사용자의 **현재 권한 범위 안에서만** AI가 검색·답변에 쓰도록 하는
 Enterprise AI Knowledge Platform입니다. 외부 AI API는 쓰지 않고, 모든 모델은 사내(로컬) GPU에서 돕니다.
@@ -396,7 +398,3 @@ enterprise-knowledge-loop/
 > AI는 사용자의 현재 권한 안에서만 일하고,
 > 판단은 사람이 확정하며,
 > 검증된 결과만 기업의 공식 지식이 됩니다.
-
----
-
-**개발 기록** · [블로그에서 보기](https://kingdoms1212.tistory.com/category/%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8/%5BEKL%5D%20%EC%97%94%ED%84%B0%ED%94%84%EB%9D%BC%EC%9D%B4%EC%A6%88%20%EC%A7%80%EC%8B%9D%20%EC%88%9C%ED%99%98%20%EC%8B%9C%EC%8A%A4%ED%85%9C)
