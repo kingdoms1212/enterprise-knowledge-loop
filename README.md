@@ -396,3 +396,7 @@ enterprise-knowledge-loop/
 > AI는 사용자의 현재 권한 안에서만 일하고,
 > 판단은 사람이 확정하며,
 > 검증된 결과만 기업의 공식 지식이 됩니다.
+
+---
+
+**개발 기록** · [블로그에서 보기](https://kingdoms1212.tistory.com/category/%ED%94%84%EB%A1%9C%EC%A0%9D%ED%8A%B8/%5BEKL%5D%20%EC%97%94%ED%84%B0%ED%94%84%EB%9D%BC%EC%9D%B4%EC%A6%88%20%EC%A7%80%EC%8B%9D%20%EC%88%9C%ED%99%98%20%EC%8B%9C%EC%8A%A4%ED%85%9C)
