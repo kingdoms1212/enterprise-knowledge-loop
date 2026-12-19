@@ -95,7 +95,7 @@ Linux에서는 WSL 경계가 없어 더 단순합니다. `local-stack.ps1`이 �
    set -a; . infra/.env; set +a
    EKL_DB_PORT=55432 docker compose -p ekl-local -f infra/compose.core.yaml up -d --wait
    ```
-   세션은 DB가 아니라 Redis에 둡니다. Redis는 TLS로만 받고(`rediss://`), Core는 관리 명령(CONFIG 등)이 막힌 ACL 사용자 `ekl_core`로 붙습니다. 세션 만료 알림(`notify-keyspace-events Egx`)은 Redis 서버 쪽에서 켭니다(`infra/redis/entrypoint.sh`). 저장은 하지 않으므로 Redis를 다시 띄우면 모두 다시 로그인합니다.
+   세션은 DB가 아니라 Redis에 둡니다. Redis는 TLS로만 받고(`rediss://`), Core는 관리·위험 명령(CONFIG, FLUSHALL, KEYS 등)이 막힌 ACL 사용자 `ekl_core`로 붙습니다. 세션 만료 알림(`notify-keyspace-events Egx`)은 Redis 서버 쪽에서 켭니다(`infra/redis/entrypoint.sh`). 저장은 하지 않으므로 Redis를 다시 띄우면 모두 다시 로그인합니다.
 5. AI 서비스 (새 터미널):
    ```bash
    cd ai && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.lock

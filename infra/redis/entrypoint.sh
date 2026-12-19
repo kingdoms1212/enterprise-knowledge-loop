@@ -4,7 +4,7 @@
 set -eu
 : "${EKL_REDIS_PASSWORD:?Set EKL_REDIS_PASSWORD}"
 hash=$(printf %s "$EKL_REDIS_PASSWORD" | sha256sum | cut -d' ' -f1)
-printf 'user default off\nuser ekl_core on #%s ~ekl:* &* +@all -@admin\n' "$hash" > /tmp/users.acl
+printf 'user default off\nuser ekl_core on #%s ~ekl:* &* +@all -@admin -@dangerous\n' "$hash" > /tmp/users.acl
 unset EKL_REDIS_PASSWORD
 exec redis-server --port 0 --tls-port 6379 \
   --tls-cert-file /tls/redis.crt --tls-key-file /tls/redis.key --tls-ca-cert-file /tls/ca.crt \
