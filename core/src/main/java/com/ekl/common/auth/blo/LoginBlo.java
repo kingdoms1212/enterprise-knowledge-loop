@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 package com.ekl.common.auth.blo;
 
 import java.util.List;
@@ -20,4 +21,7 @@ public interface LoginBlo {
     List<AssignmentSummary> assignments(String sessionId, UUID accountId);
 
     SessionContext selectAssignment(String sessionId, UUID accountId, UUID assignmentId, long expectedRevision);
+
+    /** Marks the sessions of everyone assigned to the department for a database check on their next request. */
+    int recheckDepartment(UUID departmentId);
 }

@@ -63,3 +63,6 @@ desktop.ini
 # ── 로컬 LLM 런타임 비밀: 서명 키
 /llm/runtime/.env
 /llm/runtime/compose.debug.yaml
+
+# 비밀값·인증서: 개발용 Redis TLS (infra/redis/certs.sh가 만듦)
+/infra/redis/tls/

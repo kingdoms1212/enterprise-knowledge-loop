@@ -74,25 +74,23 @@ cd core
 | `EKL_BLOB_ROOT` | 원본 파일·VOC 원문 보관 경로 (기본 `var/blobs`) |
 | `EKL_AI_ENABLED`, `EKL_AI_BASE_URL`, `EKL_AI_SIGNING_KEY`, `EKL_AI_CA_FILE` | AI 서비스 연결 (HTTPS, HMAC 서명 키, CA) |
 | `EKL_DEMO_ENABLED`, `EKL_DEMO_PASSWORD` | 개발용 시연 조직 생성 (운영에서는 끔) |
-| `EKL_CLUSTER_*` | 서버 여러 대 설정. 기본 꺼짐(한 대, 세션은 DB). Redis 구현은 아직 없어서 켜면 기동이 멈춤. 목록은 아래 |
+| `EKL_REDIS_HOST`, `EKL_REDIS_PORT`, `EKL_REDIS_USERNAME`, `EKL_REDIS_PASSWORD`, `EKL_REDIS_SSL` | 세션 저장소 Redis (기본 `127.0.0.1:6379`, 사용자 `ekl_core`, TLS 켬. 주소 한 줄(URL) 방식은 사용자·비밀번호 설정을 덮어써서 쓰지 않음). CA는 `SPRING_SSL_BUNDLE_PEM_REDIS_TRUSTSTORE_CERTIFICATE`·`SPRING_DATA_REDIS_SSL_BUNDLE=redis` |
+| `EKL_SESSION_RECHECK` | 세션 안의 부서·발령을 DB로 다시 확인하는 주기 (기본 `30s`, `0s`면 요청마다). 아래 |
+| `EKL_CLUSTER_*` | 서버 여러 대 조율(잠금·생성 칸·처리 중 표시). 기본 꺼짐. Redis 구현은 아직 없어서 켜면 기동이 멈춤. 목록은 아래 |
+
+### 세션 (2026-12-20, Redis)
+
+세션은 DB가 아니라 Redis에 둡니다(Spring Session Data Redis, 계정별로 세션을 찾을 수 있는 indexed 방식). 로그인할 때 조직·재직·발령(세션 문맥)을 세션 안에 같이 넣어서, 요청마다 DB를 거치지 않습니다. DB에는 `EKL_SESSION_RECHECK`(기본 30초)마다 한 번만 "계정·재직·발령이 아직 유효한지"를 확인합니다. Core가 부서를 폐지하면 그 부서 사람들의 세션은 다음 요청에서 바로 다시 확인합니다. 인사 연동처럼 DB에 직접 쓰는 변경은 최대 재확인 주기만큼 늦게 반영됩니다. 예전 세션 표(`iam.http_sessions`, `iam.session_contexts`)는 V36에서 지웠습니다.
 
 ### 서버 여러 대(N중화) 설정 (2026-12-20, 자리만)
 
-`framework/cluster/`에 서버끼리 같이 써야 하는 기능 네 가지의 인터페이스가 있습니다: 이름 잠금(`ClusterLocks`), 서버 전체 기준 칸 세기(`ClusterPermits`, 예: 생성 동시 1·대기 8), 짧은 "처리 중" 표시(`ClusterMarks`), 모든 서버에 보내는 알림(`ClusterEvents`, 예: 권한이 바뀐 사람의 세션 캐시 지우기). 지금은 한 프로세스 안에서 동작하는 `LocalCluster`만 있고 업무 코드에는 아직 연결하지 않았습니다. 메모리 저장소는 Redis로 정했습니다(TLS·사용자 권한을 무료판에서 지원).
+`framework/cluster/`에 서버끼리 같이 써야 하는 기능 네 가지의 인터페이스가 있습니다: 이름 잠금(`ClusterLocks`), 서버 전체 기준 칸 세기(`ClusterPermits`, 예: 생성 동시 1·대기 8), 짧은 "처리 중" 표시(`ClusterMarks`), 모든 서버에 보내는 알림(`ClusterEvents`, 예: 권한이 바뀐 사람의 세션 캐시 지우기). 지금은 한 프로세스 안에서 동작하는 `LocalCluster`만 있고 업무 코드에는 아직 연결하지 않았습니다. 메모리 저장소는 Redis로 정했습니다(TLS·사용자 권한을 무료판에서 지원). 세션과 같은 `spring.data.redis` 연결을 씁니다.
 
 | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|
 | `EKL_CLUSTER_ENABLED` | `false` | 끄면 아래 값과 무관하게 한 대 동작 |
-| `EKL_CLUSTER_PROVIDER` | `local` | `local` \| `redis` |
+| `EKL_CLUSTER_PROVIDER` | `local` | `local` \| `redis` (Redis 구현은 다음 단계) |
 | `EKL_CLUSTER_NODE_ID` | (호스트+프로세스) | 서버 이름 |
-| `EKL_CLUSTER_REDIS_URL` | | `rediss://host:6379`, 여러 대는 쉼표 |
-| `EKL_CLUSTER_REDIS_USERNAME` / `_PASSWORD` | | Redis 사용자(ACL) |
-| `EKL_CLUSTER_REDIS_SSL` / `_CA_FILE` | `true` / | 세션이 오가므로 TLS 기본 켬 |
-| `EKL_CLUSTER_REDIS_DATABASE` / `_KEY_PREFIX` | `0` / `ekl:` | |
-| `EKL_CLUSTER_REDIS_CONNECT_TIMEOUT` / `_COMMAND_TIMEOUT` | `2s` / `2s` | |
-| `EKL_CLUSTER_SESSION_STORE` | `jdbc` | 세션 저장소 `jdbc`(지금) \| `redis` |
-| `EKL_CLUSTER_SESSION_CONTEXT_CACHE_TTL` | `0s` | 부서·권한을 서버가 다시 읽지 않고 쓰는 시간. `0s`는 요청마다 읽기(지금) |
-| `EKL_CLUSTER_SESSION_INVALIDATION_CHANNEL` | `ekl:session-context` | 권한 변경 알림 채널 |
 | `EKL_CLUSTER_LOCK_LEASE` | `300s` | 잠금 주인이 죽었을 때 풀리는 시간 |
 | `EKL_CLUSTER_GENERATION_PERMITS` / `_QUEUE` / `_MAX_WAIT` / `_LEASE` | `1` / `8` / `30s` / `300s` | 서버 전체 생성 칸 |
 | `EKL_CLUSTER_QUERY_DEDUP` | `0s` | 같은 사람·같은 질문 연타 막기. `0s`는 끔 |

@@ -71,6 +71,7 @@ class SearchFilterEquivalenceTest {
         registry.add("spring.flyway.user", () -> "ekl_owner");
         registry.add("spring.flyway.password", () -> "test-owner");
         registry.add("ekl.blob-root", () -> blobRoot.toString());
+        com.ekl.core.it.TestRedis.register(registry);
     }
 
     @Autowired

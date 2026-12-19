@@ -21,5 +21,8 @@ abstract class IntegrationTestBase extends FlowSupport {
         registry.add("spring.flyway.password", () -> "test-owner");
         registry.add("ekl.blob-root", () -> blobRoot.toString());
         registry.add("ekl.gate.lock-timeout", () -> "1s");
+        TestRedis.register(registry);
+        // Every request checks the database, so tests that change rows directly see the effect at once.
+        registry.add("ekl.session.recheck", () -> "0s");
     }
 }

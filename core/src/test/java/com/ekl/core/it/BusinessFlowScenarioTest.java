@@ -58,6 +58,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class BusinessFlowScenarioTest extends IntegrationTestBase {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.session.FindByIndexNameSessionRepository<? extends org.springframework.session.Session> sessionRepository;
     private AccessSteps access;
     private IssueSteps issues;
     private RetrievalSteps retrievalSteps;
@@ -145,8 +147,13 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             assertThat(authRequest(client, "PUT", "/api/v1/sessions/current/assignment",
                     assignmentBody.formatted(loginFixtureId(41)), authenticatedCookie, authenticatedCsrf)
                     .statusCode()).isEqualTo(409);
-            assertThat(jdbc.queryForObject("select assignment_id from iam.session_contexts where account_id = ?",
-                    UUID.class, accountId)).isEqualTo(loginFixtureId(42));
+            // [S066] The session context is in the Redis session, not in a database table.
+            var meAfterSwitch = authRequest(client, "GET", "/api/v1/me", null, authenticatedCookie, null);
+            assertThat(JSON.readTree(meAfterSwitch.body()).get("assignmentId").asString())
+                    .isEqualTo(loginFixtureId(42).toString());
+            assertThat(sessionRepository.findByPrincipalName(accountId.toString())).hasSize(1);
+            assertThat(jdbc.queryForObject("select to_regclass('iam.http_sessions') is null and to_regclass('iam.session_contexts') is null",
+                    Boolean.class)).isTrue();
 
             var noRole = authRequest(client, "GET", documentPath, null, authenticatedCookie, null);
             assertThat(noRole.statusCode()).isEqualTo(404);
@@ -208,8 +215,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
                     .statusCode()).isEqualTo(401);
             assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null,
                     authenticatedCookie, authenticatedCsrf).statusCode()).isEqualTo(204);
-            assertThat(jdbc.queryForObject("select count(*) from iam.session_contexts where account_id = ?",
-                    Integer.class, accountId)).isZero();
+            assertThat(sessionRepository.findByPrincipalName(accountId.toString())).isEmpty();
 
             var secondCsrf = csrf(client, null);
             var autoSelected = authRequest(client, "POST", "/api/v1/sessions", loginJson.replace("00042", "00043"),
@@ -220,8 +226,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             var secondCookie = cookie(autoSelected);
             assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null,
                     secondCookie, csrf(client, secondCookie)).statusCode()).isEqualTo(204);
-            assertThat(jdbc.queryForObject("select count(*) from iam.session_contexts where account_id = ?",
-                    Integer.class, loginFixtureId(22))).isZero();
+            assertThat(sessionRepository.findByPrincipalName(loginFixtureId(22).toString())).isEmpty();
 
             assertThat(documents.findReadable(loginFixtureId(1), null)).isEmpty();
             assertThat(logs.messages).anyMatch(line -> line.contains("method=authenticate outcome=SUCCESS")

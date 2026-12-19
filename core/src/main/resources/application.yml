@@ -14,11 +14,28 @@ spring:
     password: ${EKL_DB_OWNER_PASSWORD}
     default-schema: public
     fail-on-missing-locations: true
+  # Sessions live in Redis, never in PostgreSQL (review/retrospective/2026-12-20-session-store-problems.md): no database
+  # round trip per request, and a database leak exposes no session ids. The session also carries the session context
+  # (organization, employment, assignment), so the session filter does not query the database on every request.
   session:
-    jdbc:
-      table-name: iam.http_sessions
-      initialize-schema: never
-      flush-mode: immediate
+    data:
+      redis:
+        namespace: ${EKL_SESSION_NAMESPACE:ekl:session}
+        repository-type: indexed       # sessions of one account can be found and ended (forced sign-out)
+        flush-mode: immediate          # a session exists in Redis as soon as it is created (sign-in stores its context)
+        # The Core Redis user is not allowed CONFIG. Enable expiry events on the Redis server instead:
+        # notify-keyspace-events Egx (docs/setup).
+        configure-action: ${EKL_SESSION_REDIS_CONFIGURE_ACTION:none}
+  data:
+    redis:
+      host: ${EKL_REDIS_HOST:127.0.0.1}
+      port: ${EKL_REDIS_PORT:6379}
+      username: ${EKL_REDIS_USERNAME:ekl_core}
+      password: ${EKL_REDIS_PASSWORD:}
+      ssl:
+        enabled: ${EKL_REDIS_SSL:true}
+      timeout: ${EKL_REDIS_TIMEOUT:2s}
+      connect-timeout: ${EKL_REDIS_CONNECT_TIMEOUT:2s}
   mvc:
     problemdetails:
       enabled: true
@@ -41,27 +58,19 @@ ekl:
   demo:
     enabled: ${EKL_DEMO_ENABLED:false}
     password: ${EKL_DEMO_PASSWORD:}
-  # Several Core servers (review/cluster/n-redundancy-review-2026-12-20.md). Off: one server, sessions in PostgreSQL,
-  # all coordination in this process, exactly as before. Only the local implementation exists yet; turning Redis on
-  # stops startup until it is built.
+  # Sessions (spring.session above) are shared through Redis already. This block is the rest of running several Core
+  # servers (review/cluster/n-redundancy-review-2026-12-20.md): named locks, generation slots, in-progress marks.
+  # Off: all of that stays in this process, as before. Only the local implementation exists yet; turning the Redis
+  # provider on stops startup until it is built. It uses the spring.data.redis connection.
+  session:
+    # How long a server reuses the session context stored in the session before checking in the database that the
+    # account, employment and assignment are still valid. Changes made by Core clear it at once; this only bounds how
+    # late a change written straight into the database (HR sync) is noticed. 0s: check on every request.
+    recheck: ${EKL_SESSION_RECHECK:30s}
   cluster:
     enabled: ${EKL_CLUSTER_ENABLED:false}
     provider: ${EKL_CLUSTER_PROVIDER:local}              # local | redis
     node-id: ${EKL_CLUSTER_NODE_ID:}                     # empty: host name and process id
-    redis:
-      url: ${EKL_CLUSTER_REDIS_URL:}                     # rediss://host:6379 (several nodes: comma separated)
-      username: ${EKL_CLUSTER_REDIS_USERNAME:}           # Redis ACL user
-      password: ${EKL_CLUSTER_REDIS_PASSWORD:}
-      ssl: ${EKL_CLUSTER_REDIS_SSL:true}                 # sessions travel through Redis: TLS on by default
-      ca-file: ${EKL_CLUSTER_REDIS_CA_FILE:}
-      database: ${EKL_CLUSTER_REDIS_DATABASE:0}
-      key-prefix: ${EKL_CLUSTER_REDIS_KEY_PREFIX:ekl:}
-      connect-timeout: ${EKL_CLUSTER_REDIS_CONNECT_TIMEOUT:2s}
-      command-timeout: ${EKL_CLUSTER_REDIS_COMMAND_TIMEOUT:2s}
-    session:
-      store: ${EKL_CLUSTER_SESSION_STORE:jdbc}           # jdbc (today) | redis
-      context-cache-ttl: ${EKL_CLUSTER_SESSION_CONTEXT_CACHE_TTL:0s}  # 0s: read department and permissions every request
-      invalidation-channel: ${EKL_CLUSTER_SESSION_INVALIDATION_CHANNEL:ekl:session-context}
     lock:
       lease: ${EKL_CLUSTER_LOCK_LEASE:300s}
     generation:                                          # generation slots counted across all servers

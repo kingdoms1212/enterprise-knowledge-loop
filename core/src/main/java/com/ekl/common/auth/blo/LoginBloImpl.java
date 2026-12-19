@@ -1,9 +1,12 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
+// [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 package com.ekl.common.auth.blo;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -13,6 +16,8 @@ import com.ekl.common.auth.LoginIdentity;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.auth.dao.LoginDao;
+import com.ekl.common.auth.dao.SessionStoreDao;
+import com.ekl.common.auth.dao.StoredSessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -23,6 +28,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class LoginBloImpl implements LoginBlo {
     private final LoginDao dao;
+    private final SessionStoreDao sessions;
+    private final Duration recheck;
     private final AuthDao assignments;
     private final PasswordEncoder passwords;
     private final String dummyHash;
@@ -31,11 +38,14 @@ class LoginBloImpl implements LoginBlo {
     private final long windowSeconds;
     private final long lockSeconds;
 
-    LoginBloImpl(LoginDao dao, AuthDao assignments, PasswordEncoder passwords,
+    LoginBloImpl(LoginDao dao, SessionStoreDao sessions, AuthDao assignments, PasswordEncoder passwords,
+                 @Value("${ekl.session.recheck:30s}") Duration recheck,
                  @Value("${ekl.login.max-failures:5}") int maxFailures,
                  @Value("${ekl.login.failure-window-seconds:900}") long windowSeconds,
                  @Value("${ekl.login.lock-seconds:300}") long lockSeconds) {
         this.dao = dao;
+        this.sessions = sessions;
+        this.recheck = recheck;
         this.assignments = assignments;
         this.passwords = passwords;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
@@ -77,16 +87,37 @@ class LoginBloImpl implements LoginBlo {
         var active = assignments.findActiveAssignments(identity.organizationId(), identity.accountId(),
                 identity.employmentId());
         var selected = active.size() == 1 ? active.getFirst().id() : null;
-        if (!dao.openContext(sessionId, identity, selected)) {
+        var valid = dao.validContext(identity.accountId(), identity.employmentId(), identity.authVersion(), selected)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var stored = new StoredSessionContext(valid.organizationId(), valid.accountId(), valid.employmentId(),
+                valid.employeeNumber(), valid.displayName(), valid.assignmentId(), 1, identity.authVersion(),
+                Instant.now());
+        if (!sessions.save(sessionId, stored)) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
         }
-        return current(sessionId, identity.accountId());
+        return stored.context();
     }
 
+    /**
+     * Read from the session in Redis; the database is asked only when the last check is older than
+     * {@code ekl.session.recheck}, or when Core marked the context stale after changing the person's organization.
+     */
     @Override
     public SessionContext current(String sessionId, UUID accountId) {
-        return dao.findContext(sessionId, accountId)
+        var stored = sessions.find(sessionId).filter(context -> context.accountId().equals(accountId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var now = Instant.now();
+        if (stored.checkedAt().plus(recheck).isAfter(now)) {
+            return stored.context();
+        }
+        var valid = dao.validContext(accountId, stored.employmentId(), stored.authVersion(), stored.assignmentId());
+        if (valid.isEmpty()) {
+            sessions.clear(sessionId);
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        var checked = stored.checked(valid.get(), now);
+        sessions.save(sessionId, checked);
+        return checked.context();
     }
 
     @Override
@@ -104,12 +135,22 @@ class LoginBloImpl implements LoginBlo {
         if (context.contextRevision() != expectedRevision) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
-        if (!dao.selectAssignment(sessionId, accountId, assignmentId, expectedRevision)) {
-            if (current(sessionId, accountId).contextRevision() != expectedRevision) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
-            }
+        var stored = sessions.find(sessionId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var valid = dao.validContext(accountId, stored.employmentId(), stored.authVersion(), assignmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if (valid.assignmentId() == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
-        return current(sessionId, accountId);
+        // Two tabs switching at the same moment: the later write wins and both see its revision on the next request.
+        var switched = stored.checked(valid, Instant.now()).withAssignment(assignmentId, Instant.now());
+        if (!sessions.save(sessionId, switched)) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        return switched.context();
+    }
+
+    @Override
+    public int recheckDepartment(UUID departmentId) {
+        return sessions.markStale(dao.accountsAssignedTo(departmentId));
     }
 }

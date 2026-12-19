@@ -18,7 +18,7 @@ dependencies {
     implementation(libs.spring.boot.actuator)
     implementation(libs.spring.boot.log4j2)
     implementation(libs.spring.boot.security)
-    implementation(libs.spring.boot.session.jdbc)
+    implementation(libs.spring.boot.session.redis)
     implementation(libs.spring.boot.jdbc)
     implementation(libs.spring.boot.flyway)
     runtimeOnly(libs.flyway.postgresql)
@@ -57,8 +57,8 @@ tasks.processResources {
         val versions = migrations.asFile.listFiles().orEmpty()
             .mapNotNull { Regex("V(\\d+)__.+\\.sql").matchEntire(it.name)?.groupValues?.get(1)?.toInt() }
             .toSet()
-        check(versions.containsAll((1..35).toList())) {
-            "The V1–V35 migrations (private, not in the public repository) are required in ${migrations.asFile}."
+        check(versions.containsAll((1..36).toList())) {
+            "The V1–V36 migrations (private, not in the public repository) are required in ${migrations.asFile}."
         }
     }
 }

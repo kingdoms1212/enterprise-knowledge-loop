@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
+// [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 package com.ekl.common.auth.dao;
 
 import java.util.Optional;
@@ -52,79 +53,38 @@ class LoginDaoImpl implements LoginDao {
     }
 
     @Override
-    public boolean openContext(String sessionId, LoginIdentity identity, UUID assignmentId) {
+    public Optional<SessionContext> validContext(UUID accountId, UUID employmentId, long authVersion, UUID assignmentId) {
+        // The session tables are gone (sessions are in Redis): only the identity and assignment rules are checked.
         return jdbc.sql("""
-                insert into iam.session_contexts
-                       (session_id, account_id, employment_id, auth_version, assignment_id, policy_epoch, selected_at)
-                select h.primary_id, u.id, e.id, u.auth_version, a.id, pe.revision,
-                       case when a.id is not null then now() end
+                select u.organization_id, u.id, e.id as employment_id, e.employee_no, u.display_name,
+                       a.id as assignment_id
                   from iam.users u
                 """ + VALID_IDENTITY + """
-                  join iam.http_sessions h on h.session_id = :sessionId
-                  left join iam.policy_epoch pe on pe.organization_id = u.organization_id
                   left join (
                 """ + VALID_ASSIGNMENT + """
                   ) a on a.id = :assignmentId and a.employment_id = e.id
-                 where u.id = :accountId and u.organization_id = :organizationId and e.id = :employmentId
-                   and u.active and u.deactivated_at is null and u.auth_version = :authVersion
+                 where u.id = :accountId and e.id = :employmentId and u.auth_version = :authVersion
+                   and u.active and u.deactivated_at is null
                 """)
-                .param("sessionId", sessionId)
-                .param("accountId", identity.accountId())
-                .param("organizationId", identity.organizationId())
-                .param("employmentId", identity.employmentId())
-                .param("authVersion", identity.authVersion())
-                .param("assignmentId", assignmentId)
-                .update() == 1;
-    }
-
-    @Override
-    public Optional<SessionContext> findContext(String sessionId, UUID accountId) {
-        return jdbc.sql("""
-                select u.organization_id, u.id, e.id as employment_id, e.employee_no, u.display_name,
-                       a.id as assignment_id, c.context_revision
-                  from iam.users u
-                """ + VALID_IDENTITY + """
-                  join iam.session_contexts c on c.account_id = u.id and c.employment_id = e.id
-                                             and c.auth_version = u.auth_version
-                  join iam.http_sessions h on h.primary_id = c.session_id
-                  left join (
-                """ + VALID_ASSIGNMENT + """
-                  ) a on a.id = c.assignment_id and a.employment_id = e.id
-                 where h.session_id = :sessionId and h.expiry_time > extract(epoch from now()) * 1000
-                   and u.id = :accountId and u.active and u.deactivated_at is null
-                """)
-                .param("sessionId", sessionId)
                 .param("accountId", accountId)
+                .param("employmentId", employmentId)
+                .param("authVersion", authVersion)
+                .param("assignmentId", assignmentId)
                 .query((row, index) -> new SessionContext(row.getObject("organization_id", UUID.class),
                         row.getObject("id", UUID.class), row.getObject("employment_id", UUID.class),
                         row.getString("employee_no"), row.getString("display_name"),
-                        row.getObject("assignment_id", UUID.class), row.getLong("context_revision")))
+                        row.getObject("assignment_id", UUID.class), 0))
                 .optional();
     }
 
     @Override
-    public boolean selectAssignment(String sessionId, UUID accountId, UUID assignmentId, long expectedRevision) {
+    public java.util.List<UUID> accountsAssignedTo(UUID departmentId) {
         return jdbc.sql("""
-                update iam.session_contexts c
-                   set assignment_id = a.id, context_revision = c.context_revision + 1,
-                       selected_at = now(), updated_at = now(), policy_epoch = pe.revision
-                  from iam.users u
-                """ + VALID_IDENTITY + """
-                  join iam.http_sessions h on h.session_id = :sessionId
-                  left join iam.policy_epoch pe on pe.organization_id = u.organization_id
-                  join (
-                """ + VALID_ASSIGNMENT + """
-                  ) a on a.id = :assignmentId and a.employment_id = e.id
-                 where c.session_id = h.primary_id and c.account_id = u.id and c.employment_id = e.id
-                   and h.expiry_time > extract(epoch from now()) * 1000
-                   and u.id = :accountId and u.active and u.deactivated_at is null
-                   and c.auth_version = u.auth_version and c.context_revision = :expectedRevision
-                """)
-                .param("sessionId", sessionId)
-                .param("accountId", accountId)
-                .param("assignmentId", assignmentId)
-                .param("expectedRevision", expectedRevision)
-                .update() == 1;
+                select distinct u.id from iam.assignments a
+                  join iam.employments e on e.id = a.employment_id
+                  join iam.users u on u.organization_id = e.organization_id and u.person_id = e.person_id
+                 where a.department_id = :department
+                """).param("department", departmentId).query(UUID.class).list();
     }
 
     @Override

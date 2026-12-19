@@ -19,5 +19,23 @@ services:
       timeout: 3s
       retries: 12
 
+  # [S066] Sessions (and later the cluster coordination) live here, never in the database.
+  # TLS only (rediss://), ACL user ekl_core, no persistence: a restart signs everyone out. Certificates: redis/certs.sh
+  redis:
+    image: redis:7.4-alpine
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    environment:
+      EKL_REDIS_PASSWORD: ${EKL_REDIS_PASSWORD:?Set EKL_REDIS_PASSWORD}
+    ports:
+      - "127.0.0.1:${EKL_REDIS_PORT:-6379}:6379"
+    volumes:
+      - ./redis/entrypoint.sh:/entrypoint.sh:ro
+      - ./redis/tls:/tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --tls --cacert /tls/ca.crt -h 127.0.0.1 ping 2>&1 | grep -q NOAUTH"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
   postgres-data:

@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
+// [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 package com.ekl.common.auth.service;
 
 import java.util.List;
@@ -36,8 +37,8 @@ class LoginServiceImpl implements LoginService {
         return blo.openSession(sessionId, identity);
     }
 
+    /** No transaction of its own: the context usually comes from Redis and must not take a database connection. */
     @Override
-    @Transactional(readOnly = true)
     public SessionContext current(String sessionId, UUID accountId) {
         return blo.current(sessionId, accountId);
     }
@@ -49,8 +50,13 @@ class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    @Transactional
     public SessionContext selectAssignment(String sessionId, UUID accountId, UUID assignmentId, long expectedRevision) {
         return blo.selectAssignment(sessionId, accountId, assignmentId, expectedRevision);
+    }
+
+    /** Called after the department change committed, so no transaction of its own. */
+    @Override
+    public int recheckDepartment(UUID departmentId) {
+        return blo.recheckDepartment(departmentId);
     }
 }

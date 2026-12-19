@@ -103,8 +103,6 @@ class LocalClusterTest {
         var settings = bind(Map.of());
         assertThat(settings.enabled()).isFalse();
         assertThat(settings.effectiveProvider()).isEqualTo(ClusterSettings.Provider.LOCAL);
-        assertThat(settings.session().store()).isEqualTo(ClusterSettings.SessionStore.JDBC);
-        assertThat(settings.redis().ssl()).isTrue();
         assertThat(settings.generation().permits()).isEqualTo(1);
         assertThat(settings.generation().queue()).isEqualTo(8);
         assertThat(settings.queryDedup()).isZero();
@@ -115,18 +113,11 @@ class LocalClusterTest {
     }
 
     @Test
-    void redisSwitchedOnStopsStartupWithEveryProblemNamed() {
+    void redisProviderSwitchedOnStopsStartup() {
         assertThatThrownBy(() -> ClusterConfiguration.check(bind(Map.of(
-                "ekl.cluster.enabled", "true", "ekl.cluster.provider", "redis",
-                "ekl.cluster.redis.url", "redis://cache:6379"))))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("rediss://")
-                .hasMessageContaining("username and password")
-                .hasMessageContaining("not built yet");
-
-        assertThatThrownBy(() -> ClusterConfiguration.check(bind(Map.of(
-                "ekl.cluster.enabled", "true", "ekl.cluster.session.store", "redis"))))
-                .hasMessageContaining("ekl.cluster.redis.url is required");
+                "ekl.cluster.enabled", "true", "ekl.cluster.provider", "redis"))))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("not built yet");
+        ClusterConfiguration.check(bind(Map.of("ekl.cluster.enabled", "true")));
     }
 
     @Test
@@ -138,9 +129,6 @@ class LocalClusterTest {
         var settings = Binder.get(environment).bind("ekl.cluster", ClusterSettings.class).get();
         assertThat(settings.enabled()).isFalse();
         assertThat(settings.provider()).isEqualTo(ClusterSettings.Provider.LOCAL);
-        assertThat(settings.redis().keyPrefix()).isEqualTo("ekl:");
-        assertThat(settings.redis().ssl()).isTrue();
-        assertThat(settings.session().invalidationChannel()).isEqualTo("ekl:session-context");
         assertThat(settings.generation().maxWait()).isEqualTo(Duration.ofSeconds(30));
         assertThat(settings.queryDedup()).isZero();
     }

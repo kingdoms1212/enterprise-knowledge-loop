@@ -26,9 +26,9 @@ class PlatformRulesTest extends IntegrationTestBase {
         var history = DATABASE.execInContainer("psql", "-U", "postgres", "-d", "ekl", "-Atc",
                 "select version from public.flyway_schema_history where success order by installed_rank");
         assertThat(history.getExitCode()).as(history.getStderr()).isZero();
-        // [S064] The public test schema is the same result applied as one script (V35).
+        // [S064] The public test schema is the same result applied as one script (V35), then V36 (S066, sessions out of the DB).
         var expected = Boolean.parseBoolean(System.getProperty("ekl.privateMigrations", "true"))
-                ? java.util.stream.IntStream.rangeClosed(1, 35).mapToObj(Integer::toString).toList() : List.of("35");
+                ? java.util.stream.IntStream.rangeClosed(1, 36).mapToObj(Integer::toString).toList() : List.of("35", "36");
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(expected);
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",

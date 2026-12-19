@@ -39,10 +39,11 @@ GPU가 없으면 4장의 "모델 없이 화면만 보기"로 실행할 수 있�
 
 | 파일 | 내용 | 예시 파일 |
 |---|---|---|
-| `infra/.env` | DB 관리자·소유자·앱 비밀번호, Core–AI 서명 키 | [`infra/.env.example`](../../infra/.env.example) |
+| `infra/.env` | DB 관리자·소유자·앱 비밀번호, Core–AI 서명 키, Redis(세션 저장소) 비밀번호 | [`infra/.env.example`](../../infra/.env.example) |
 | `web/.env.local` | 로컬 시연 계정 비밀번호 | [`web/.env.local.example`](../../web/.env.local.example) |
 | `llm/runtime/.env` | AI 서비스–게이트웨이 서명 키 | `llm/scripts/llm.sh keys`가 생성 |
 | 인증서 | 로컬 CA, 게이트웨이·AI 서비스 HTTPS 인증서 | `llm/scripts/llm.sh certs`, `ai-certs`가 생성 |
+| Redis 인증서 | 개발용 Redis TLS CA·서버 인증서 (`infra/redis/tls/`) | `infra/redis/certs.sh`가 생성 |
 
 ## 3. 설치
 
@@ -87,12 +88,14 @@ Linux에서는 WSL 경계가 없어 더 단순합니다. `local-stack.ps1`이 �
    bash llm/scripts/llm.sh up                       # 기동, 재정렬 모델 확인, 모델 GPU 적재
    bash llm/scripts/llm.sh verify                   # 외부 통신·포트 노출 점검
    ```
-4. DB:
+4. DB와 세션 저장소 Redis:
    ```bash
    cp infra/.env.example infra/.env   # 값 채우기
+   bash infra/redis/certs.sh          # 개발용 Redis TLS 인증서 (한 번)
    set -a; . infra/.env; set +a
    EKL_DB_PORT=55432 docker compose -p ekl-local -f infra/compose.core.yaml up -d --wait
    ```
+   세션은 DB가 아니라 Redis에 둡니다. Redis는 TLS로만 받고(`rediss://`), Core는 관리 명령(CONFIG 등)이 막힌 ACL 사용자 `ekl_core`로 붙습니다. 세션 만료 알림(`notify-keyspace-events Egx`)은 Redis 서버 쪽에서 켭니다(`infra/redis/entrypoint.sh`). 저장은 하지 않으므로 Redis를 다시 띄우면 모두 다시 로그인합니다.
 5. AI 서비스 (새 터미널):
    ```bash
    cd ai && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.lock
@@ -109,6 +112,7 @@ Linux에서는 WSL 경계가 없어 더 단순합니다. `local-stack.ps1`이 �
    export EKL_DB_URL=jdbc:postgresql://127.0.0.1:55432/ekl EKL_BLOB_ROOT=$HOME/.ekl/blobs
    export EKL_DEMO_ENABLED=true EKL_DEMO_PASSWORD=$(grep ^EKL_LOCAL_DEMO_PASSWORD= web/.env.local | cut -d= -f2-)
    export EKL_AI_ENABLED=true EKL_AI_BASE_URL=https://127.0.0.1:8001 EKL_AI_CA_FILE=$HOME/.ekl/certs/ca.crt
+   export SPRING_SSL_BUNDLE_PEM_REDIS_TRUSTSTORE_CERTIFICATE=file:$PWD/infra/redis/tls/ca.crt SPRING_DATA_REDIS_SSL_BUNDLE=redis
    cd core && ./gradlew bootRun
    ```
 7. Web (새 터미널): `cd web && npm ci && npm run dev` → `https://localhost:5173`
@@ -125,7 +129,7 @@ GPU가 없거나 모델을 받기 어려우면 AI 서비스를 더미 모드로 
 
 | 대상 | 명령 | 필요한 것 |
 |---|---|---|
-| Core 통합 시험 | `cd core && ./gradlew test` | JDK 21, Docker (Testcontainers가 `pgvector/pgvector:0.8.1-pg16`을 임시로 띄움). `db/`가 없으면 시험용 스키마로 돌고 스키마 점검 SQL 시험은 건너뜀 (`-PtestSchema`로 강제) |
+| Core 통합 시험 | `cd core && ./gradlew test` | JDK 21, Docker (Testcontainers가 `pgvector/pgvector:0.8.1-pg16`과 `redis:7.4-alpine`을 임시로 띄움). `db/`가 없으면 시험용 스키마로 돌고 스키마 점검 SQL 시험은 건너뜀 (`-PtestSchema`로 강제) |
 | AI 서비스 | `cd ai && python -m pytest -q tests` | Python 의존성 (`requirements.lock`) |
 | 게이트웨이 | `cd llm/gateway && python -m pytest -q tests` | |
 | Web 화면 (모의 API) | `cd web && npx playwright test e2e/web.spec.ts` | Node.js, Playwright Chromium |

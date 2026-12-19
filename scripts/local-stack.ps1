@@ -65,7 +65,8 @@ Write-Host "  [ok]   wsl sleep infinity"
 Write-Host "`n== 2. LLM 런타임 (기동, GPU 적재 확인, 보안 점검)"
 wsl -e bash "$wslRoot/llm/scripts/setup-wsl.sh" start
 
-Write-Host "`n== 3. DB (점검용 별도 볼륨 ekl-local, 포트 $DbPort)"
+Write-Host "`n== 3. DB (점검용 별도 볼륨 ekl-local, 포트 $DbPort)와 세션 저장소 Redis (TLS, 포트 6379)"
+wsl -e bash "$wslRoot/infra/redis/certs.sh"
 wsl -e bash -lc "cd '$wslRoot' && set -a && . <(tr -d '\r' < infra/.env) && set +a && EKL_DB_PORT=$DbPort docker compose -p ekl-local -f infra/compose.core.yaml up -d --wait 2>&1 | tail -1"
 Wait-Port $DbPort "DB" 60 "docker logs ekl-local-db-1"
 
@@ -78,7 +79,7 @@ Wait-Port 8001 "AI 서비스" 60 "$logs\ai.err.log"
 
 Write-Host "`n== 5. Core (AI 연결, 시연 조직)"
 if (-not (Test-Port 8080)) {
-    foreach ($n in "EKL_DB_OWNER_PASSWORD", "EKL_DB_APP_PASSWORD", "EKL_AI_SIGNING_KEY") {
+    foreach ($n in "EKL_DB_OWNER_PASSWORD", "EKL_DB_APP_PASSWORD", "EKL_AI_SIGNING_KEY", "EKL_REDIS_PASSWORD") {
         Set-Item "env:$n" (Read-EnvValue "$root\infra\.env" $n)
     }
     $env:EKL_DB_URL = "jdbc:postgresql://127.0.0.1:$DbPort/ekl"
@@ -88,6 +89,9 @@ if (-not (Test-Port 8080)) {
     $env:EKL_AI_ENABLED = "true"
     $env:EKL_AI_BASE_URL = "https://127.0.0.1:8001"
     $env:EKL_AI_CA_FILE = "$env:USERPROFILE\.ekl\certs\ca.crt"
+    # 세션은 Redis(rediss://127.0.0.1:6379, 사용자 ekl_core)에. 개발용 CA를 신뢰 저장소로 쓴다
+    $env:SPRING_SSL_BUNDLE_PEM_REDIS_TRUSTSTORE_CERTIFICATE = "file:$root\infra\redis\tls\ca.crt"
+    $env:SPRING_DATA_REDIS_SSL_BUNDLE = "redis"
     $env:JAVA_HOME = (Get-ChildItem -Path "$root\core\.jdk\jdk-*" -Directory | Select-Object -First 1).FullName
     $env:GRADLE_USER_HOME = "$root\core\.jdk\gradle-cache"
     # Gradle 데몬은 이전 환경 변수를 들고 있을 수 있어 --no-daemon으로 띄운다

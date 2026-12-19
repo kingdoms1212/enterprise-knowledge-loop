@@ -4,3 +4,4 @@
 /llm/scripts/*.sh text eol=lf
 /llm/runtime/* text eol=lf
 /llm/gateway/Dockerfile text eol=lf
+/infra/redis/*.sh text eol=lf
