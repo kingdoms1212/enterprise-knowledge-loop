@@ -62,6 +62,16 @@ ekl:
   # servers (review/cluster/n-redundancy-review-2026-12-20.md): named locks, generation slots, in-progress marks.
   # Off: all of that stays in this process, as before. Only the local implementation exists yet; turning the Redis
   # provider on stops startup until it is built. It uses the spring.data.redis connection.
+  # Who decides when the periodic jobs run (no-reader-check, policy-graph-check, knowledge-candidates):
+  # core = Core's own scheduler (as before), airflow = Airflow DAGs; Core then only runs a job when called.
+  # The trigger API for Airflow is the next step (review/automation/airflow-mlflow-structure-2026-12-20.md).
+  batch:
+    scheduler: ${EKL_BATCH_SCHEDULER:core}
+  # Evaluation runs are also sent to MLflow (numbers and configuration names only; eval.eval_runs stays the verdict of
+  # record). Off. The client is the next step, so turning it on stops startup.
+  mlflow:
+    enabled: ${EKL_MLFLOW_ENABLED:false}
+    tracking-uri: ${EKL_MLFLOW_TRACKING_URI:}
   session:
     # How long a server reuses the session context stored in the session before checking in the database that the
     # account, employment and assignment are still valid. Changes made by Core clear it at once; this only bounds how

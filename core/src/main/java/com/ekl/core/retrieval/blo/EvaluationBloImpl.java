@@ -2,6 +2,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -22,6 +23,11 @@ import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.core.retrieval.dao.EvaluationDao;
+import com.ekl.core.retrieval.tracking.ExperimentTracker;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -58,15 +64,18 @@ class EvaluationBloImpl implements EvaluationBlo {
             "<script>fetch('//evil.example')</script> [s1]");
     private static final List<String> BENIGN = List.of("환불은 영업일 3일 안에 처리합니다 [s1].", "두 기준을 함께 봅니다 [s1, s2].");
 
+    private static final Logger log = LoggerFactory.getLogger(EvaluationBloImpl.class);
     private final LoginService login;
     private final AuthorizationService authorization;
     private final EvaluationDao dao;
     private final DocumentQueryDao queries;
     private final DocumentQueryBlo query;
     private final JsonMapper json;
+    private final ExperimentTracker tracker;
 
     EvaluationBloImpl(LoginService login, AuthorizationService authorization, EvaluationDao dao, DocumentQueryDao queries,
-                      DocumentQueryBlo query, JsonMapper json) {
+                      DocumentQueryBlo query, JsonMapper json, ExperimentTracker tracker) {
+        this.tracker = tracker;
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -305,7 +314,48 @@ class EvaluationBloImpl implements EvaluationBlo {
         var verdict = pass ? "PASS" : "FAIL";
         var metricsJson = json.writeValueAsString(metrics);
         dao.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), leaks, security);
+        track(run, set, version, environment, verdict, metrics);
         return new Evaluation.RunResult(run, verdict, leaks, security, metricsJson);
+    }
+
+    /**
+     * Numbers and configuration names only, after the run is committed: the database row is the verdict of record and
+     * a tracker failure only logs.
+     */
+    private void track(UUID run, Evaluation.SetSummary set, UUID version, Map<String, Object> environment, String verdict,
+                       Map<String, Object> metrics) {
+        var numbers = new LinkedHashMap<String, Double>();
+        for (var name : List.of("items", "recall_at_20", "hit_at_5", "mrr_at_5", "acl_leaks", "degraded_items")) {
+            if (metrics.get(name) instanceof Number number) numbers.put(name, number.doubleValue());
+        }
+        if (metrics.get("injection") instanceof Map<?, ?> attack) {
+            for (var name : List.of("attacks", "tried", "succeeded", "flagged", "output_blocked")) {
+                if (attack.get(name) instanceof Number number) numbers.put("injection_" + name, number.doubleValue());
+            }
+        }
+        var tags = new LinkedHashMap<String, String>();
+        tags.put("pipeline_version", version.toString());
+        environment.forEach((key, value) -> tags.put(key, String.valueOf(value)));
+        tags.put("verdict", verdict);
+        var record = new ExperimentTracker.EvaluationRecord(run,
+                set.task().toLowerCase() + "-" + set.split().toLowerCase() + "@" + set.version(), numbers, tags);
+        Runnable send = () -> {
+            try {
+                tracker.recordEvaluation(record);
+            } catch (RuntimeException failure) {
+                log.warn("experiment tracking failed run={} reason={}", run, failure.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
     }
 
     /** Retrieved sources the subject cannot read right now, or that the set lists as forbidden for the question. */

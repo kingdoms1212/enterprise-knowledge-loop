@@ -104,6 +104,12 @@ class PlatformRulesTest extends IntegrationTestBase {
     }
 
     @Test
+    void periodicJobsAreNamedForAnExternalScheduler(@org.springframework.beans.factory.annotation.Autowired com.ekl.framework.batch.BatchJobs batchJobs) {
+        // [S067] Airflow calls these by name; Core's own triggers are switched off in this test context.
+        assertThat(batchJobs.names()).contains("no-reader-check", "policy-graph-check", "knowledge-candidates");
+    }
+
+    @Test
     void healthIsAvailableAndBusinessRoutesAreClosedByDefault() throws Exception {
         var client = HttpClient.newHttpClient();
         var health = client.send(request("/actuator/health"), HttpResponse.BodyHandlers.ofString());
