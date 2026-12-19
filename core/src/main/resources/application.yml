@@ -41,6 +41,35 @@ ekl:
   demo:
     enabled: ${EKL_DEMO_ENABLED:false}
     password: ${EKL_DEMO_PASSWORD:}
+  # Several Core servers (review/cluster/n-redundancy-review-2026-12-20.md). Off: one server, sessions in PostgreSQL,
+  # all coordination in this process, exactly as before. Only the local implementation exists yet; turning Redis on
+  # stops startup until it is built.
+  cluster:
+    enabled: ${EKL_CLUSTER_ENABLED:false}
+    provider: ${EKL_CLUSTER_PROVIDER:local}              # local | redis
+    node-id: ${EKL_CLUSTER_NODE_ID:}                     # empty: host name and process id
+    redis:
+      url: ${EKL_CLUSTER_REDIS_URL:}                     # rediss://host:6379 (several nodes: comma separated)
+      username: ${EKL_CLUSTER_REDIS_USERNAME:}           # Redis ACL user
+      password: ${EKL_CLUSTER_REDIS_PASSWORD:}
+      ssl: ${EKL_CLUSTER_REDIS_SSL:true}                 # sessions travel through Redis: TLS on by default
+      ca-file: ${EKL_CLUSTER_REDIS_CA_FILE:}
+      database: ${EKL_CLUSTER_REDIS_DATABASE:0}
+      key-prefix: ${EKL_CLUSTER_REDIS_KEY_PREFIX:ekl:}
+      connect-timeout: ${EKL_CLUSTER_REDIS_CONNECT_TIMEOUT:2s}
+      command-timeout: ${EKL_CLUSTER_REDIS_COMMAND_TIMEOUT:2s}
+    session:
+      store: ${EKL_CLUSTER_SESSION_STORE:jdbc}           # jdbc (today) | redis
+      context-cache-ttl: ${EKL_CLUSTER_SESSION_CONTEXT_CACHE_TTL:0s}  # 0s: read department and permissions every request
+      invalidation-channel: ${EKL_CLUSTER_SESSION_INVALIDATION_CHANNEL:ekl:session-context}
+    lock:
+      lease: ${EKL_CLUSTER_LOCK_LEASE:300s}
+    generation:                                          # generation slots counted across all servers
+      permits: ${EKL_CLUSTER_GENERATION_PERMITS:1}
+      queue: ${EKL_CLUSTER_GENERATION_QUEUE:8}
+      max-wait: ${EKL_CLUSTER_GENERATION_MAX_WAIT:30s}
+      lease: ${EKL_CLUSTER_GENERATION_LEASE:300s}
+    query-dedup: ${EKL_CLUSTER_QUERY_DEDUP:0s}           # 0s: off. Same person, same question, while one runs
 
 server:
   address: ${EKL_SERVER_ADDRESS:127.0.0.1}
