@@ -360,6 +360,18 @@ enterprise-knowledge-loop/
 └─ architecture/    # 시스템 구성도와 생성 스크립트
 ```
 
+폴더별 안내:
+
+| 폴더 | 안내 문서 |
+|---|---|
+| `core/` | [업무 Core README](./core/README.md): 패키지 구조, API 개요, 실행·시험 |
+| `ai/` | [내부 AI 서비스 README](./ai/README.md): 파일 구성, 보안 동작, 엔드포인트 |
+| `llm/` | [로컬 LLM 런타임 README](./llm/README.md): 구성, 실행 절차, 시험·연동 결과, 새 PC 재현 |
+| `web/` | [Web README](./web/README.md): 로컬 실행, 화면 구성, 시험 · [프론트엔드 구조·스타일 가이드](./web/docs/FRONTEND_GUIDE.md) |
+| `contracts/` | [Core–AI OpenAPI 계약](./contracts/core-ai.openapi.json) |
+| `docs/` | [실행 환경 구축 매뉴얼](./docs/setup/README.md) · [LLM 보안 전략](./docs/local-llm/llm-security-strategy.md) · [실행 화면](./docs/screenshots/) · [평가 묶음](./docs/eval/) |
+| `automation/` | [업무 자동화(Airflow · MLflow) 연결 자리](./automation/README.md) |
+
 - [Concept & Composition](./docs/Enterprise_Knowledge_Loop_Concept_and_Composition_v1.md): 문제 정의, 업무 흐름, 보안 원칙, MVP와 시연 범위
 - [최종 화면 시안](./design/final-ekl/): VOC 이슈 1:1 구조 기준 15개 화면과 공통 컴포넌트
 

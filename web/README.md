@@ -2,6 +2,13 @@
 
 React와 TypeScript로 구현한 EKL 업무 화면입니다. Vite의 개발 서버에서 `/api/v1`을 Core로 프록시합니다.
 
+## 관련 문서·주요 코드
+
+- 프론트엔드 상세: [코드 구조·설계 원칙·스타일 가이드](docs/FRONTEND_GUIDE.md) · [화면과 서버 통신 구조 그림](docs/frontend-communication.png)
+- 전체 설명: [루트 README](../README.md) · [실행 화면](../docs/screenshots/) · [최종 화면 시안](../design/final-ekl/)
+- 함께 동작하는 부분: [업무 Core](../core/README.md)(`/api/v1` API) · [내부 AI 서비스](../ai/README.md) · [로컬 LLM 런타임](../llm/README.md)
+- 코드와 시험: [`src/pages/`](src/pages/) · [`e2e/`](e2e/) · 실행 환경은 [실행 환경 구축 매뉴얼](../docs/setup/README.md)
+
 ## 로컬 실행
 
 Core를 로컬에서 시작한 뒤 `web/`에서 실행합니다.

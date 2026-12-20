@@ -3,6 +3,15 @@
 Java 21 / Spring Boot 4로 만든 업무 서버입니다. 권한 판단, 업무 흐름(VOC 이슈 · 문서 · 지식 · 배포), 검색 실행, 감사 기록을
 한 곳에서 맡습니다. AI 서비스와 DB는 Core가 계산해 넘긴 값만 쓰고 스스로 권한을 판단하지 않습니다.
 
+## 관련 문서·주요 코드
+
+- 전체 설명: [루트 README](../README.md) · [아키텍처](../README.md#architecture) · [권한 사전 필터 검색](../README.md#acl-aware-retrieval-권한-사전-필터-검색) · [연동 방식](../README.md#integration-연동-방식)
+- 함께 동작하는 부분: [내부 AI 서비스](../ai/README.md) · [로컬 LLM 런타임](../llm/README.md) · [Web](../web/README.md)
+- 계약·실행: [Core–AI OpenAPI 계약](../contracts/core-ai.openapi.json) · [실행 환경 구축 매뉴얼](../docs/setup/README.md) · [평가 묶음](../docs/eval/) · [업무 자동화 연결 자리](../automation/README.md)
+- 권한 판정: [`AuthorizationService`](src/main/java/com/ekl/common/acl/service/AuthorizationService.java) · [`common/acl/`](src/main/java/com/ekl/common/acl/)
+- 권한 사전 필터 검색: [`DocumentQueryBloImpl`](src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBloImpl.java) · [`DocumentQueryDaoImpl`](src/main/java/com/ekl/core/retrieval/dao/DocumentQueryDaoImpl.java) · [`RagTrace*`(검색 추적)](src/main/java/com/ekl/core/retrieval/)
+- 시험용 스키마: [`src/test/schema/`](src/test/schema/)
+
 ## 패키지 구조
 
 ```text

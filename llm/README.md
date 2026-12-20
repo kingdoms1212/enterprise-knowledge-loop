@@ -2,6 +2,14 @@
 
 생성·임베딩 모델을 외부 반출 없이 실행하는 구성이다. 보안 기준은 [LLM 보안 전략](../docs/local-llm/llm-security-strategy.md), 전체 구성은 [로컬 LLM 아키텍처](../docs/local-llm/local-llm-architecture.pdf)를 따른다.
 
+## 관련 문서·주요 코드
+
+- 전체 설명: [루트 README](../README.md) · [로컬 LLM 보안](../README.md#local-llm-security-로컬-llm-보안) · [연동 방식](../README.md#integration-연동-방식)
+- 그림: [보안 구성](../docs/local-llm/local-llm-security.png) · [질의 흐름](../docs/local-llm/local-llm-query-flow.png) · [아키텍처](../docs/local-llm/local-llm-architecture.png)
+- 함께 동작하는 부분: [내부 AI 서비스](../ai/README.md)(게이트웨이를 부르는 쪽) · [업무 Core](../core/README.md)
+- 코드: [`gateway/`](gateway/) · [`runtime/compose.yaml`](runtime/compose.yaml) · [`models/registry.json`](models/registry.json) · [`scripts/`](scripts/)
+- 실행 환경: [실행 환경 구축 매뉴얼](../docs/setup/README.md)
+
 ## 1. 구축 검토 결과 (2026-12-02)
 
 ### 1.1 장비·환경 실측

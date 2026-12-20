@@ -1,5 +1,12 @@
 # EKL 내부 AI 서비스
 
+## 관련 문서·주요 코드
+
+- 전체 설명: [루트 README](../README.md) · [로컬 LLM 보안](../README.md#local-llm-security-로컬-llm-보안) · [연동 방식](../README.md#integration-연동-방식)
+- 함께 동작하는 부분: [업무 Core](../core/README.md)(호출하는 쪽) · [로컬 LLM 런타임](../llm/README.md)(게이트웨이 너머 모델)
+- 계약·보안 기준: [Core–AI OpenAPI 계약](../contracts/core-ai.openapi.json) · [LLM 보안 전략](../docs/local-llm/llm-security-strategy.md) · [승인 모델 목록](../llm/models/registry.json)
+- 코드와 시험: [`app/`](app/) · [`tests/`](tests/) · 실행 환경은 [실행 환경 구축 매뉴얼](../docs/setup/README.md)
+
 | 파일 (`app/`) | 하는 일 |
 |---|---|
 | `main.py` | FastAPI 앱: 서명·nonce·deadline 검사 미들웨어, 파싱·생성·임베딩·재정렬 엔드포인트, 생성 동시 처리 제한 |
