@@ -14,7 +14,7 @@ public final class TestRedis {
     private static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7.4-alpine"))
             .withExposedPorts(6379)
             .withCommand("redis-server", "--notify-keyspace-events", "Egx", "--user", "default", "off",
-                    "--user", "ekl_core", "on", ">test-redis", "~ekl:*", "&*", "+@all", "-@admin", "-@dangerous");
+                    "--user", "ekl_core", "on", ">test-redis", "~ekl:*", "&*", "+@all", "-@admin", "-@dangerous", "+info");
 
     static {
         REDIS.start();
