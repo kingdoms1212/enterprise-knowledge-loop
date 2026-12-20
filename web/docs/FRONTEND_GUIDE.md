@@ -154,8 +154,8 @@ CSS Modules·Tailwind 없이 전역 CSS 한 벌을 씁니다. 이름은 BEM 형�
 
 | 컴포넌트 | 규칙 |
 |---|---|
-| `Button` | `primary · secondary · ai · danger · danger-solid · ghost · link`. 기본 `type="button"`, `busy`면 비활성 + "처리 중…" |
-| `Chip` · `Badge` | 상태를 색만으로 전달하지 않음. 글자를 항상 넣음 |
+| `Button` | 종류는 아래 '버튼 고르기' 표를 따름. 기본 `type="button"`, `busy`면 비활성 + `aria-busy` + "처리 중…" |
+| `Chip` · `Badge` | 상태를 색만으로 전달하지 않음. 글자를 항상 넣음. 색은 아래 '칩 색 고르기' 표를 따름 |
 | `Notice` | 성공·경고·위험 안내. 알려야 할 때 `role="status"`, 위험은 `role="alert"` |
 | `EmptyState` · `LoadingState` | 빈 화면은 이유와 다음 행동, 불러오는 중은 스켈레톤 + `role="status"` |
 | `Dialog` | 기본 `<dialog>`의 `showModal()`. Esc로 닫히고, 닫히면 연 버튼으로 초점을 되돌림 |
@@ -163,7 +163,93 @@ CSS Modules·Tailwind 없이 전역 CSS 한 벌을 씁니다. 이름은 BEM 형�
 | `Tabs` | `tablist`·`tab`·`tabpanel` 역할, 좌우 화살표·Home·End로 이동 |
 | `Table` | 숨은 caption으로 표 이름. 760px 아래에서는 행이 카드로 바뀜 |
 
-### 5.4 화면 배치
+#### 버튼 고르기
+
+| 종류 | 쓰는 곳 | 현재 사용 |
+|---|---|---|
+| `primary` | 그 화면·대화상자의 주 동작 하나 (접수, 분류 확정, 상신, 게시) | 33곳 |
+| `secondary`(기본값) | 취소, 다시 조회 같은 보조 동작. prop을 생략하면 이 종류 | 기본값 |
+| `ghost` | 로그아웃, 패널 닫기, 취소, 기록 열기·닫기 같은 작은 보조 버튼. `size="sm"`과 같이 씀 | 18곳 |
+| `danger` | 보관·폐기처럼 되돌리기 어려운 동작 | 5곳 + 조건부 2곳 |
+| `danger-solid` | 지식 결재 반려처럼 확정하면 흐름이 끝나는 동작 | 조건부 1곳 |
+| `ai` · `link` | 토큰과 클래스는 준비, 현재 화면에는 쓰지 않음 | 0곳 |
+
+같은 버튼이 상황에 따라 바뀌면 조건으로 고릅니다. 예: `variant={mode === 'archive' ? 'danger' : 'primary'}`.
+
+#### 칩 색 고르기
+
+| tone | 뜻 | 예 |
+|---|---|---|
+| `neutral` | 진행 전·끝난 상태, 단순 정보 | 정제 중, 종결 |
+| `primary` | 지금 처리 중, 내 기본 소속 | 처리 중, 결정됨, 주 소속 |
+| `warning` | 사람이 봐야 할 대기 | 분류 대기, 합의 진행 중 |
+| `danger` | 실패·격리 | 분석 실패, 격리, 평가 FAIL |
+| `success` | 완료·통과 | 합의 완료, 평가 PASS |
+| `ai` | AI가 만든 것 표시에만 | AI 제안, AI 초안 · 담당자 검토, 내부 AI · 외부 전송 없음 |
+| `security` | 보안 등급·권한 범위 | 문서 등급, 검색 가능 ACL n개 |
+| `scope` | 공유 범위 (토큰만 준비, 현재 0곳) | |
+| `dup` · `rel` · `pre` · `cause` | 이슈 연결 종류 | 중복, 관련, 선행, 원인 |
+| `demo` | 시연용 가상 데이터 표시 | 시연용 가상 VOC |
+
+상태값과 문구·색은 업무 모델 파일의 표 하나에서 정합니다. 화면에서 `if`로 색을 고르지 않습니다.
+
+```ts
+const stateLabel: Record<IssueState, [string, ChipTone]> = {
+  ANALYZED: ['분류 대기', 'warning'], ANALYSIS_FAILED: ['분석 실패', 'danger'],
+  OPEN: ['처리 중', 'primary'], CLOSED: ['종결', 'neutral'], /* … */
+}
+```
+
+`Record<IssueState, …>`라서 서버 상태가 하나 늘면 표를 채우기 전까지 타입 검사가 실패합니다.
+
+### 5.4 입력과 검증
+
+![입력 오류 화면](dialog-validation.png)
+
+- 입력 폼은 React Hook Form + Zod 스키마로 검증합니다. `<form noValidate>`로 브라우저 기본 말풍선은 끄고, 오류는 칸 바로 아래에 글자로 보여 줍니다.
+- 오류 문구는 스키마에 적습니다. 형식은 "○○을 입력해 주세요.", "○○을 확인해 주세요." 두 가지입니다.
+
+```ts
+const schema = z.object({
+  title: z.string().trim().min(1, '제목을 입력해 주세요.').max(255),
+  received: z.string().min(1, '접수 시각을 입력해 주세요.')
+    .refine((v) => !Number.isNaN(new Date(v).getTime()), '접수 시각을 확인해 주세요.'),
+})
+```
+
+- 제출하면 첫 번째 오류 칸으로 초점이 갑니다(React Hook Form 기본 동작). 칸은 `aria-invalid`, 오류 글자는 `aria-describedby`로 연결되어 화면 읽기 도구가 칸과 오류를 같이 읽습니다.
+- 서버 오류는 칸이 아니라 폼 전체 오류(`setError('root', …)`)로 받아 `Notice tone="danger" announce`로 보여 줍니다. 문구는 `apiErrorMessage(error, 이 화면에서의 409 문구)`로 만듭니다.
+- 제출 중에는 대화상자를 닫지 않습니다(`onClose`에서 `isSubmitting` 확인).
+- 같은 입력으로 다시 제출하면 같은 `Idempotency-Key`를 씁니다. 키를 만드는 곳은 14개 파일이고, 그중 대화상자 8곳은 아래처럼 입력 내용과 비교해 키를 다시 씁니다.
+
+```ts
+const signature = JSON.stringify(payload)
+if (key.current?.values !== signature) key.current = { values: signature, id: crypto.randomUUID() }
+await mutation.mutateAsync({ body: payload, key: key.current.id })
+```
+
+### 5.5 안내 문구
+
+| 종류 | 규칙 | 예 |
+|---|---|---|
+| 말투 | 합쇼체, 짧은 한 문장. 할 일은 "~해 주세요" | 업무 소속을 다시 선택해 주세요. |
+| 오류 | 무엇이 안 됐는지 + 사용자가 할 일 | 다른 변경이 먼저 반영되었습니다. 새로 조회해 주세요. |
+| 빈 화면 | 제목은 무엇이 없는지, 설명은 다음 행동 | 표시할 이슈가 없습니다. / 다른 상태를 고르거나 새 VOC를 접수해 주세요. |
+| 결과 알림 | 성공은 `Notice tone="success" announce`, 되돌리기 어려운 동작 앞에는 `warning`으로 결과를 미리 알림 | 문서가 목록과 검색에서 제외됩니다. |
+| AI 표시 | AI가 만든 내용은 `ai` 칩으로 출처를 밝히고, 사람이 확정해야 하는 것은 그렇게 적음 | AI 초안 · 담당자 검토 |
+| 날짜 | `Intl.DateTimeFormat('ko-KR')` 한 곳(`formatDateTime`)에서 만듦 | 2026. 1. 15. 오후 5:00 |
+
+문구를 고칠 때는 Playwright 시험이 화면 문구로 요소를 찾으므로(`getByText`, `getByRole(name)`) 시험도 같이 고칩니다.
+
+### 5.6 초점과 키보드
+
+- 모든 조작 요소는 `:focus-visible`에서 2px 테두리(`--color-focus`)를 보여 줍니다. 마우스로 누를 때는 보이지 않고 키보드로 이동할 때만 보입니다.
+- 대화상자는 기본 `<dialog>`의 `showModal()`을 써서 바깥으로 초점이 나가지 않고, 닫히면 연 버튼으로 초점을 돌립니다. Esc는 `onClose`와 같게 처리합니다.
+- 탭은 좌우 화살표·Home·End로 옮기고, 선택된 탭만 `tabIndex=0`입니다.
+- 글자로 보이지 않는 이름은 `aria-label`이나 `.sr-only` 글자로 붙입니다(닫기 ×, 로딩 스켈레톤, 그래프).
+- 그래프는 `role="img"`와 수치를 담은 `aria-label`을 같이 둡니다. 예: "권한 필터 5ms, 질문 임베딩 81ms, …".
+
+### 5.7 화면 배치
 
 - 기준 해상도 1440×900. 1120px 아래에서는 메뉴 폭을 줄이고 목록·상세처럼 나란히 놓인 칸을 위아래로 쌓습니다. 760px 아래에서는 왼쪽 메뉴가 위쪽 가로 메뉴로 바뀌고 머리글이 줄바꿈됩니다.
 - 1440·1024·390px 너비에서 가로 스크롤이 생기지 않는지 시험으로 확인합니다.
@@ -188,8 +274,9 @@ CSS Modules·Tailwind 없이 전역 CSS 한 벌을 씁니다. 이름은 BEM 형�
 3. 쓰기 명령에는 `Idempotency-Key`, 수정에는 `expected_version`을 보낸다.
 4. 오류 문구는 `apiErrorMessage()`에 추가하고 화면에서 따로 만들지 않는다.
 5. 색은 토큰만 쓰고, 상태는 글자와 함께 보여 준다.
-6. 대화상자·탭·입력은 공통 컴포넌트를 쓴다.
-7. Playwright 흐름 시험과 axe 검사를 추가하고, 1440·1024·390px 가로 스크롤을 확인한다.
+6. 대화상자·탭·입력은 공통 컴포넌트를 쓴다. 버튼 종류와 칩 색은 5.3 표를 따르고, 상태 문구·색은 모델 파일의 `Record` 표에 둔다.
+7. 입력 검증은 Zod 스키마에 문구까지 적고, 서버 오류는 폼 전체 오류로 보여 준다.
+8. Playwright 흐름 시험과 axe 검사를 추가하고, 1440·1024·390px 가로 스크롤을 확인한다.
 
 ## 8. 처음 계획과 다르게 간 부분
 
