@@ -75,12 +75,12 @@ cd core
 | `EKL_AI_ENABLED`, `EKL_AI_BASE_URL`, `EKL_AI_SIGNING_KEY`, `EKL_AI_CA_FILE` | AI 서비스 연결 (HTTPS, HMAC 서명 키, CA) |
 | `EKL_DEMO_ENABLED`, `EKL_DEMO_PASSWORD` | 개발용 시연 조직 생성 (운영에서는 끔) |
 | `EKL_REDIS_HOST`, `EKL_REDIS_PORT`, `EKL_REDIS_USERNAME`, `EKL_REDIS_PASSWORD`, `EKL_REDIS_SSL` | 세션 저장소 Redis (기본 `127.0.0.1:6379`, 사용자 `ekl_core`, TLS 켬. 주소 한 줄(URL) 방식은 사용자·비밀번호 설정을 덮어써서 쓰지 않음). CA는 `SPRING_SSL_BUNDLE_PEM_REDIS_TRUSTSTORE_CERTIFICATE`·`SPRING_DATA_REDIS_SSL_BUNDLE=redis` |
-| `EKL_SESSION_RECHECK` | 세션 안의 부서·발령을 DB로 다시 확인하는 주기 (기본 `30s`, `0s`면 요청마다). 아래 |
+| `EKL_SESSION_RECHECK` | 기본 비어 있음(주기 확인 없음). 시험처럼 DB를 직접 고치는 경우에만 `0s`(요청마다). 아래 |
 | `EKL_CLUSTER_*` | 서버 여러 대 조율(잠금·생성 칸·처리 중 표시). 기본 꺼짐. Redis 구현은 아직 없어서 켜면 기동이 멈춤. 목록은 아래 |
 
 ### 세션 (2026-12-20, Redis)
 
-세션은 DB가 아니라 Redis에 둡니다(Spring Session Data Redis, 계정별로 세션을 찾을 수 있는 indexed 방식). 로그인할 때 조직·재직·발령(세션 문맥)을 세션 안에 같이 넣어서, 요청마다 DB를 거치지 않습니다. DB에는 `EKL_SESSION_RECHECK`(기본 30초)마다 한 번만 "계정·재직·발령이 아직 유효한지"를 확인합니다. Core가 부서를 폐지하면 그 부서 사람들의 세션은 다음 요청에서 바로 다시 확인합니다. 인사 연동처럼 DB에 직접 쓰는 변경은 최대 재확인 주기만큼 늦게 반영됩니다. 예전 세션 표(`iam.http_sessions`, `iam.session_contexts`)는 V36에서 지웠습니다.
+세션은 DB가 아니라 Redis에 둡니다(Spring Session Data Redis, 계정별로 세션을 찾을 수 있는 indexed 방식). 로그인할 때 조직·재직·발령(세션 문맥)을 세션 안에 같이 넣어서, 요청마다 DB를 거치지 않습니다. 주기적으로 DB에 다시 묻지 않고, 바뀐 쪽에서 알려 줍니다: 퇴사·비활성·비밀번호 초기화는 `LoginService.endSessions`로 그 계정의 세션을 모든 서버에서 바로 끝내고, 발령·부서 변경(하루 한 번 인사 연동, Core의 부서 폐지)은 `recheckAccounts`·`recheckDepartment`로 표시해 다음 요청에서 한 번만 DB로 확인합니다. 예전 세션 표(`iam.http_sessions`, `iam.session_contexts`)는 V36에서 지웠습니다.
 
 ### 서버 여러 대(N중화) 설정 (2026-12-20, 자리만)
 

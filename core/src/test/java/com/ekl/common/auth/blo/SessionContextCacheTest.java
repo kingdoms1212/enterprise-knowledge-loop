@@ -1,8 +1,8 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
+// [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 package com.ekl.common.auth.blo;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,7 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** The session filter reads the context from the session store and asks the database only when it is due. */
+/** The session filter reads the context from the session store and asks the database only after a change marked it. */
 class SessionContextCacheTest {
     private static final UUID ORG = UUID.randomUUID();
     private static final UUID ACCOUNT = UUID.randomUUID();
@@ -38,8 +38,8 @@ class SessionContextCacheTest {
     private final Sessions sessions = new Sessions();
 
     @Test
-    void contextComesFromTheSessionUntilTheRecheckIsDue() {
-        var login = login(Duration.ofSeconds(30));
+    void contextComesFromTheSessionUntilAChangeMarksIt() {
+        var login = login(null);
         var opened = login.openSession("s1", identity());
         assertThat(opened.assignmentId()).isEqualTo(FIRST);
         int afterSignIn = database.checks.get();
@@ -52,11 +52,28 @@ class SessionContextCacheTest {
         assertThat(login.recheckDepartment(DEPARTMENT)).isEqualTo(1);
         assertThat(login.current("s1", ACCOUNT).assignmentId()).isNull();
         assertThat(database.checks.get()).isEqualTo(afterSignIn + 1);
+
+        // Daily HR sync changed the person's assignment: checked once on the next request, then from the session again.
+        database.assignmentValid = true;
+        assertThat(login.recheckAccounts(List.of(ACCOUNT))).isEqualTo(1);
+        login.current("s1", ACCOUNT);
+        login.current("s1", ACCOUNT);
+        assertThat(database.checks.get()).isEqualTo(afterSignIn + 2);
+    }
+
+    @Test
+    void aLeftAccountsSessionsEndAtOnceWithoutPolling() {
+        var login = login(null);
+        login.openSession("s1", identity());
+        login.openSession("s2", identity());
+        assertThat(login.endSessions(List.of(ACCOUNT))).isEqualTo(2);
+        assertThatThrownBy(() -> login.current("s1", ACCOUNT)).hasMessageContaining("401");
+        assertThatThrownBy(() -> login.current("s2", ACCOUNT)).hasMessageContaining("401");
     }
 
     @Test
     void zeroRecheckAsksTheDatabaseEveryTimeAndAnInvalidAccountEndsTheContext() {
-        var login = login(Duration.ZERO);
+        var login = login("0s");
         login.openSession("s1", identity());
         int afterSignIn = database.checks.get();
         login.current("s1", ACCOUNT);
@@ -75,7 +92,7 @@ class SessionContextCacheTest {
 
     @Test
     void anotherAccountCannotUseTheSessionAndSwitchingRaisesTheRevision() {
-        var login = login(Duration.ofSeconds(30));
+        var login = login(null);
         login.openSession("s1", identity());
         assertThatThrownBy(() -> login.current("s1", UUID.randomUUID())).hasMessageContaining("401");
 
@@ -86,7 +103,7 @@ class SessionContextCacheTest {
         assertThatThrownBy(() -> login.selectAssignment("s1", ACCOUNT, FIRST, 1)).hasMessageContaining("409");
     }
 
-    private LoginBloImpl login(Duration recheck) {
+    private LoginBloImpl login(String recheck) {
         PasswordEncoder passwords = new PasswordEncoder() {
             @Override public String encode(CharSequence raw) { return "x"; }
             @Override public boolean matches(CharSequence raw, String encoded) { return false; }
@@ -143,6 +160,13 @@ class SessionContextCacheTest {
         }
         @Override public void clear(String sessionId) {
             contexts.remove(sessionId);
+        }
+        @Override public int endAll(Iterable<UUID> accountIds) {
+            var accounts = new ArrayList<UUID>();
+            accountIds.forEach(accounts::add);
+            int before = contexts.size();
+            contexts.values().removeIf(context -> accounts.contains(context.accountId()));
+            return before - contexts.size();
         }
         @Override public int markStale(Iterable<UUID> accountIds) {
             var accounts = new ArrayList<UUID>();

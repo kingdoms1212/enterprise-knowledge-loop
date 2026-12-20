@@ -73,10 +73,11 @@ ekl:
     enabled: ${EKL_MLFLOW_ENABLED:false}
     tracking-uri: ${EKL_MLFLOW_TRACKING_URI:}
   session:
-    # How long a server reuses the session context stored in the session before checking in the database that the
-    # account, employment and assignment are still valid. Changes made by Core clear it at once; this only bounds how
-    # late a change written straight into the database (HR sync) is noticed. 0s: check on every request.
-    recheck: ${EKL_SESSION_RECHECK:30s}
+    # The session context (organization, employment, assignment) is read from the session, not the database. It is
+    # checked again only when an account or assignment change marks it (Core changes, the daily HR sync), and a left or
+    # disabled account's sessions are deleted at once. No periodic check by default; set a duration (e.g. 0s = every
+    # request) only for tests that change rows directly.
+    recheck: ${EKL_SESSION_RECHECK:}
   cluster:
     enabled: ${EKL_CLUSTER_ENABLED:false}
     provider: ${EKL_CLUSTER_PROVIDER:local}              # local | redis

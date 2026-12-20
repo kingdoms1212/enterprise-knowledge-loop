@@ -2,10 +2,13 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
+// [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 package com.ekl.common.auth.blo;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.springframework.boot.convert.DurationStyle;
+import java.util.Collection;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -39,13 +42,13 @@ class LoginBloImpl implements LoginBlo {
     private final long lockSeconds;
 
     LoginBloImpl(LoginDao dao, SessionStoreDao sessions, AuthDao assignments, PasswordEncoder passwords,
-                 @Value("${ekl.session.recheck:30s}") Duration recheck,
+                 @Value("${ekl.session.recheck:}") String recheck,
                  @Value("${ekl.login.max-failures:5}") int maxFailures,
                  @Value("${ekl.login.failure-window-seconds:900}") long windowSeconds,
                  @Value("${ekl.login.lock-seconds:300}") long lockSeconds) {
         this.dao = dao;
         this.sessions = sessions;
-        this.recheck = recheck;
+        this.recheck = recheck == null || recheck.isBlank() ? null : DurationStyle.detectAndParse(recheck);
         this.assignments = assignments;
         this.passwords = passwords;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
@@ -99,15 +102,18 @@ class LoginBloImpl implements LoginBlo {
     }
 
     /**
-     * Read from the session in Redis; the database is asked only when the last check is older than
-     * {@code ekl.session.recheck}, or when Core marked the context stale after changing the person's organization.
+     * Read from the session in Redis. The database is asked only when the context was marked stale (an account or
+     * assignment change that Core made or the daily HR sync applied); no periodic polling. {@code ekl.session.recheck}
+     * (unset by default) adds a periodic check, for tests that change rows directly.
      */
     @Override
     public SessionContext current(String sessionId, UUID accountId) {
         var stored = sessions.find(sessionId).filter(context -> context.accountId().equals(accountId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         var now = Instant.now();
-        if (stored.checkedAt().plus(recheck).isAfter(now)) {
+        boolean stale = Instant.EPOCH.equals(stored.checkedAt());
+        boolean due = recheck != null && !stored.checkedAt().plus(recheck).isAfter(now);
+        if (!stale && !due) {
             return stored.context();
         }
         var valid = dao.validContext(accountId, stored.employmentId(), stored.authVersion(), stored.assignmentId());
@@ -152,5 +158,15 @@ class LoginBloImpl implements LoginBlo {
     @Override
     public int recheckDepartment(UUID departmentId) {
         return sessions.markStale(dao.accountsAssignedTo(departmentId));
+    }
+
+    @Override
+    public int recheckAccounts(Collection<UUID> accountIds) {
+        return sessions.markStale(accountIds);
+    }
+
+    @Override
+    public int endSessions(Collection<UUID> accountIds) {
+        return sessions.endAll(accountIds);
     }
 }

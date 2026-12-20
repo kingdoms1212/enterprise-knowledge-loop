@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
+// [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 package com.ekl.common.auth.service;
 
 import java.util.List;
@@ -40,4 +41,16 @@ public interface LoginService {
 
     /** After Core changed a department: its people's sessions are checked against the database on their next request. */
     int recheckDepartment(UUID departmentId);
+
+    /**
+     * Assignment or department changed for these accounts (daily HR sync, an admin change): their sessions are checked
+     * against the database on the next request. Call after the change committed.
+     */
+    int recheckAccounts(java.util.Collection<UUID> accountIds);
+
+    /**
+     * The accounts left, were disabled or had their password or roles reset: every session of theirs ends now, on every
+     * server. Call after the change committed (account disable, daily HR sync).
+     */
+    int endSessions(java.util.Collection<UUID> accountIds);
 }

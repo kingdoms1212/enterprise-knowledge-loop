@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
+// [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 package com.ekl.common.auth.dao;
 
 import java.util.Optional;
@@ -49,6 +50,18 @@ class SessionStoreDaoImpl implements SessionStoreDao {
             }
         }
         return marked;
+    }
+
+    @Override
+    public int endAll(Iterable<UUID> accountIds) {
+        int ended = 0;
+        for (var account : accountIds) {
+            for (var id : sessions.findByPrincipalName(account.toString()).keySet()) {
+                sessions.deleteById(id);
+                ended++;
+            }
+        }
+        return ended;
     }
 
     private static <S extends Session> boolean update(FindByIndexNameSessionRepository<S> repository, String sessionId,

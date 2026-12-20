@@ -60,6 +60,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class BusinessFlowScenarioTest extends IntegrationTestBase {
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.session.FindByIndexNameSessionRepository<? extends org.springframework.session.Session> sessionRepository;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ekl.common.auth.service.LoginService loginService;
     private AccessSteps access;
     private IssueSteps issues;
     private RetrievalSteps retrievalSteps;
@@ -224,8 +226,9 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             assertThat(JSON.readTree(autoSelected.body()).get("assignmentId").asString())
                     .isEqualTo(loginFixtureId(43).toString());
             var secondCookie = cookie(autoSelected);
-            assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null,
-                    secondCookie, csrf(client, secondCookie)).statusCode()).isEqualTo(204);
+            // [S068] Account left or was disabled (account change, daily HR sync): its sessions end at once on every server.
+            assertThat(loginService.endSessions(java.util.List.of(loginFixtureId(22)))).isEqualTo(1);
+            assertThat(authRequest(client, "GET", "/api/v1/me", null, secondCookie, null).statusCode()).isEqualTo(401);
             assertThat(sessionRepository.findByPrincipalName(loginFixtureId(22).toString())).isEmpty();
 
             assertThat(documents.findReadable(loginFixtureId(1), null)).isEmpty();
