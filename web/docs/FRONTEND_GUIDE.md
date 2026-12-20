@@ -1,0 +1,202 @@
+# EKL 웹 프론트엔드 — 코드 구조, 설계 원칙, 스타일 가이드
+
+기준: enterprise-knowledge-loop `web/` (커밋 60faa6f, 2026-12-20). 아래 내용은 모두 현재 코드에서 확인한 것입니다.
+
+## 1. 한눈에 보기
+
+| 항목 | 내용 |
+|---|---|
+| 역할 | 사내 직원용 업무 화면(VOC 이슈 처리, 문서함, 문서·지식 질의, 지식 승인, 부서 지식함, 운영 관리) |
+| 기술 | React 19 · TypeScript 5.9(strict) · Vite 7 · React Router 7 · TanStack Query 5 · Zustand 5 · React Hook Form 7 + Zod 4 · lucide-react |
+| 규모 | TS/TSX 75개 파일 약 6,200줄, CSS 3개 파일 약 2,200줄 |
+| 시험 | Vitest(작업 탭 상태), Playwright 화면 흐름 6개(Core 모의) + 실제 Core·로컬 LLM 연결 흐름, axe 접근성 검사, 동시 질문 부하 측정 |
+| 서버 | 같은 출처의 `/api/v1`만 호출. 개발에서는 Vite, 운영에서는 Reverse Proxy가 Spring Core로 넘김 |
+
+화면과 서버 사이 통신 흐름:
+
+![화면과 서버 통신 구조](frontend-communication.png)
+
+## 2. 폴더 구조와 의존 방향
+
+```
+web/src/
+├─ main.tsx            진입점 (StrictMode → AppProviders → AppRouter)
+├─ app/
+│  ├─ providers/       QueryClient 기본값, 세션 재확인 이벤트 연결
+│  ├─ router/          라우트 정의, 세션·업무 소속 가드, 화면 지연 로딩
+│  └─ layout/          왼쪽 메뉴, 머리글(빠른 검색·업무 소속 선택), 작업 탭
+├─ pages/              화면 단위 (11개: main, my-work, issues, documents …)
+├─ features/           업무 단위 (8개: issue, documents, knowledge, operations,
+│  └─ <업무>/            retrieval, feedback, session, work-tabs)
+│     ├─ api/          서버 호출과 요청·응답 타입
+│     ├─ model/        쿼리 키, useQuery 훅, 상태 문구·색 같은 화면 규칙
+│     └─ components/   그 업무에서만 쓰는 대화상자·패널
+└─ common/
+   ├─ api/             apiRequest(fetch 래퍼), ApiError, 오류 문구, 커서 페이지
+   ├─ components/      Button · Dialog · Feedback(Chip·Notice·Empty·Loading) · Fields · Table · Tabs · Brand
+   └─ styles/          tokens.css(디자인 토큰) · base.css · components.css
+```
+
+의존 방향은 `app → pages → features → common` 한 방향입니다.
+
+- `common`은 `features`·`pages`를 import하지 않습니다(코드에서 0건 확인).
+- `features`는 `pages`를 import하지 않습니다(0건).
+- 업무끼리는 `session`(현재 세션·쿼리 키 기준)과 `work-tabs`(열린 탭)만 공유합니다.
+- 화면은 `pages`에서 조립하고, 서버 호출과 데이터 규칙은 `features`에 둡니다. 큰 화면(이슈 업무 공간, 지식 승인, 운영 관리)도 페이지 파일은 조립만 하고 대화상자는 `features/*/components`로 뺐습니다.
+- 첫 화면에 필요 없는 페이지(이슈·문서함·질의·지식·부서 지식함·운영)는 `React.lazy`로 나눠 불러옵니다.
+
+## 3. 설계 원칙
+
+### 3.1 화면은 권한을 판단하지 않는다
+
+권한 판단은 Spring Core 한 곳에서만 합니다. 화면은 서버가 준 결과만 그립니다.
+
+- 버튼 노출은 서버가 계산해 준 값(`canTriage`, `canDecide`, `canReadRaw`, `canLink`, `canDraftKnowledge`, 업무별 `capabilities`)을 따릅니다. 버튼을 숨기는 것은 편의일 뿐이고, 서버는 요청마다 다시 검사합니다.
+- 서버가 빼고 준 목록을 화면에서 다시 거르지 않습니다.
+- 읽을 수 없는 자료는 흔적을 남기지 않습니다. 제목·건수·잠금 표시를 만들지 않고, 404는 "찾을 수 없음"으로만 보여 줍니다.
+
+### 3.2 서버 데이터와 화면 상태를 나눈다
+
+| 종류 | 도구 | 예 |
+|---|---|---|
+| 서버 데이터 | TanStack Query | 이슈 목록·상세, 문서, 지식 결재, 운영 현황 |
+| 여러 화면이 같이 쓰는 화면 상태 | Zustand | 작업 탭(열기·닫기·비우기) |
+| 입력 | React Hook Form + Zod | VOC 접수, 결정 기록, 문서 지식 초안 |
+| 위치·선택 | React Router(URL) | `/issues/:id`, `/query?q=`, `/documents?document=` |
+| 한 컴포넌트 안의 잠깐 쓰는 값 | useState | 열린 대화상자, 진행 중 표시 |
+
+전역 상태 저장소에 서버 데이터를 복사해 두지 않습니다.
+
+### 3.3 캐시는 업무 소속 단위로 묶는다
+
+모든 업무 쿼리 키는 `workspaceKey(session)` = `['workspace', 조직, 계정, 업무 소속, contextRevision]`으로 시작합니다.
+
+- 업무 소속을 바꾸거나 다시 로그인하면 이 접두사 아래 캐시, 진행 중인 요청, mutation 캐시, 작업 탭을 한 번에 비웁니다(`replaceSession`).
+- 서버가 401이나 `ASSIGNMENT_REQUIRED`·`ASSIGNMENT_CHANGED`를 돌려주면 `apiRequest`가 재확인 이벤트를 보내고, 세션이 바뀌었으면 같은 방식으로 비웁니다(`recheckSession`).
+- `AppLayout`은 `계정:소속:revision`을 key로 써서 소속이 바뀌면 화면 트리를 새로 만듭니다. 이전 소속의 화면이 남아 다시 열리는 일을 막기 위해서입니다.
+
+### 3.4 명령은 한 번만 반영되게 보낸다
+
+- 등록·결정·상신 같은 명령에는 `Idempotency-Key`를 붙입니다. 키는 입력 내용이 같으면 재사용하고 내용이 바뀌면 새로 만듭니다(`crypto.randomUUID()`). 응답을 못 받고 다시 눌러도 한 번만 처리됩니다.
+- 수정 명령에는 `expected_version`(행 버전)을 보냅니다. 다른 사람이 먼저 바꿨으면 409가 오고 "다른 변경이 먼저 반영되었습니다. 새로 조회해 주세요."를 보여 줍니다.
+- 처리 중인 버튼은 `busy` 상태로 막고 "처리 중…"을 표시합니다.
+
+### 3.5 실패는 원인별로 다르게 안내한다
+
+서버 오류는 `application/problem+json`의 `code`로 받아 `ApiError(status, code)`로 바꾸고, 문구는 `apiErrorMessage()` 한 곳에서 정합니다.
+
+| 응답 | 화면 문구 |
+|---|---|
+| 연결 실패 | 서버에 연결할 수 없습니다. 연결을 확인하고 다시 시도해 주세요. |
+| 401 | 로그인이 필요합니다. 다시 로그인해 주세요. |
+| 403 | 이 작업을 수행할 권한이 없습니다. |
+| 409 | 다른 변경이 먼저 반영되었습니다. 새로 조회해 주세요. |
+| 413 | 파일 크기는 10 MiB 이하여야 합니다. |
+| `LOGIN_LOCKED` | 로그인 실패가 반복되어 잠시 잠겼습니다. 몇 분 뒤 다시 시도해 주세요. |
+| `ASSIGNMENT_CHANGED` | 업무 소속이 바뀌었습니다. 해당 소속에서 다시 시도해 주세요. |
+
+질의 화면은 "근거 없음", 권한 변경(`ACL_CHANGED`), 모델 장애를 서로 다르게 보여 줍니다.
+
+### 3.6 실시간 연결 대신 필요한 곳만 다시 조회한다
+
+웹소켓·SSE는 쓰지 않습니다. 처리 중인 상태가 있을 때만 다시 조회합니다.
+
+- 이슈 상세: 정제 중이거나 협업 업무가 남아 있을 때 5초마다, 아니면 멈춤
+- 이슈 목록·협업 요청: 15초마다
+- 세션: 창으로 돌아올 때마다 확인
+- AI 답변은 스트리밍하지 않고 완성된 응답만 보여 줍니다(출력 검사를 통과한 결과만 보여 주기 위해).
+
+## 4. 코드 스타일
+
+| 항목 | 규칙 |
+|---|---|
+| TypeScript | `strict`, `noUnusedLocals`, `noUnusedParameters`, `verbatimModuleSyntax`(타입은 `import type`). `any`는 쓰지 않음(0건) |
+| export | 이름 있는 export만 씀(default export 0건) |
+| 서식 | 세미콜론 없음, 작은따옴표, 2칸 들여쓰기 |
+| 파일 이름 | 컴포넌트 `PascalCase.tsx`, API `xxxApi.ts`, 모델 `xxx.ts` |
+| API 모듈 | `export const issueApi = { list, detail, triage, … }` 객체 하나. 함수마다 요청·응답 타입을 붙이고 `AbortSignal`을 받음 |
+| 필드 이름 | 요청 본문은 서버 계약대로 snake_case(`expected_version`), 응답 타입은 서버가 주는 모양 그대로 |
+| 상태 이름 | 서버 상태값은 문자열 유니온 타입(`IssueState`), 화면 문구·색은 `Record<상태, [문구, 색]>` 표 하나에서 정함 |
+| 쿼리 훅 | `useIssueQueue`, `useIssueDetail`처럼 `use` + 업무 + 대상. 쿼리 키는 업무별 키 함수(`issueKey(session)`)에서 이어 붙임 |
+| 주석 | 왜 그렇게 했는지만 짧게 씀. 파일 맨 위에 작업 번호(`[S002]` 등) 개발 내역 |
+| 인라인 스타일 | 거의 쓰지 않음(7곳, 스켈레톤 줄 너비 같은 값만) |
+
+## 5. 스타일 가이드
+
+### 5.1 디자인 토큰
+
+색 값은 `tokens.css`에만 둡니다. `components.css`·`base.css`에는 16진 색 값이 하나도 없고 모두 `var(--…)`로 씁니다(약 620곳).
+
+| 묶음 | 토큰 | 쓰임 |
+|---|---|---|
+| 왼쪽 메뉴 | `--color-rail-*` (#111827 바탕) | 어두운 슬레이트 메뉴 |
+| 작업 영역 | `--color-canvas` #f4f6f9, `--color-surface` #fff | 바탕과 카드 |
+| 글자 | `--color-ink` #0f172a → `secondary` → `muted` #475569 | 흰 바탕 대비 4.5:1 이상 |
+| 주 동작 | `--color-primary` #2b3e9e | 한 화면에 주 버튼 하나 |
+| AI 전용 | `--color-ai-*` 보라 | AI 제안·초안·내부 AI 표시에만 사용 |
+| 상태 | success · warning · danger · neutral | 항상 글자와 함께 씀 |
+| 분류 | scope(범위) · security(등급) · link(중복·관련·선행·원인) | 칩 색을 서로 섞지 않음 |
+| 글자 크기 | 12 · 13 · 14(본문) · 15 · 17 · 20 · 24 · 28px | 본문 14px 이상 |
+| 간격 | 4 · 8 · 12 · 16 · 20 · 24 · 32px | 4px 단위 |
+| 모서리 | 컨트롤 8px, 카드 12px | |
+| 크기 | 컨트롤 높이 40px, 머리글 52px, 메뉴 216px | 클릭 영역 40px 이상 |
+| 글꼴 | Pretendard → Noto Sans KR → 맑은 고딕(로컬) | 외부 폰트·CDN 없음 |
+
+### 5.2 클래스 이름
+
+CSS Modules·Tailwind 없이 전역 CSS 한 벌을 씁니다. 이름은 BEM 형태입니다.
+
+- 블록·요소·변형: `.btn`, `.btn--primary`, `.btn--sm`, `.empty-state__title`, `.chip--ai`
+- 상태: `.is-active`, `.is-selected`, `.is-error`
+- 컴포넌트는 클래스를 직접 조립하지 않고 공통 컴포넌트의 prop(`variant`, `tone`, `size`)으로 고릅니다.
+
+### 5.3 공통 컴포넌트
+
+| 컴포넌트 | 규칙 |
+|---|---|
+| `Button` | `primary · secondary · ai · danger · danger-solid · ghost · link`. 기본 `type="button"`, `busy`면 비활성 + "처리 중…" |
+| `Chip` · `Badge` | 상태를 색만으로 전달하지 않음. 글자를 항상 넣음 |
+| `Notice` | 성공·경고·위험 안내. 알려야 할 때 `role="status"`, 위험은 `role="alert"` |
+| `EmptyState` · `LoadingState` | 빈 화면은 이유와 다음 행동, 불러오는 중은 스켈레톤 + `role="status"` |
+| `Dialog` | 기본 `<dialog>`의 `showModal()`. Esc로 닫히고, 닫히면 연 버튼으로 초점을 되돌림 |
+| `FormField` | label·필수 표시·도움말·오류를 `aria-describedby`·`aria-invalid`로 연결. 오류는 `role="alert"` |
+| `Tabs` | `tablist`·`tab`·`tabpanel` 역할, 좌우 화살표·Home·End로 이동 |
+| `Table` | 숨은 caption으로 표 이름. 760px 아래에서는 행이 카드로 바뀜 |
+
+### 5.4 화면 배치
+
+- 기준 해상도 1440×900. 1120px 아래에서는 메뉴 폭을 줄이고 목록·상세처럼 나란히 놓인 칸을 위아래로 쌓습니다. 760px 아래에서는 왼쪽 메뉴가 위쪽 가로 메뉴로 바뀌고 머리글이 줄바꿈됩니다.
+- 1440·1024·390px 너비에서 가로 스크롤이 생기지 않는지 시험으로 확인합니다.
+- 목록에서 이슈를 누르면 메뉴를 옮기지 않고 오른쪽 넓은 패널에서 처리합니다. 단계별 주 버튼은 위쪽 오른쪽에 둡니다.
+- 비활성 버튼은 이유를 버튼 옆 글자로 보여 줍니다(마우스를 올려야 보이는 방식은 쓰지 않음).
+- 요구사항에 없는 통계 카드, 그라데이션·장식 카드는 넣지 않습니다.
+
+## 6. 시험
+
+| 종류 | 파일 | 내용 |
+|---|---|---|
+| 단위 | `features/work-tabs/model/workTabs.test.ts` | 작업 탭 열기·중복·닫기 |
+| 화면 흐름(Core 모의) | `e2e/web.spec.ts` 6개 | 로그인·업무 소속 선택, 문서 등록·게시·지식 초안·질의, VOC 반입부터 종결까지, 소속 회수·세션 만료, 운영 관리 재처리·평가 관문, 검색 검증 그래프. 모든 쓰기 요청에 CSRF 헤더가 붙는지도 검사 |
+| 접근성 | `web.spec.ts` + axe | WCAG 2A·2AA·2.1AA 위반 0건 |
+| 실제 연결 | `e2e/live.spec.ts` 12개 등 | 실제 Core·AI 서비스·로컬 LLM과 대표 흐름, 평가 관문, 멀티홉 질의 |
+| 부하 | `e2e/load.spec.ts` | 동시 질문 1·4·8건 응답 시간 |
+
+## 7. 새 화면을 추가할 때 확인할 것
+
+1. 서버 호출은 `features/<업무>/api`에 `xxxApi` 객체로, 쿼리 훅은 `model`에 둔다. 쿼리 키는 `workspaceKey(session)`에서 시작한다.
+2. 버튼 노출은 서버가 준 `can…`·`capabilities` 값을 따른다. 화면에서 권한을 계산하지 않는다.
+3. 쓰기 명령에는 `Idempotency-Key`, 수정에는 `expected_version`을 보낸다.
+4. 오류 문구는 `apiErrorMessage()`에 추가하고 화면에서 따로 만들지 않는다.
+5. 색은 토큰만 쓰고, 상태는 글자와 함께 보여 준다.
+6. 대화상자·탭·입력은 공통 컴포넌트를 쓴다.
+7. Playwright 흐름 시험과 axe 검사를 추가하고, 1440·1024·390px 가로 스크롤을 확인한다.
+
+## 8. 처음 계획과 다르게 간 부분
+
+개발 지침(web/PROMPT.md)과 현재 코드가 다른 곳입니다.
+
+| 처음 계획 | 현재 |
+|---|---|
+| API 클라이언트를 OpenAPI에서 생성 | 업무별 `xxxApi` 객체를 직접 작성하고 타입을 붙임. OpenAPI 계약 파일은 Core–AI 구간(`contracts/core-ai.openapi.json`)에만 있음 |
+| CSS Modules 또는 Tailwind | 디자인 토큰 + 전역 BEM CSS 한 벌 |
+| Storybook 또는 컴포넌트 시험 | 컴포넌트는 Playwright 화면 흐름 시험 안에서 확인 |
