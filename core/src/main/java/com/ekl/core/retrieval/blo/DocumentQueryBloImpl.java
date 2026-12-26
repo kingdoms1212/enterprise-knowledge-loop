@@ -12,6 +12,7 @@
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S061] 2026-12-10 GraphRAG: 검색 결과에서 지식그래프를 따라 후보 확장(권한 필터 안에서만)
+// [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -94,74 +95,122 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public Prepared prepare(RequestActor actor, Request request) {
-        long started = System.nanoTime();
-        var id = UUID.randomUUID();
+    public Flow start(RequestActor actor, Request request) {
+        var flow = new Flow();
         String question = request.question() == null ? "" : request.question().strip();
         int topK = request.topK() == null ? 5 : request.topK();
         if (question.isBlank() || question.length() > 1000 || question.indexOf(0) >= 0 || topK < 1 || topK > 8) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
+        flow.question = question;
+        flow.topK = topK;
+        flow.issueId = request.issueId();
         var entry = actor.context() != null ? actor.context() : login.current(actor);
         commands.lockOrganizationForQuery(entry.organizationId());
-        var session = login.current(actor);
+        flow.session = login.current(actor);
         if (request.issueId() != null) {
-            var read = authorization.checkRead(session, request.issueId(), "ISSUE");
+            var read = authorization.checkRead(flow.session, request.issueId(), "ISSUE");
             if (!read.allowed() || read.emergency()) {
                 throw new ResponseStatusException(HttpStatus.NOT_FOUND);
             }
         }
-
-        var pipeline = dao.pipeline(session.organizationId()).orElse(null);
-        var trace = new Trace();
-        if (pipeline == null) {
-            return new Prepared(id, started, session, null, request.issueId(), question, List.of(), Map.of(), null, false,
-                    false, trace, response(id, "AI_UNAVAILABLE", "MODEL_ERROR"));
-        }
-        // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
-        // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
-        var filter = authorization.searchFilter(session);
-        trace.filter(filter.searchAclIds().size());
-        trace.stage("filter");
-        // The question vector comes from the same model the active pipeline indexed with; no vector means
-        // keyword-only search, shown to the user as degraded.
-        var vector = filter.isEmpty() ? null : embedding.query(pipeline.model(), question);
-        trace.stage("embed");
-        var keywords = keywords(pipeline, question);
-        var retrieved = filter.isEmpty() ? List.<Hit>of() : dao.search(filter, keywords, pipeline, vector, 20);
-        trace.stage("search");
-        retrieved = withGraph(false, filter, pipeline, keywords, retrieved);
-        trace.stage("graph");
-        boolean allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
-        var config = vector == null ? "FTS" : "HYBRID_RULE";
-        if (retrieved.isEmpty()) {
-            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
-                    false, allFiltered, trace, response(id, "NO_EVIDENCE", "NO_EVIDENCE"));
-        }
-        if (!stillAllowed(actor, session, retrieved)) {
-            // Checked again right before any chunk text leaves Core for the reranker.
-            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
-                    false, allFiltered, trace, response(id, "DENIED", "ACL_CHANGED"));
-        }
-        var reranked = vector == null ? null : modelRerank(pipeline.reranker(), question, retrieved, topK, trace);
-        trace.stage("rerank");
-        if (reranked != null) config = "HYBRID_MODEL";
-        var hits = graphSlot(false, filter, pipeline, keywords, retrieved, reranked != null ? reranked
-                : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size())) : rerank(question, retrieved, topK));
-        boolean degraded = vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
-                || (pipeline.reranker() != null && reranked == null);
-        if (!stillAllowed(actor, session, hits)) {
-            return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, Map.of(), config,
-                    degraded, allFiltered, trace, response(id, "DENIED", "ACL_CHANGED"));
-        }
-        var sent = new LinkedHashMap<String, Hit>();
-        for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
-        return new Prepared(id, started, session, pipeline, request.issueId(), question, retrieved, sent, config, degraded,
-                allFiltered, trace, null);
+        flow.pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
+        if (flow.pipeline == null) flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
+        return flow;
     }
 
     /**
-     * Runs between the two transactions. The model call takes seconds to tens of seconds; holding the organization
+     * The question vector comes from the same model the active pipeline indexed with; no vector means keyword-only
+     * search, shown to the user as degraded. The embedding call alone can take up to 20 seconds, which is why it no
+     * longer runs inside the search transaction.
+     */
+    @Override
+    public void understand(Flow flow) {
+        if (flow.early != null) return;
+        flow.trace.stage("start");
+        flow.vector = embedding.query(flow.pipeline.model(), flow.question);
+        flow.keywords = keywords(flow.pipeline, flow.question);
+        flow.trace.stage("embed");
+    }
+
+    @Override
+    public void retrieve(RequestActor actor, Flow flow) {
+        if (flow.early != null) return;
+        commands.lockOrganizationForQuery(flow.session.organizationId());
+        var pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
+        if (pipeline == null) {
+            flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
+            return;
+        }
+        // Another pipeline was activated after the question was embedded: its index cannot be searched with the old
+        // vector or morphemes, so this question runs keyword-only on the new index (degraded).
+        if (!java.util.Objects.equals(pipeline.model(), flow.pipeline.model())) flow.vector = null;
+        if (pipeline.kiwi() != flow.pipeline.kiwi()) flow.keywords = KeywordQuery.of(flow.question);
+        flow.pipeline = pipeline;
+        // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
+        // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
+        var filter = authorization.searchFilter(flow.session);
+        flow.filter = filter;
+        flow.trace.filter(filter.searchAclIds().size());
+        flow.trace.stage("filter");
+        var retrieved = filter.isEmpty() ? List.<Hit>of()
+                : dao.search(filter, flow.keywords, pipeline, flow.vector, 20);
+        flow.trace.stage("search");
+        retrieved = withGraph(false, filter, pipeline, flow.keywords, retrieved);
+        flow.trace.stage("graph");
+        flow.retrieved = retrieved;
+        flow.allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
+        flow.config = flow.vector == null ? "FTS" : "HYBRID_RULE";
+        flow.reranked = null;
+        if (retrieved.isEmpty()) {
+            flow.early = response(flow.id, "NO_EVIDENCE", "NO_EVIDENCE");
+        } else if (!stillAllowed(actor, flow.session, retrieved)) {
+            // Checked right before any chunk text leaves Core for the reranker.
+            flow.early = response(flow.id, "DENIED", "ACL_CHANGED");
+        }
+    }
+
+    @Override
+    public void rerank(Flow flow) {
+        if (flow.early != null) return;
+        flow.reranked = flow.vector == null ? null
+                : modelRerank(flow.pipeline.reranker(), flow.question, flow.retrieved, flow.topK, flow.trace);
+        flow.trace.stage("rerank");
+    }
+
+    @Override
+    public Prepared select(RequestActor actor, Flow flow, boolean retry) {
+        if (flow.early == null) {
+            commands.lockOrganizationForQuery(flow.session.organizationId());
+            // The policy epoch moves with every permission, publication and organization change. A move since the
+            // search means the candidates were filtered with old permissions: search again rather than answer
+            // "permission changed" for a change that may not touch this question.
+            var current = dao.pipeline(flow.session.organizationId()).orElse(null);
+            if (retry && !flow.pipeline.equals(current)) return null;
+        }
+        if (flow.early != null) return prepared(flow, Map.of(), false, flow.early);
+        var retrieved = flow.retrieved;
+        if (flow.reranked != null) flow.config = "HYBRID_MODEL";
+        var hits = graphSlot(false, flow.filter, flow.pipeline, flow.keywords, retrieved, flow.reranked != null
+                ? flow.reranked : flow.vector == null ? retrieved.subList(0, Math.min(flow.topK, retrieved.size()))
+                : rerank(flow.question, retrieved, flow.topK));
+        boolean degraded = flow.vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
+                || (flow.pipeline.reranker() != null && flow.reranked == null);
+        if (!stillAllowed(actor, flow.session, hits)) {
+            return prepared(flow, Map.of(), degraded, response(flow.id, "DENIED", "ACL_CHANGED"));
+        }
+        var sent = new LinkedHashMap<String, Hit>();
+        for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
+        return prepared(flow, sent, degraded, null);
+    }
+
+    private Prepared prepared(Flow flow, Map<String, Hit> sent, boolean degraded, Response early) {
+        return new Prepared(flow.id, flow.started, flow.session, flow.pipeline, flow.issueId, flow.question,
+                flow.retrieved, sent, flow.config, degraded, flow.allFiltered, flow.trace, early);
+    }
+
+    /**
+     * Runs between the selecting and the finishing transactions. The model call takes seconds to tens of seconds; holding the organization
      * lock meanwhile made every publish, permission change and index job wait for it, and holding a connection let a
      * handful of concurrent questions exhaust the pool. Nothing here reads or writes the database.
      */

@@ -1,0 +1,133 @@
+// 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
+// [S069] 2026-12-26 모델 호출(임베딩·형태소·재정렬·생성) 동안 DB 트랜잭션이 열려 있지 않은지 확인
+package com.ekl.core.retrieval.service;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.core.retrieval.DocumentQuery.Generation;
+import com.ekl.core.retrieval.DocumentQuery.Hit;
+import com.ekl.core.retrieval.DocumentQuery.Pipeline;
+import com.ekl.core.retrieval.DocumentQuery.Prepared;
+import com.ekl.core.retrieval.DocumentQuery.Probe;
+import com.ekl.core.retrieval.DocumentQuery.Ranked;
+import com.ekl.core.retrieval.DocumentQuery.Request;
+import com.ekl.core.retrieval.DocumentQuery.Response;
+import com.ekl.core.retrieval.DocumentQuery.Trace;
+import com.ekl.core.retrieval.blo.DocumentQueryBlo;
+import org.junit.jupiter.api.Test;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class QueryTransactionsTest {
+    @Test
+    void everyModelCallRunsWithNoTransactionAndAPolicyMoveSearchesOnceMore() {
+        var blo = new Recording(1);
+        var service = new DocumentQueryServiceImpl(blo, new Transactions());
+        service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
+        assertThat(blo.calls).containsExactly(
+                "start:tx", "understand:-", "retrieve:tx", "rerank:-", "select(retry):tx",
+                "retrieve:tx", "rerank:-", "select(last):tx", "generate:-", "finish:tx");
+    }
+
+    @Test
+    void aSecondMoveDoesNotLoopAgain() {
+        var blo = new Recording(5);
+        new DocumentQueryServiceImpl(blo, new Transactions()).query(new RequestActor("s", UUID.randomUUID()),
+                new Request("q", 3, null));
+        assertThat(blo.calls.stream().filter(call -> call.startsWith("select"))).hasSize(2);
+    }
+
+    /** Records each phase and whether a transaction was open; select reports a policy move the first n times. */
+    private static final class Recording implements DocumentQueryBlo {
+        final List<String> calls = new ArrayList<>();
+        int moves;
+
+        Recording(int moves) {
+            this.moves = moves;
+        }
+
+        private void call(String name) {
+            calls.add(name + (TransactionSynchronizationManager.isActualTransactionActive() ? ":tx" : ":-"));
+        }
+
+        @Override
+        public Flow start(RequestActor actor, Request request) {
+            call("start");
+            return new Flow();
+        }
+
+        @Override
+        public void understand(Flow flow) {
+            call("understand");
+        }
+
+        @Override
+        public void retrieve(RequestActor actor, Flow flow) {
+            call("retrieve");
+        }
+
+        @Override
+        public void rerank(Flow flow) {
+            call("rerank");
+        }
+
+        @Override
+        public Prepared select(RequestActor actor, Flow flow, boolean retry) {
+            call(retry ? "select(retry)" : "select(last)");
+            if (retry && moves-- > 0) return null;
+            return new Prepared(UUID.randomUUID(), 0, new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
+                    UUID.randomUUID(), "E", "N", UUID.randomUUID(), 1), null, null, "q", List.of(), java.util.Map.of(),
+                    null, false, false, new Trace(), null);
+        }
+
+        @Override
+        public Generation generate(Prepared prepared) {
+            call("generate");
+            return null;
+        }
+
+        @Override
+        public Response finish(RequestActor actor, Prepared prepared, Generation generation) {
+            call("finish");
+            return null;
+        }
+
+        @Override
+        public Probe probeGeneration(String question, List<Hit> hits) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    /** A transaction manager with no database: only the "transaction active" mark that real ones set. */
+    private static final class Transactions extends AbstractPlatformTransactionManager {
+        @Override
+        protected Object doGetTransaction() {
+            return new Object();
+        }
+
+        @Override
+        protected void doBegin(Object transaction, TransactionDefinition definition) {
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+        }
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {
+        }
+    }
+}

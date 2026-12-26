@@ -2,15 +2,75 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 package com.ekl.core.retrieval.blo;
 
+import java.util.List;
+import java.util.UUID;
+
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.auth.RequestActor;
+import com.ekl.common.auth.SessionContext;
+import com.ekl.core.retrieval.DocumentQuery.Hit;
+import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
+import com.ekl.core.retrieval.DocumentQuery.Trace;
 
+/**
+ * One question runs as short locked transactions with every model call between them (S069):
+ * {@link #start} (tx) → {@link #understand} (embedding, morphemes) → {@link #retrieve} (tx) → {@link #rerank} →
+ * {@link #select} (tx) → {@link #generate} → {@link #finish} (tx). A transaction holds the organization's shared query
+ * lock and a connection only for its own SQL, never while a model answers.
+ */
 public interface DocumentQueryBlo {
-    /** Search phase, in a transaction under the organization's shared query lock. */
-    com.ekl.core.retrieval.DocumentQuery.Prepared prepare(RequestActor actor, Request request);
+    /**
+     * The state of one question between its phases. Only this package reads it; a phase does nothing once an early
+     * response (no pipeline, no evidence, permission changed) is set.
+     */
+    final class Flow {
+        final UUID id = UUID.randomUUID();
+        final long started = System.nanoTime();
+        final Trace trace = new Trace();
+        SessionContext session;
+        Pipeline pipeline;
+        UUID issueId;
+        String question;
+        int topK;
+        String vector;
+        String keywords;
+        SearchFilter filter;
+        List<Hit> retrieved = List.of();
+        List<Hit> reranked;
+        boolean allFiltered;
+        String config;
+        Response early;
+
+        public Flow() {
+        }
+    }
+
+    /** Checks the question, the session and the linked issue, and reads the active pipeline (tx). */
+    Flow start(RequestActor actor, Request request);
+
+    /** Question vector and keywords from the embedding and morpheme models (no tx, lock or connection). */
+    void understand(Flow flow);
+
+    /**
+     * Permission filter, search and graph candidates, then the per-hit check before any text goes to the reranker (tx).
+     * Run again after {@link #select} reports a policy change.
+     */
+    void retrieve(RequestActor actor, Flow flow);
+
+    /** Orders the candidates with the rerank model (no tx, lock or connection). */
+    void rerank(Flow flow);
+
+    /**
+     * Picks the context and checks permissions again (tx). Returns null, without an answer, when the organization's
+     * policy epoch moved since {@link #retrieve} and {@code retry} is true: the caller searches once more with the new
+     * permissions. Without a retry the per-hit check decides alone.
+     */
+    com.ekl.core.retrieval.DocumentQuery.Prepared select(RequestActor actor, Flow flow, boolean retry);
 
     /** Generation phase: calls the model with no transaction, lock or connection held. Null when nothing is sent. */
     com.ekl.core.retrieval.DocumentQuery.Generation generate(com.ekl.core.retrieval.DocumentQuery.Prepared prepared);
@@ -23,10 +83,9 @@ public interface DocumentQueryBlo {
      * Prompt injection evaluation: generates a real answer from the given hits and applies the same output checks a
      * user's answer passes (links, citations, no evidence). No lock, no request record.
      */
-    com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question,
-            java.util.List<com.ekl.core.retrieval.DocumentQuery.Hit> hits);
+    com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question, List<Hit> hits);
 
     /** Retrieval and ordering only, for the release gate (no lock, no generation, no request record). */
-    com.ekl.core.retrieval.DocumentQuery.Ranked rankForEvaluation(com.ekl.common.auth.SessionContext subject,
-            com.ekl.core.retrieval.DocumentQuery.Pipeline pipeline, String question, int topK);
+    com.ekl.core.retrieval.DocumentQuery.Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline,
+            String question, int topK);
 }

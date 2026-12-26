@@ -1,9 +1,11 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
+// [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 package com.ekl.core.retrieval.service;
 
 import com.ekl.common.auth.RequestActor;
+import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.blo.DocumentQueryBlo;
@@ -24,14 +26,26 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
     }
 
     /**
-     * Three steps on purpose: search and ordering in one locked transaction, the model call with no transaction, lock
-     * or connection, then a second locked transaction that checks permissions again and records the request. The
-     * second check is what keeps an answer from using a source whose permission changed while the model was writing.
+     * Four short transactions with every model call between them. Each transaction takes the organization's shared
+     * query lock and a connection only for its own SQL; the embedding, morpheme, rerank and answer models (seconds to
+     * tens of seconds) run with neither, so concurrent questions no longer use up the connection pool and a permission
+     * change no longer waits behind them. Permissions are checked again in the selecting transaction, before any text
+     * goes to the answer model, and in the finishing one, before the answer is returned. When the policy epoch moved
+     * between search and selection the question is searched once more with the new permissions.
      */
     @Override
     public Response query(RequestActor actor, Request request) {
-        var prepared = transaction.execute(status -> blo.prepare(actor, request));
-        var generated = blo.generate(prepared);
-        return transaction.execute(status -> blo.finish(actor, prepared, generated));
+        var flow = transaction.execute(status -> blo.start(actor, request));
+        blo.understand(flow);
+        Prepared prepared = null;
+        for (int attempt = 1; prepared == null; attempt++) {
+            boolean retry = attempt < 2;
+            transaction.executeWithoutResult(status -> blo.retrieve(actor, flow));
+            blo.rerank(flow);
+            prepared = transaction.execute(status -> blo.select(actor, flow, retry));
+        }
+        var ready = prepared;
+        var generated = blo.generate(ready);
+        return transaction.execute(status -> blo.finish(actor, ready, generated));
     }
 }
