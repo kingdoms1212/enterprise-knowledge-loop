@@ -2,6 +2,8 @@
 package com.ekl.core.it;
 
 import java.net.http.HttpClient;
+import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -318,6 +320,61 @@ final class RetrievalSteps extends ScenarioSteps {
         }
     }
 
+    /**
+     * [S069] Four questions wait inside the embedding call at the same time, as if the GPU server were slow. Measured
+     * meanwhile: pool connections in use, whether each wait ran inside a transaction, and whether a permission change
+     * (the organization's exclusive lock) gets through or times out behind the questions.
+     */
+    void exerciseConnectionsWhileModelsAnswer(HttpClient client, String cookie, Csrf token, String query)
+            throws Exception {
+        int questions = 4;
+        var pool = jdbc.getDataSource().unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean();
+        int idleActive = pool.getActiveConnections();
+        var hold = com.ekl.core.retrieval.HeldQueryEmbedding.hold(questions);
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(questions);
+        try {
+            var answers = new ArrayList<java.util.concurrent.Future<HttpResponse<String>>>();
+            for (int i = 0; i < questions; i++) {
+                answers.add(executor.submit(() -> authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token)));
+            }
+            assertThat(hold.allArrived(15)).as("all questions reached the embedding call").isTrue();
+            int waitingActive = pool.getActiveConnections();
+            long started = System.nanoTime();
+            String change;
+            try (var connection = jdbc.getDataSource().getConnection()) {
+                connection.setAutoCommit(false);
+                try (var timeout = connection.createStatement()) {
+                    timeout.execute("set local lock_timeout = '1s'");
+                }
+                try (var lock = connection.prepareStatement("select pg_advisory_xact_lock(hashtextextended(cast(? as text), 0))")) {
+                    lock.setString(1, loginFixtureId(1).toString());
+                    lock.execute();
+                    change = "통과";
+                } catch (java.sql.SQLException timedOut) {
+                    change = "잠금 대기 시간 초과(" + timedOut.getSQLState() + ")";
+                } finally {
+                    connection.rollback();
+                }
+            }
+            long changeMs = (System.nanoTime() - started) / 1_000_000;
+            System.out.printf("[S069 측정] 동시 질문 %d개가 임베딩 대기 중: 사용 중 DB 연결 %d개(평소 %d개), "
+                            + "트랜잭션 안에서 대기 %d개, 권한 변경 잠금 %s %dms%n", questions, waitingActive, idleActive,
+                    hold.inTransaction.stream().filter(Boolean::booleanValue).count(), change, changeMs);
+            hold.release();
+            for (var answer : answers) {
+                var response = answer.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+                assertThat(JSON.readTree(response.body()).get("status").asString()).isEqualTo("ANSWERED");
+            }
+            assertThat(hold.inTransaction).hasSize(questions).containsOnly(false);
+            assertThat(waitingActive).as("connections in use while models answer").isLessThan(questions);
+            assertThat(change).isEqualTo("통과");
+        } finally {
+            hold.release();
+            executor.shutdownNow();
+        }
+    }
+
     void exerciseDocumentQuery(HttpClient client, String cookie, Csrf token, UUID document, UUID folder,
                                UUID version, UUID actor) throws Exception {
         var query = "{\"question\":\"contents canary\",\"top_k\":3}";
@@ -346,6 +403,7 @@ final class RetrievalSteps extends ScenarioSteps {
         assertThat(body.get("sources").get(0).get("document_version_id").asString()).isEqualTo(version.toString());
         assertThat(body.get("sources").get(0).get("paragraph").asInt()).isEqualTo(1);
         exerciseOrganizationLocks(client, cookie, token, query);
+        exerciseConnectionsWhileModelsAnswer(client, cookie, token, query);
         assertThat(answer.body()).doesNotContain("Document contents canary");
         var requestId = UUID.fromString(body.get("request_id").asString());
         assertThat(jdbc.queryForList("""

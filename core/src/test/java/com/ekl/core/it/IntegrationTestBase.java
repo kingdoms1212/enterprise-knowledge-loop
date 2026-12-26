@@ -10,7 +10,8 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
         "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
         "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false" })
-@Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class})
+@Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class,
+        TestBeans.HeldEmbeddingConfiguration.class})
 abstract class IntegrationTestBase extends FlowSupport {
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {

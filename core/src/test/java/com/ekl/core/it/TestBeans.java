@@ -34,6 +34,17 @@ final class TestBeans {
         }
     }
 
+    /** [S069] Question embeddings a test can hold, to see what a question keeps while a model answers. */
+    @TestConfiguration(proxyBeanMethods = false)
+    static class HeldEmbeddingConfiguration {
+        @Bean
+        @org.springframework.context.annotation.Primary
+        com.ekl.core.retrieval.TextEmbedding heldQueryEmbedding(
+                org.springframework.beans.factory.ObjectProvider<com.ekl.core.ai.RetrievalModelPort> models) {
+            return new com.ekl.core.retrieval.HeldQueryEmbedding(models);
+        }
+    }
+
     static class TransactionProbeService {
         private final JdbcTemplate jdbc;
 
