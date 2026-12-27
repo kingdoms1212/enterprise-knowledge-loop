@@ -10,6 +10,9 @@ public interface ClusterMarks {
     /** Sets {@code key} for {@code ttl} unless it is already set. Returns whether this call set it. */
     boolean markIfAbsent(String key, Duration ttl);
 
+    /** [S070] Sets {@code key} for {@code ttl} whether or not it is set, such as "skip this revision for a while". */
+    void mark(String key, Duration ttl);
+
     /** Removes {@code key} early, when the work it marked has finished. */
     void clear(String key);
 }

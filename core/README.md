@@ -17,7 +17,7 @@ Java 21 / Spring Boot 4로 만든 업무 서버입니다. 권한 판단, 업무 
 ```text
 com.ekl
 ├─ framework/     공통 기반: BaseService·BaseBlo·BaseDao, 트랜잭션, Service 호출 로그(AOP), 웹 오류 형식,
-│                 서버 여러 대용 클러스터 인터페이스(cluster/, 지금은 한 대용 구현만)
+│                 서버 여러 대 조율(cluster/, 한 대용·Redis 구현)
 ├─ common/        여러 업무가 함께 쓰는 기능
 │  ├─ auth/          사번 로그인, 세션·업무 소속(발령) 선택, CSRF, 로그인 잠금
 │  ├─ acl/           ACL·정책 템플릿·상속·객체 예외, 권한 판정, 검색 필터(ACL OID 집합), 정책 변경 승인, 긴급 열람
@@ -85,7 +85,7 @@ cd core
 | `EKL_DEMO_ENABLED`, `EKL_DEMO_PASSWORD` | 개발용 시연 조직 생성 (운영에서는 끔) |
 | `EKL_REDIS_HOST`, `EKL_REDIS_PORT`, `EKL_REDIS_USERNAME`, `EKL_REDIS_PASSWORD`, `EKL_REDIS_SSL` | 세션 저장소 Redis (기본 `127.0.0.1:6379`, 사용자 `ekl_core`, TLS 켬. 주소 한 줄(URL) 방식은 사용자·비밀번호 설정을 덮어써서 쓰지 않음). CA는 `SPRING_SSL_BUNDLE_PEM_REDIS_TRUSTSTORE_CERTIFICATE`·`SPRING_DATA_REDIS_SSL_BUNDLE=redis` |
 | `EKL_SESSION_RECHECK` | 기본 비어 있음(주기 확인 없음). 시험처럼 DB를 직접 고치는 경우에만 `0s`(요청마다). 아래 |
-| `EKL_CLUSTER_*` | 서버 여러 대 조율(잠금·생성 칸·처리 중 표시). 기본 꺼짐. Redis 구현은 아직 없어서 켜면 기동이 멈춤. 목록은 아래 |
+| `EKL_CLUSTER_*` | 서버 여러 대 조율(잠금·생성 칸·처리 중 표시). 기본 꺼짐, 켜면 Redis로 서버끼리 공유. 목록은 아래 |
 
 ### 세션 (2026-12-20, Redis)
 
@@ -93,12 +93,12 @@ cd core
 
 ### 서버 여러 대(N중화) 설정 (2026-12-20, 자리만)
 
-`framework/cluster/`에 서버끼리 같이 써야 하는 기능 네 가지의 인터페이스가 있습니다: 이름 잠금(`ClusterLocks`), 서버 전체 기준 칸 세기(`ClusterPermits`, 예: 생성 동시 1·대기 8), 짧은 "처리 중" 표시(`ClusterMarks`), 모든 서버에 보내는 알림(`ClusterEvents`, 예: 권한이 바뀐 사람의 세션 캐시 지우기). 지금은 한 프로세스 안에서 동작하는 `LocalCluster`만 있고 업무 코드에는 아직 연결하지 않았습니다. 메모리 저장소는 Redis로 정했습니다(TLS·사용자 권한을 무료판에서 지원). 세션과 같은 `spring.data.redis` 연결을 씁니다.
+`framework/cluster/`에 서버끼리 같이 써야 하는 기능 네 가지의 인터페이스가 있습니다: 이름 잠금(`ClusterLocks`), 서버 전체 기준 칸 세기(`ClusterPermits`, 예: 생성 동시 1·대기 8), 짧은 "처리 중" 표시(`ClusterMarks`), 모든 서버에 보내는 알림(`ClusterEvents`). 구현은 한 프로세스 안의 `LocalCluster`(기본)와 Redis의 `RedisCluster`(`EKL_CLUSTER_ENABLED=true`, `EKL_CLUSTER_PROVIDER=redis`) 두 가지입니다. Redis는 세션과 같은 `spring.data.redis` 연결을 쓰고, 키는 Core 사용자가 쓸 수 있는 `ekl:cluster:` 아래에 둡니다. 잠금과 칸에는 임대 기한이 있어 주인 서버가 죽어도 그 시간이 지나면 풀립니다. 켜면 쓰이는 곳은 세 곳입니다. ① 답변 생성과 그래프 추출이 AI 서비스를 부르기 전에 서버 전체 생성 칸을 받습니다(꺼져 있으면 AI 서비스 자체 칸만 씀). ② 정해진 시각 작업(`BatchRunner`)은 이름 잠금을 잡은 한 대만 돕니다. ③ 임베딩·형태소·그래프 작업자는 집은 개정에 처리 중 표시를 남기고, 실패한 개정은 쉬는 시간 동안 모든 서버가 건너뜁니다(`RevisionClaims`, 이 표시는 켜지 않아도 한 대 안에서 같은 방식으로 동작).
 
 | 환경 변수 | 기본값 | 뜻 |
 |---|---|---|
 | `EKL_CLUSTER_ENABLED` | `false` | 끄면 아래 값과 무관하게 한 대 동작 |
-| `EKL_CLUSTER_PROVIDER` | `local` | `local` \| `redis` (Redis 구현은 다음 단계) |
+| `EKL_CLUSTER_PROVIDER` | `local` | `local` \| `redis` |
 | `EKL_CLUSTER_NODE_ID` | (호스트+프로세스) | 서버 이름 |
 | `EKL_CLUSTER_LOCK_LEASE` | `300s` | 잠금 주인이 죽었을 때 풀리는 시간 |
 | `EKL_CLUSTER_GENERATION_PERMITS` / `_QUEUE` / `_MAX_WAIT` / `_LEASE` | `1` / `8` / `30s` / `300s` | 서버 전체 생성 칸 |

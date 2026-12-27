@@ -106,18 +106,20 @@ class LocalClusterTest {
         assertThat(settings.generation().permits()).isEqualTo(1);
         assertThat(settings.generation().queue()).isEqualTo(8);
         assertThat(settings.queryDedup()).isZero();
-        ClusterConfiguration.check(settings);
 
-        // Redis named but clustering off: still one server, no error.
-        ClusterConfiguration.check(bind(Map.of("ekl.cluster.provider", "redis")));
+        // Redis named but clustering off: still one server.
+        assertThat(bind(Map.of("ekl.cluster.provider", "redis")).effectiveProvider())
+                .isEqualTo(ClusterSettings.Provider.LOCAL);
     }
 
     @Test
-    void redisProviderSwitchedOnStopsStartup() {
-        assertThatThrownBy(() -> ClusterConfiguration.check(bind(Map.of(
-                "ekl.cluster.enabled", "true", "ekl.cluster.provider", "redis"))))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("not built yet");
-        ClusterConfiguration.check(bind(Map.of("ekl.cluster.enabled", "true")));
+    void redisProviderNeedsClusteringSwitchedOn() {
+        assertThat(bind(Map.of("ekl.cluster.enabled", "true", "ekl.cluster.provider", "redis")).effectiveProvider())
+                .isEqualTo(ClusterSettings.Provider.REDIS);
+        assertThat(bind(Map.of("ekl.cluster.enabled", "true")).effectiveProvider())
+                .isEqualTo(ClusterSettings.Provider.LOCAL);
+        assertThat(ClusterConfiguration.node(bind(Map.of("ekl.cluster.node-id", "core-a")))).isEqualTo("core-a");
+        assertThat(ClusterConfiguration.node(bind(Map.of()))).isNotBlank();
     }
 
     @Test

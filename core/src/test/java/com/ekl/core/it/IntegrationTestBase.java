@@ -23,6 +23,10 @@ abstract class IntegrationTestBase extends FlowSupport {
         registry.add("ekl.blob-root", () -> blobRoot.toString());
         registry.add("ekl.gate.lock-timeout", () -> "1s");
         TestRedis.register(registry);
+        // [S070] Coordination through Redis as with several servers: generation slots, batch locks, worker marks.
+        registry.add("ekl.cluster.enabled", () -> "true");
+        registry.add("ekl.cluster.provider", () -> "redis");
+        registry.add("ekl.cluster.node-id", () -> "core-test");
         // Every request checks the database, so tests that change rows directly see the effect at once.
         registry.add("ekl.session.recheck", () -> "0s");
     }

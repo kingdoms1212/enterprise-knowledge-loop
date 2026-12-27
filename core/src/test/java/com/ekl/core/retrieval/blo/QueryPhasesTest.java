@@ -151,7 +151,9 @@ class QueryPhasesTest {
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
         var blo = new DocumentQueryBloImpl(login, authorization, dao, commands, (ObjectProvider) none,
-                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false);
+                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, new com.ekl.framework.cluster.LocalCluster(),
+                org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
+                        .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
         return blo;
     }
 

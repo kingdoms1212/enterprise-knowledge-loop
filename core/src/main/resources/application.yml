@@ -60,8 +60,10 @@ ekl:
     password: ${EKL_DEMO_PASSWORD:}
   # Sessions (spring.session above) are shared through Redis already. This block is the rest of running several Core
   # servers (review/cluster/n-redundancy-review-2026-12-20.md): named locks, generation slots, in-progress marks.
-  # Off: all of that stays in this process, as before. Only the local implementation exists yet; turning the Redis
-  # provider on stops startup until it is built. It uses the spring.data.redis connection.
+  # Off: all of that stays in this process, as before. On with provider redis: every Core server shares them through
+  # the spring.data.redis connection (keys under ekl:cluster:). Generation slots are then counted in Core across all
+  # servers before the AI service is called; batch jobs run on one server; background workers mark the revision they
+  # take so two servers never pay for the same model call.
   # Who decides when the periodic jobs run (no-reader-check, policy-graph-check, knowledge-candidates):
   # core = Core's own scheduler (as before), airflow = Airflow DAGs; Core then only runs a job when called.
   # The trigger API for Airflow is the next step (review/automation/airflow-mlflow-structure-2026-12-20.md).

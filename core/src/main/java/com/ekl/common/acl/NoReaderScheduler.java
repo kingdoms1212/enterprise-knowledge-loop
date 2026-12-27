@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
+// [S070] 2026-12-26 서버 여러 대 중 한 대만 실행(BatchRunner 이름 잠금)
 package com.ekl.common.acl;
 
 import com.ekl.common.acl.service.NoReaderService;
@@ -39,14 +40,16 @@ class NoReaderScheduler implements BatchJob {
     @ConditionalOnExpression("${ekl.no-reader.enabled:true} and '${ekl.batch.scheduler:core}' == 'core'")
     static class Trigger {
         private final NoReaderScheduler job;
+        private final com.ekl.framework.batch.BatchRunner runner;
 
-        Trigger(NoReaderScheduler job) {
+        Trigger(NoReaderScheduler job, com.ekl.framework.batch.BatchRunner runner) {
             this.job = job;
+            this.runner = runner;
         }
 
         @Scheduled(cron = "${ekl.no-reader.cron:0 30 3 * * *}")
         void daily() {
-            job.run();
+            runner.runOnce(job);
         }
     }
 }

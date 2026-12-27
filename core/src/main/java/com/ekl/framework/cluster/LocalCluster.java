@@ -91,6 +91,11 @@ public final class LocalCluster implements ClusterLocks, ClusterPermits, Cluster
     }
 
     @Override
+    public void mark(String key, Duration ttl) {
+        marks.put(key, clock.instant().plus(ttl));
+    }
+
+    @Override
     public void clear(String key) {
         marks.remove(key);
     }

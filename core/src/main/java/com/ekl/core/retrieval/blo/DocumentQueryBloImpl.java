@@ -13,6 +13,7 @@
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S061] 2026-12-10 GraphRAG: 검색 결과에서 지식그래프를 따라 후보 확장(권한 필터 안에서만)
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
+// [S070] 2026-12-26 서버 여러 대일 때 생성 칸을 서버 전체 기준으로 셈
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -75,12 +76,18 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final int graphDepth;
     private final boolean graphLink;
     private final boolean graphSlot;
+    private final com.ekl.framework.cluster.ClusterPermits permits;
+    private final com.ekl.framework.cluster.ClusterSettings cluster;
 
     DocumentQueryBloImpl(LoginService login, AuthorizationService authorization, DocumentQueryDao dao, CommandService commands,
                          ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
                          TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth,
                          @Value("${ekl.retrieval.graph-link:false}") boolean graphLink,
-                         @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot) {
+                         @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot,
+                         com.ekl.framework.cluster.ClusterPermits permits,
+                         com.ekl.framework.cluster.ClusterSettings cluster) {
+        this.permits = permits;
+        this.cluster = cluster;
         if (graphDepth < -1 || graphDepth > 2) throw new IllegalArgumentException("ekl.retrieval.graph-depth must be -1..2");
         this.graphDepth = graphDepth;
         this.graphLink = graphLink;
@@ -221,7 +228,16 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (adapter == null) return new Generation(null, "AI_UNAVAILABLE");
         var sourceMap = new LinkedHashMap<String, String>();
         prepared.sent().forEach((key, hit) -> sourceMap.put(key, hit.version().toString()));
+        // [S070] With several Core servers the generation slots ("1 running, 8 waiting") are counted across all of
+        // them here, before the AI service is called; one server leaves the count to the AI service as before.
+        com.ekl.framework.cluster.ClusterPermits.Permit permit;
         try {
+            permit = cluster.enabled() ? permits.acquire("generation", cluster.generation()) : () -> { };
+        } catch (com.ekl.framework.cluster.ClusterBusyException busy) {
+            prepared.trace().stage("generate");
+            return new Generation(null, "AI_UNAVAILABLE");
+        }
+        try (permit) {
             var result = adapter.generate(prepared.question(), prepared.sent().values().stream().map(Hit::text).toList(),
                     sourceMap, TOKEN_BUDGET, PROMPT_VERSION);
             prepared.trace().generated(result.mode(), result.flags(), result.usage(), result.securityPolicy());
