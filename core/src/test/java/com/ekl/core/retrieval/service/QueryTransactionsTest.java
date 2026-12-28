@@ -130,6 +130,11 @@ class QueryTransactionsTest {
         public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     /** A transaction manager with no database: only the "transaction active" mark that real ones set. */

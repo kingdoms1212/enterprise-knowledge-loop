@@ -87,6 +87,8 @@ if (-not (Test-Port 8080)) {
     $env:EKL_DEMO_ENABLED = "true"
     $env:EKL_DEMO_PASSWORD = Read-EnvValue "$root\web\.env.local" "EKL_LOCAL_DEMO_PASSWORD"
     $env:EKL_AI_ENABLED = "true"
+    # [S076] VOC 처리 도우미(개발 환경에서만 켠다. 기본값은 꺼짐)
+    $env:EKL_ASSISTANT_ENABLED = "true"
     $env:EKL_AI_BASE_URL = "https://127.0.0.1:8001"
     $env:EKL_AI_CA_FILE = "$env:USERPROFILE\.ekl\certs\ca.crt"
     # 세션은 Redis(rediss://127.0.0.1:6379, 사용자 ekl_core)에. 개발용 CA를 신뢰 저장소로 쓴다

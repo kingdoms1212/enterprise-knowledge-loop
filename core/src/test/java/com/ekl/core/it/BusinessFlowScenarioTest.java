@@ -402,6 +402,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
         assertThat(authRequest(client, "DELETE", "/api/v1/document-folders/" + nestedId, null, cookie, token).statusCode()).isEqualTo(204);
         assertThat(authRequest(client, "DELETE", folderPath, null, cookie, token).statusCode()).isEqualTo(204);
         issues.exerciseTriageSuggestion(client, cookie, token);
+        issues.exerciseAssistant(client, cookie, token);
     }
 
     /**

@@ -3,6 +3,7 @@
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 // [S074] 2026-12-28 사용자별 질의 횟수 제한: DB·모델에 닿기 전에 Redis 토큰 버킷으로
+// [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 질의와 같은 단계·횟수 제한, 생성 없이
 package com.ekl.core.retrieval.service;
 
 import com.ekl.common.auth.RequestActor;
@@ -57,5 +58,19 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
         var ready = prepared;
         var generated = blo.generate(ready);
         return transaction.execute(status -> blo.finish(actor, ready, generated));
+    }
+
+    @Override
+    public java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> searchForAssistant(RequestActor actor,
+                                                                                         String question, int limit) {
+        var decision = this.limit.take(actor.accountId().toString());
+        if (!decision.allowed()) {
+            throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
+        }
+        var flow = transaction.execute(status -> blo.start(actor, new Request(question, limit, null)));
+        blo.understand(flow);
+        transaction.executeWithoutResult(status -> blo.retrieve(actor, flow));
+        blo.rerank(flow);
+        return transaction.execute(status -> blo.found(actor, flow));
     }
 }

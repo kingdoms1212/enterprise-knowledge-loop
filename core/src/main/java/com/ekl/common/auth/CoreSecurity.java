@@ -18,6 +18,7 @@
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S076] 2026-12-28 VOC 처리 도우미 경로
 package com.ekl.common.auth;
 
 import java.util.Map;
@@ -75,7 +76,9 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.GET, "/api/v1/issues", "/api/v1/issues/capabilities",
                                 "/api/v1/issues/{id}", "/api/v1/issues/{id}/raw", "/api/v1/issues/{id}/similar",
                                 "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks",
-                                "/api/v1/department-tasks/{id}/records").authenticated()
+                                "/api/v1/department-tasks/{id}/records",
+                                // [S076] 2026-12-28 VOC 처리 도우미 실행 기록
+                                "/api/v1/issues/{id}/assistant-runs").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/drafts",
                                 "/api/v1/knowledge/reviews", "/api/v1/knowledge/versions/{version}", "/api/v1/knowledge/{id}/versions/{version}/approval-line",
                                 "/api/v1/distributions/inbox", "/api/v1/distributions/departments", "/api/v1/knowledge-candidates", "/api/v1/knowledge/review-due", "/api/v1/emergency-access-requests", "/api/v1/admin/no-reader-items", "/api/v1/operations", "/api/v1/operations/capabilities",
@@ -107,6 +110,9 @@ class CoreSecurity {
                                 "/api/v1/triage-prompts/{id}/activate", "/api/v1/triage-prompts/{id}/rollback",
                                 // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기
                                 "/api/v1/triage-rules/activate",
+                                // [S076] 2026-12-28 VOC 처리 도우미 실행·제안 승인·거절
+                                "/api/v1/issues/{id}/assistant-runs", "/api/v1/assistant-proposals/{id}/approve",
+                                "/api/v1/assistant-proposals/{id}/reject",
                                 "/api/v1/org-change-events/{id}/{command}").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()

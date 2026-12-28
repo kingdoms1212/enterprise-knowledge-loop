@@ -83,3 +83,14 @@ def drafter_from_env() -> Drafter:
     if model is None:
         raise ValueError("the registry has no generation model")
     return ModelDrafter(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
+
+
+# [S076] 2026-12-28 VOC 처리 도우미: 생성 모델을 같이 쓴다
+def assistant_from_env():
+    from .assistant import ModelAssistant, RuleAssistant
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return RuleAssistant()
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelAssistant(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))

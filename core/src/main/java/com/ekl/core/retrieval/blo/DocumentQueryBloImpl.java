@@ -15,6 +15,7 @@
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 // [S070] 2026-12-26 서버 여러 대일 때 생성 칸을 서버 전체 기준으로 셈
 // [S074] 2026-12-28 답변 속 내부 링크(문서·지식 상세)를 응답 전에 묻는 사람의 권한으로 다시 확인
+// [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -283,6 +284,18 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
      * Release gate path: the same filter, search and ordering as {@link #query}, asked with the permissions of the
      * evaluation subject against the index the given pipeline built. It does not lock, generate or record a request.
      */
+    @Override
+    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow) {
+        if (flow.early != null) return "DENIED".equals(flow.early.status()) ? null : List.of();
+        commands.lockOrganizationForQuery(flow.session.organizationId());
+        var hits = flow.reranked != null ? flow.reranked : flow.vector == null
+                ? flow.retrieved.subList(0, Math.min(flow.topK, flow.retrieved.size()))
+                : rerank(flow.question, flow.retrieved, flow.topK);
+        if (!stillAllowed(actor, flow.session, hits)) return null;
+        return hits.stream().map(hit -> new com.ekl.core.retrieval.DocumentQuery.Found(hit.resource(), hit.type(),
+                hit.version(), hit.title(), hit.text())).toList();
+    }
+
     @Override
     public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
         var filter = authorization.searchFilter(subject);

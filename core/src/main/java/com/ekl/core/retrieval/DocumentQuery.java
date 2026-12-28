@@ -7,6 +7,7 @@
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S076] 2026-12-28 VOC 처리 도우미 검색 도구 결과
 package com.ekl.core.retrieval;
 
 import java.util.LinkedHashMap;
@@ -108,6 +109,13 @@ public final class DocumentQuery {
 
     /** reranker: model name served by the AI service, or null to use the rule-based order. */
     /** keyword: how the pipeline builds its keyword index ("kiwi" = Kiwi morphemes, otherwise the chunk text). */
+    /**
+     * [S076] A search hit for the VOC assistant: what the runner may read now, without generation. text is the chunk
+     * text, which the assistant cuts before it goes to the model.
+     */
+    public record Found(UUID resource, String type, UUID version, String title, String text) {
+    }
+
     public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker, String keyword) {
         public boolean kiwi() {
             return "kiwi".equals(keyword);

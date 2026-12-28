@@ -6,6 +6,7 @@
 # [S064] 2026-12-11 검색 모델 동시 처리·대기열도 설정값으로
 # [S071] 2026-12-28 VOC 분류 제안 /internal/triage
 # [S073] 2026-12-28 지식 초안 원안 /internal/knowledge-draft
+# [S076] 2026-12-28 VOC 처리 도우미 한 단계 /internal/agent-step
 import base64
 import binascii
 from collections import OrderedDict
@@ -27,13 +28,15 @@ from fastapi.responses import JSONResponse
 from . import signing
 from .gateway_client import ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, TextGenerator
-from .config import drafter_from_env, generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
+from .assistant import Assistant, RuleAssistant
+from .config import assistant_from_env, drafter_from_env, generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
 from .graph import ONTOLOGY_VERSION, GraphExtractor, RuleGraphExtractor
 from .morph import MAX_TEXT as MAX_MORPH_TEXT, MorphUnavailable, morph_from_env
 from .parsing import MAX_INPUT
 from .schemas import (EmbedRequest, EmbedResponse, ExtractGraphRequest, ExtractGraphResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
                       ParseResponse, RerankRequest, RerankResponse, TokenizeRequest, TokenizeResponse,
-                      TriageRequest, TriageResponse, KnowledgeDraftRequest, KnowledgeDraftResponse)
+                      TriageRequest, TriageResponse, KnowledgeDraftRequest, KnowledgeDraftResponse,
+                      AgentStepRequest, AgentStepResponse)
 from .triage import RuleTriager, Triager
 from .knowledge_draft import Drafter, TemplateDrafter
 from .retrieval import Embedder, Reranker
@@ -77,12 +80,14 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                generation_concurrency: int = 1, generation_queue: int = 4,
                retrieval_concurrency: int = 2, retrieval_queue: int = 8, embedder: Embedder | None = None,
                reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None,
-               morph=None, triager: Triager | None = None, drafter: Drafter | None = None) -> FastAPI:
+               morph=None, triager: Triager | None = None, drafter: Drafter | None = None,
+               assistant: Assistant | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
     graph_extractor = graph_extractor if graph_extractor is not None else RuleGraphExtractor()
     triager = triager if triager is not None else RuleTriager()
     drafter = drafter if drafter is not None else TemplateDrafter()
+    assistant = assistant if assistant is not None else RuleAssistant()
     mode = getattr(generator, "mode", "DUMMY")
     nonces: dict[UUID, datetime] = {}
     nonce_lock = Lock()
@@ -352,6 +357,48 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                  payload.prompt_version_id, ",".join(result["flags"]), (time.monotonic() - started) * 1000)
         return {"mode": drafter.mode, "model": drafter.model, "prompt_version_id": payload.prompt_version_id, **result}
 
+    # [S076] 2026-12-28 VOC 처리 도우미 한 단계. 반복과 도구 실행은 Core가 하고, 여기서는 다음 할 일만 정한다
+    @app.post("/internal/agent-step", response_model=AgentStepResponse)
+    def agent_step(payload: AgentStepRequest):
+        remaining = validate_envelope(payload)
+        keys = [item.key for item in payload.departments]
+        # open_issue shows an issue again under the key the list gave it, so a key may repeat across steps but must
+        # always stand for the same kind and title.
+        seen: dict[str, tuple[str, str]] = {}
+        clash = False
+        for done in payload.history:
+            step_keys = [result.key for result in done.results]
+            clash |= len(set(step_keys)) != len(step_keys)
+            for result in done.results:
+                clash |= seen.setdefault(result.key, (result.kind, result.title)) != (result.kind, result.title)
+        if (len(set(keys)) != len(keys) or any(not key.startswith("d") for key in keys)
+                or clash or len(set(payload.tools)) != len(payload.tools)
+                or len(set(payload.kinds)) != len(payload.kinds) or ("TRIAGE" in payload.kinds and not keys)):
+            raise HTTPException(422, "INVALID_REQUEST")
+        request = payload.model_dump(include={"voc_title", "voc", "tools", "kinds", "departments", "history",
+                                              "remaining_steps"})
+        started = time.monotonic()
+        if not generation_slots.acquire(timeout=min(remaining - 1, 5)):
+            raise HTTPException(503, "GENERATION_BUSY")
+        try:
+            result = assistant.step(payload.prompt_version_id, request,
+                                    max(remaining - (time.monotonic() - started) - 0.5, 1))
+        except ValueError as error:
+            raise HTTPException(422, str(error) or "INVALID_REQUEST") from None
+        except ModelTimeout:
+            raise HTTPException(504, "TIMEOUT") from None
+        except ModelBusy:
+            raise HTTPException(503, "MODEL_BUSY") from None
+        except ModelError:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        finally:
+            generation_slots.release()
+        log.info("agent step request=%s mode=%s prompt=%s action=%s tool=%s flags=%s ms=%d", payload.request_id,
+                 assistant.mode, payload.prompt_version_id, result["action"], result["tool"],
+                 ",".join(result["flags"]), (time.monotonic() - started) * 1000)
+        return {"mode": assistant.mode, "model": assistant.model, "prompt_version_id": payload.prompt_version_id,
+                **result}
+
     return app
 
 
@@ -365,4 +412,4 @@ def main() -> FastAPI:
                       retrieval_queue=int(os.environ.get("EKL_AI_RETRIEVAL_QUEUE", "8")),
                       embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env(),
                       morph=morph_from_env(), triager=triager_from_env(),
-                      drafter=drafter_from_env())
+                      drafter=drafter_from_env(), assistant=assistant_from_env())

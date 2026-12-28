@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
+// [S076] 2026-12-28 VOC 처리 도우미 검색 도구
 package com.ekl.core.retrieval.service;
 
 import com.ekl.common.auth.RequestActor;
@@ -8,4 +9,11 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 
 public interface DocumentQueryService {
     Response query(RequestActor actor, Request request);
+
+    /**
+     * [S076] Search for the VOC assistant as the runner: the same permission filter, question limit and checks as a
+     * question, without generation. Null when permissions changed during the search.
+     */
+    java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> searchForAssistant(RequestActor actor, String question,
+                                                                                  int limit);
 }

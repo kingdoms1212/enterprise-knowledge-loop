@@ -5,6 +5,7 @@
 // [S061] 2026-12-10 GraphRAG 엔티티·관계 추출 호출
 // [S071] 2026-12-28 VOC 분류 제안 호출
 // [S073] 2026-12-28 지식 초안 원안 호출
+// [S076] 2026-12-28 VOC 처리 도우미 한 단계 호출
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -53,7 +54,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort,
+class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort, AssistantPort,
         TriagePort, KnowledgeDraftPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
@@ -228,7 +229,7 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
 
     // [S073] 2026-12-28 지식 초안 원안
     @Override
-    public Draft draft(String promptVersionId, Material material) {
+    public Draft draft(String promptVersionId, KnowledgeDraftPort.Material material) {
         var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
         data.put("prompt_version_id", promptVersionId);
         data.put("title", material.title());
@@ -248,6 +249,43 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
                         sections.limitations()).anyMatch(part -> part == null || part.length() > 4000)) {
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
+        return result;
+    }
+
+    // [S076] 2026-12-28 VOC 처리 도우미 한 단계. AI 서비스가 이미 거른 답을 여기서 한 번 더 본다
+    private static final java.util.Set<String> TOOLS = java.util.Set.of("search", "similar_issues", "open_issue");
+
+    @Override
+    public Step step(String promptVersionId, AssistantPort.Material material) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("prompt_version_id", promptVersionId);
+        data.put("voc_title", material.vocTitle());
+        data.put("voc", material.voc());
+        data.put("tools", material.tools());
+        data.put("kinds", material.kinds());
+        data.put("departments", material.departments());
+        data.put("history", material.history());
+        data.put("remaining_steps", material.remainingSteps());
+        var result = send("/internal/agent-step", data, Step.class);
+        var keys = material.history().stream().flatMap(done -> done.results().stream()).map(AssistantPort.Result::key)
+                .collect(java.util.stream.Collectors.toSet());
+        var departments = material.departments().stream().map(TriagePort.Candidate::key)
+                .collect(java.util.stream.Collectors.toSet());
+        boolean valid = promptVersionId.equals(result.promptVersionId()) && result.flags() != null;
+        if (valid && "TOOL".equals(result.action())) {
+            valid = TOOLS.contains(result.tool()) && material.tools().contains(result.tool()) && result.proposal() == null
+                    && (result.argument() == null || result.argument().length() <= 200);
+        } else if (valid && "FINAL".equals(result.action())) {
+            var proposal = result.proposal();
+            valid = result.tool() == null && proposal != null && proposal.evidence() != null
+                    && keys.containsAll(proposal.evidence())
+                    && (proposal.kind() == null || material.kinds().contains(proposal.kind()))
+                    && (!"TRIAGE".equals(proposal.kind()) || (TYPES.contains(proposal.type())
+                        && URGENCIES.contains(proposal.urgency()) && departments.contains(proposal.department())));
+        } else {
+            valid = false;
+        }
+        if (!valid) throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         return result;
     }
 

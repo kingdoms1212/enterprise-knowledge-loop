@@ -3,6 +3,7 @@
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
+// [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 생성 없이 고른 결과만
 package com.ekl.core.retrieval.blo;
 
 import java.util.List;
@@ -84,6 +85,13 @@ public interface DocumentQueryBlo {
      * user's answer passes (links, citations, no evidence). No lock, no request record.
      */
     com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question, List<Hit> hits);
+
+    /**
+     * [S076] The VOC assistant's search tool, after {@link #retrieve} and {@link #rerank} (tx): the chosen hits once
+     * permissions are checked again, with no generation and no request record. Empty when nothing was found; null
+     * when the runner's session or a hit's permission changed since the search, so the assistant stops.
+     */
+    List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow);
 
     /** Retrieval and ordering only, for the release gate (no lock, no generation, no request record). */
     com.ekl.core.retrieval.DocumentQuery.Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline,

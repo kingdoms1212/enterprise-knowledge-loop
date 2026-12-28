@@ -2,6 +2,7 @@
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 // [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
 // [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
+// [S076] 2026-12-28 VOC 처리 도우미 패널(분류 화면)
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -17,6 +18,7 @@ import { IssueChip, StageTrack } from '../../features/issue/components/IssuePart
 import { IssueImportDialog } from '../../features/issue/components/IssueImportDialog'
 import { IssueIntakeDialog } from '../../features/issue/components/IssueIntakeDialog'
 import { IssueRawDialog } from '../../features/issue/components/IssueRawDialog'
+import { AssistantPanel } from '../../features/issue/components/AssistantPanel'
 import {
   issueCode, issueGroup, optionLabel, typeOptions, urgencyOptions, useIssueCapabilities, useIssueDetail, useIssueQueue,
   useRefreshIssues, useSimilarIssues,
@@ -255,6 +257,7 @@ function TriageView({ session, detail }: { session: Session; detail: IssueDetail
         </div>
       </div>
     </form> : !cleaning && !quarantined && <Notice>이 이슈를 분류할 권한이 없거나 이미 처리 중입니다.</Notice>}
+    {detail.canTriage && current && <AssistantPanel session={session} issueId={issue.id} />}
     {!detail.canTriage && detail.canLink && <DuplicatePicker candidates={candidates} loading={similar.isPending} pending={pending} onPick={(row) => void duplicateOf(row)} />}
     {detail.links.length > 0 && <section className="stack" aria-label="이슈 연결">
       {detail.links.map((link) => <div key={link.id} className="inspector-item">

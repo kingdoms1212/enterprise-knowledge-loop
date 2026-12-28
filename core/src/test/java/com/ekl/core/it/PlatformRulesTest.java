@@ -29,7 +29,7 @@ class PlatformRulesTest extends IntegrationTestBase {
         // [S064] The public test schema is the same result applied as one script (V35), then V36 (S066, sessions out of the DB)
         // and V37 (S071, triage prompt gate), V38 (S072, department duty), V39 (S073, AI draft original).
         var expected = Boolean.parseBoolean(System.getProperty("ekl.privateMigrations", "true"))
-                ? java.util.stream.IntStream.rangeClosed(1, 40).mapToObj(Integer::toString).toList() : List.of("35", "36", "37", "38", "39", "40");
+                ? java.util.stream.IntStream.rangeClosed(1, 41).mapToObj(Integer::toString).toList() : List.of("35", "36", "37", "38", "39", "40", "41");
         assertThat(history.getStdout().lines().toList()).containsExactlyElementsOf(expected);
         assertThat(jdbc.queryForObject("select current_user", String.class)).isEqualTo("ekl_app");
         assertThat(jdbc.queryForObject("select has_schema_privilege(current_user, 'iam', 'CREATE')",

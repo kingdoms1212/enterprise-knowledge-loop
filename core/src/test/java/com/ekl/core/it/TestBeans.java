@@ -31,6 +31,12 @@ final class TestBeans {
             return new com.ekl.core.ai.ScriptedTriage();
         }
 
+        /** [S076] VOC assistant model the scenario scripts step by step. */
+        @Bean
+        com.ekl.core.ai.ScriptedAssistant scriptedAssistant() {
+            return new com.ekl.core.ai.ScriptedAssistant();
+        }
+
         /** [S073] Knowledge draft model the scenario scripts. */
         @Bean
         com.ekl.core.ai.ScriptedKnowledgeDraft scriptedKnowledgeDraft() {

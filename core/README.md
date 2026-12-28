@@ -56,11 +56,14 @@ com.ekl
 | 인증·세션 | `POST /sessions`, `PUT /sessions/current/assignment`, `GET /me`, `GET /authentication/csrf` |
 | 문서·폴더 | `/documents`, `/document-folders`, `POST /documents/policy-preview` |
 | VOC 이슈 | `/issues` (반입·분류 확정·담당·연결·협업·종결), `/department-tasks` |
+| VOC 처리 도우미 | `POST·GET /issues/{id}/assistant-runs`, `POST /assistant-proposals/{id}/approve`·`/reject` (설정으로 켤 때만) |
 | 지식·배포 | `/knowledge` (초안·상신·결재·개정), `/distributions` (배포·지식함·재전달) |
 | 검색·질의 | `POST /rag/queries`, 답변 피드백, 검색 추적(`/rag-requests`) |
 | 운영 | 파이프라인·평가 관문(`/pipelines`, `/eval-sets`), 분류 프롬프트 활성화·롤백(`/triage-prompts/{id}/activate`), 작업 재처리, 정책 변경 승인, 긴급 열람, 볼 수 있는 사람이 없는 자료, 조직 승계 |
 
 VOC 분류 제안(R05·R41): 반입 작업이 정제·규칙 결과까지 한 트랜잭션에서 하고, 조직에 활성화된 분류 프롬프트가 있으면 트랜잭션·DB 연결 없이 AI 서비스 `/internal/triage`를 부른 뒤 두 번째 트랜잭션에서 제안을 `casework.ai_analyses`(추가만 됨)에 남깁니다. 부서 후보는 조직의 부서 목록, 참고 자료 후보는 조직 전체가 열 수 있는 게시 지식만 보내고, 화면은 읽는 사람이 지금 열 수 있는 자료만 보여 줍니다. 재시도할 수 있는 실패는 세 번까지 다시 하고, 그래도 실패하면 실패 기록과 함께 규칙 결과(`RULE_FALLBACK`, 수동 확인)로 채우고 이슈는 `ANALYSIS_FAILED`가 됩니다. 사람 확정값은 `casework.issues`의 `*_final`에 따로 둡니다. 분류 프롬프트는 그 프롬프트로 잰 HOLDOUT `CLASSIFY` 평가 PASS(유형 정확도 0.8 이상이면서 키워드 규칙 이상, 메인 부서 정확도 0.7 이상)가 있어야 켤 수 있고(R51), 켠 적이 없으면 키워드 규칙만 씁니다. 부서마다 하는 일(`iam.departments.duty`, 300자 이내)을 적어 두면(`PUT /api/v1/triage-departments/{id}/duty`, 파이프라인 관리 권한) 부서 후보와 함께 모델에 보냅니다(프롬프트 `voc-triage-v3`). 로컬 개발 환경에는 v3을 켜 두었습니다(2026-12-28, 시연 조직 부서 4개에 해당하는 보류 세트 10건으로 잰 Core 관문 PASS: 유형 0.9, 메인 부서 0.7). 알려진 한계: 오프라인 보류 세트 20건(부서 8개)에서 유형 정확도가 v2 0.95 → v3 0.85로 내려갔고, 메인 부서 오답 5건 중 4건이 고객지원팀으로 쏠렸습니다(`ai/README.md`). `/triage-prompts/{id}/rollback`은 전에 켠 적이 있는 프롬프트로만 돌아갑니다. 모델을 끄고 키워드 규칙만 쓰려면 `POST /api/v1/triage-rules/activate`(파이프라인 관리 권한, 사유 필수, 중복 요청 키, 본문 `{"reason", "expected_active_prompt"}`)를 부릅니다. 더 보수적인 쪽이라 관문이 없고, 켜기·되돌리기와 같은 이력(`kind` `RULES`, V40)과 감사 기록(`TRIAGE_METHOD_CHANGE`)에 남습니다. 그 뒤 전에 켰던 프롬프트로는 rollback으로 돌아갈 수 있습니다.
+
+VOC 처리 도우미(R60·S076): 담당자가 이슈 화면에서 실행하면 Core가 작은 상태 기계로 최대 6단계를 돕니다. 단계마다 ① 짧은 트랜잭션에서 세션 문맥·조직 권한 판 번호가 그대로인지 확인 ② 트랜잭션 없이 AI 서비스 `/internal/agent-step`에 다음 행동을 묻고 ③ 도구(검색·비슷한 VOC·지난 VOC 열기)를 **실행한 담당자 본인 권한**으로 기존 서비스에 맡겨 실행(각자 짧은 트랜잭션) ④ 단계 기록을 추가만 합니다(`ops.assistant_steps`, V41). 모델에는 권한 필터를 거친 결과만 `s1`·`i1` 같은 키로 보냅니다. 세션·권한이 바뀌거나, 같은 요청을 반복하거나, 근거 키를 지어내거나, 시간이 넘으면 멈춥니다. 최종 결과는 제안(`ops.assistant_proposals`, 전·후 값과 이슈 버전)으로만 저장하고, 실행한 사람이 승인하면 그 사람 권한으로 기존 분류 확정·결정·지식화 요청 API가 돌며, 그 사이 이슈가 바뀌었으면 `STALE`(409)로 끝납니다. 실행·승인·거절은 감사 기록에 남습니다. 기본은 꺼짐이고 `EKL_ASSISTANT_ENABLED=true`(로컬 스택은 켬)로 켭니다. 꺼져 있으면 실행 요청은 404, 조회는 `enabled: false`입니다. 위험 검토는 비공개 `review/agent/`에 있습니다.
 
 질의 횟수 제한과 답변 속 링크(S074): 문서 질의(`POST /api/v1/rag/queries`)는 DB·모델에 닿기 전에 계정마다 Redis 토큰 버킷(`ekl:rate:query:{계정}`, 서버 여러 대가 같은 버킷을 셈)에서 한 개를 꺼냅니다. 비었으면 429 `QUERY_RATE_LIMITED`와 `Retry-After`(초)를 돌려주고 요청 기록도 남기지 않습니다. 한도는 `ekl.query-limit.capacity`(기본 20)와 `refill-per-minute`(기본 20), 끄기는 `ekl.query-limit.enabled=false`입니다. Redis에 닿지 못하면 막지 않고 통과시키며 경고 로그만 남깁니다(한도는 모델 보호용이지 권한 규칙이 아님). 답변에 남은 EKL 내부 상세 링크(문서·지식)는 응답 직전, 출처 권한을 다시 확인하는 같은 잠금 안에서 묻는 사람의 읽기 권한(긴급 열람 제외)으로 하나씩 확인해 못 읽는 것은 링크를 빼고 글자만 남깁니다. 그 밖의 링크·이미지·HTML은 지금처럼 답변 전체를 막습니다(`OutputGuard`).
 
@@ -72,7 +75,7 @@ VOC 분류 제안(R05·R41): 반입 작업이 정제·규칙 결과까지 한 �
 
 ## DB 마이그레이션
 
-Flyway로 적용합니다. 마이그레이션 V1~V40는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. 공개 저장소의 시험은 그 결과를 한 파일로 만든 시험용 스키마(`src/test/schema/`)를 씁니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
+Flyway로 적용합니다. 마이그레이션 V1~V41는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. 공개 저장소의 시험은 그 결과를 한 파일로 만든 시험용 스키마(`src/test/schema/`)를 씁니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
 
 ## 실행
 

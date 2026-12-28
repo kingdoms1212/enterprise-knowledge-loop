@@ -3,6 +3,7 @@
 // [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
 // [S030] 2026-11-29 실제 Core 연동 점검에서 찾은 화면 문제 수정
 // [S033] 2026-11-30 종결 이슈에서 지식으로 다시 남기기
+// [S076] 2026-12-28 VOC 처리 도우미 패널(처리 화면)
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -18,6 +19,7 @@ import type { IssueClose, IssueDetail, IssueLink, LinkType } from '../../feature
 import { IssueDecisionDialog } from '../../features/issue/components/IssueDecisionDialog'
 import { IssueHandlerDialog } from '../../features/issue/components/IssueHandlerDialog'
 import { IssueKnowledgeDialog } from '../../features/issue/components/IssueKnowledgeDialog'
+import { AssistantPanel } from '../../features/issue/components/AssistantPanel'
 import { IssueChip, StageTrack } from '../../features/issue/components/IssueParts'
 import { IssueRawDialog } from '../../features/issue/components/IssueRawDialog'
 import { ReceivedTasks, RequestedTasks } from '../../features/issue/components/IssueTaskPanels'
@@ -77,6 +79,7 @@ export function IssueWorkspace({ session, detail }: { session: Session; detail: 
         <span className="card__meta">종결은 메인 부서만 할 수 있습니다.</span></div>
       <div className="card__body"><ReceivedTasks session={session} issueId={issue.id} /></div>
     </section>}
+    {main && !closed && <AssistantPanel session={session} issueId={issue.id} />}
     {main && !closed && <ClosureForm session={session} detail={detail} />}
     {closed && <ClosedSummary detail={detail} onKnowledge={() => setDialog('knowledge')} />}
   </>
