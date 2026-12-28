@@ -5,3 +5,5 @@
 /llm/runtime/* text eol=lf
 /llm/gateway/Dockerfile text eol=lf
 /infra/redis/*.sh text eol=lf
+/infra/proxy/*.sh text eol=lf
+/infra/proxy/*.conf text eol=lf
