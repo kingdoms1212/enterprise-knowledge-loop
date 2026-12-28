@@ -115,3 +115,30 @@ class ExtractGraphResponse(BaseModel):
     entities: list[GraphEntity]
     relations: list[GraphRelation]
 
+
+
+# [S071] 2026-12-28 VOC 분류 제안. 부서·참고 자료 후보는 Core가 권한으로 고른 것만 key로 보낸다
+class TriageCandidate(BaseModel):
+    key: str = Field(pattern=r"^[dr]\d{1,3}$")
+    name: str = Field(min_length=1, max_length=200)
+
+
+class TriageRequest(InternalRequest):
+    prompt_version_id: str = Field(min_length=1, max_length=100)
+    title: str = Field(max_length=300)
+    text: str = Field(min_length=1, max_length=8000)
+    departments: list[TriageCandidate] = Field(min_length=1, max_length=80)
+    references: list[TriageCandidate] = Field(max_length=10)
+
+
+class TriageResponse(BaseModel):
+    mode: Literal["DUMMY", "MODEL"]
+    model: str | None
+    prompt_version_id: str
+    type: Literal["COMPLAINT", "PROPOSAL", "REQUEST", "INQUIRY"]
+    urgency: Literal["NORMAL", "HIGH", "URGENT"]
+    primary_department: str | None
+    related_departments: list[str]
+    references: list[str]
+    reason: str | None
+    flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED", "DROPPED_UNKNOWN_KEYS"]]

@@ -3,6 +3,7 @@
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S061] 2026-12-10 GraphRAG 엔티티·관계 추출 호출
+// [S071] 2026-12-28 VOC 분류 제안 호출
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -51,7 +52,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort {
+class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort,
+        TriagePort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
     /** Rerank runs inside a user's question, so it gets a short deadline and the caller falls back on failure. */
@@ -194,6 +196,33 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return new ExtractedGraph(result.mode(), result.entities(), result.relations());
+    }
+
+    private static final java.util.Set<String> TYPES = java.util.Set.of("COMPLAINT", "PROPOSAL", "REQUEST", "INQUIRY");
+    private static final java.util.Set<String> URGENCIES = java.util.Set.of("NORMAL", "HIGH", "URGENT");
+
+    @Override
+    public Suggestion triage(String promptVersionId, String title, String text, List<Candidate> departments,
+                             List<Candidate> references) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("prompt_version_id", promptVersionId);
+        data.put("title", title);
+        data.put("text", text);
+        data.put("departments", departments);
+        data.put("references", references);
+        var result = send("/internal/triage", data, Suggestion.class);
+        var departmentKeys = departments.stream().map(Candidate::key).collect(java.util.stream.Collectors.toSet());
+        var referenceKeys = references.stream().map(Candidate::key).collect(java.util.stream.Collectors.toSet());
+        // The AI service already dropped unknown keys; a response that still names one is not used at all.
+        if (!promptVersionId.equals(result.promptVersionId()) || !TYPES.contains(result.type())
+                || !URGENCIES.contains(result.urgency()) || result.relatedDepartments() == null
+                || result.references() == null || result.flags() == null
+                || (result.primaryDepartment() != null && !departmentKeys.contains(result.primaryDepartment()))
+                || !departmentKeys.containsAll(result.relatedDepartments())
+                || !referenceKeys.containsAll(result.references())) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result;
     }
 
     record Extracted(@com.fasterxml.jackson.annotation.JsonProperty("ontology_version") String ontologyVersion,

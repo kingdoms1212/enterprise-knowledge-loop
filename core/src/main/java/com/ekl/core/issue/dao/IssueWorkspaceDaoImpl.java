@@ -60,13 +60,20 @@ class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
                        a.output_json ->> 'urgency_suggested' as proposed_urgency,
                        a.output_json ->> 'primary_department_id' as proposed_department,
                        a.output_json ->> 'mode' as proposal_mode,
+                       a.output_json ->> 'reason' as proposal_reason,
+                       coalesce((a.output_json ->> 'manual_check')::boolean, false) as proposal_manual_check,
+                       a.prompt_version as proposal_prompt,
+                       array(select jsonb_array_elements_text(coalesce(a.output_json -> 'related_department_ids', '[]')))
+                           as proposal_related,
+                       array(select (r ->> 'id')::uuid from jsonb_array_elements(coalesce(a.references_json, '[]')) r
+                              where r ->> 'type' = 'KNOWLEDGE_VERSION') as proposal_references,
                        d.decision, d.reason, d.decided_at, o.result, o.summary, o.state as outcome_state,
                        exists (select 1 from casework.issue_department_tasks t where t.issue_id = i.id and t.required
                                   and t.status not in ('COMPLETED','CANCELLED')) as pending_tasks
                 """ + FROM + """
                   left join iam.departments dept on dept.id = i.department_id and dept.organization_id = i.organization_id
                   left join lateral (
-                      select output_json from casework.ai_analyses
+                      select output_json, references_json, prompt_version from casework.ai_analyses
                        where issue_id = i.id and task = 'CLASSIFY' and status = 'SUCCEEDED'
                        order by created_at desc, id desc limit 1
                   ) a on i.pii_status = 'CLEANED'
@@ -85,7 +92,12 @@ class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
                             rs.getString("outcome_state"));
                     var type = rs.getString("proposed_type");
                     var proposal = type == null ? null : new IssueWorkspace.Proposal(type, rs.getString("proposed_urgency"),
-                            rs.getString("proposed_department"), rs.getString("proposal_mode"));
+                            rs.getString("proposed_department"), rs.getString("proposal_mode"),
+                            List.of((String[]) rs.getArray("proposal_related").getArray()),
+                            java.util.Arrays.stream((UUID[]) rs.getArray("proposal_references").getArray())
+                                    .map(id -> new IssueWorkspace.Reference(id, null)).toList(),
+                            rs.getString("proposal_reason"), rs.getBoolean("proposal_manual_check"),
+                            rs.getString("proposal_prompt"));
                     return new DetailRow(row(rs), rs.getString("clean_text"), rs.getString("product_code"),
                             rs.getString("urgency_hint"), rs.getLong("row_version"), proposal,
                             rs.getObject("department_id", UUID.class), rs.getString("department_name"),
@@ -138,5 +150,15 @@ class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
         return new IssueWorkspace.Row(rs.getObject("id", UUID.class), rs.getLong("issue_no"), rs.getString("title"),
                 rs.getString("state"), rs.getString("channel"), rs.getString("pii_status"), rs.getString("closed_reason"),
                 rs.getString("close_type"), rs.getObject("received_at", OffsetDateTime.class), rs.getBoolean("synthetic"));
+    }
+
+    @Override
+    public List<IssueWorkspace.Reference> knowledgeTitles(UUID organization, List<UUID> versions) {
+        if (versions.isEmpty()) return List.of();
+        return jdbc.sql("""
+                select v.id, k.title from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
+                 where k.organization_id = :org and v.id in (:ids) and v.state = 'PUBLISHED'
+                """).param("org", organization).param("ids", versions)
+                .query((rs, index) -> new IssueWorkspace.Reference(rs.getObject(1, UUID.class), rs.getString(2))).list();
     }
 }

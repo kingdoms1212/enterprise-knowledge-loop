@@ -39,6 +39,16 @@ class PipelineManagementController {
         return Map.of("activation_id", result.id());
     }
 
+    // [S071] 2026-12-28 분류 프롬프트 활성화·롤백(평가 관문 R51)
+    @PostMapping("/triage-prompts/{prompt}/{command:activate|rollback}")
+    public Map<String, UUID> changeTriage(HttpServletRequest request, Authentication auth,
+                                          @PathVariable("prompt") String prompt, @PathVariable("command") String command,
+                                          @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                          @RequestBody PipelineManagement.TriageSwitch body) {
+        var result = service.changeTriage(RequestActor.from(request, auth), prompt, key, "rollback".equals(command), body);
+        return Map.of("activation_id", result.id());
+    }
+
     @PostMapping("/pipelines/{id}/candidate-index")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, UUID> prepare(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,

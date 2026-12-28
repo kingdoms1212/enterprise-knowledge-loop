@@ -73,6 +73,7 @@ Core에는 `EKL_AI_ENABLED=true`, `EKL_AI_BASE_URL=https://127.0.0.1:8001`, `EKL
 - `POST /internal/generate`는 질문, 문맥, 출처 키, 토큰 예산, 프롬프트 버전을 받아 답변, 인용 키, 토큰 수, 모드, flags를 돌려줍니다. 고정 보안 전제를 붙이고, 출력 검사(링크·규칙 유출)와 의심 답변 재판정을 거칩니다.
 - `POST /internal/embed`, `POST /internal/rerank`는 Core가 고른 문장만 임베딩하거나 재정렬합니다.
 - `POST /internal/tokenize`는 Kiwi 형태소에서 내용어만 남긴 키워드 토큰을 돌려줍니다(`app/morph.py`). kiwipiepy를 불러올 수 없으면 `EKL_KIWI_PYTHON`이 가리키는 다른 파이썬에서 도우미(`app/kiwi_helper.py`)로 돌리고, 둘 다 없으면 503입니다.
+- `POST /internal/triage`는 정제된 VOC 본문과 Core가 고른 부서·참고 자료 후보(`d1`, `r1` 같은 짧은 키)를 받아 유형·긴급도·메인 부서·관련 부서·참고 자료·짧은 이유를 JSON으로 제안합니다(`app/triage.py`). 검색은 하지 않고, 후보 밖 키와 모르는 값은 버리며(`DROPPED_UNKNOWN_KEYS`), 형식이 틀리면 한 번 더 묻고, 이유 문장은 답변과 같은 출력 검사를 거칩니다. 프롬프트는 `voc-triage-v1`·`voc-triage-v2`이고, 어느 것을 쓸지는 Core의 평가 관문이 정합니다. 규칙과 모델 정확도 비교는 `eval/run_triage_eval.py`와 `eval/results/`에 있습니다.
 - `POST /internal/extract-graph`는 청크 본문에서 고정 온톨로지(제품·증상·원인·조치, 원인·조치·영향 관계)로 엔티티와 관계를 뽑습니다(`app/graph.py`). 권한 정보는 받지 않고, 저장과 출처 색인 개정 연결은 Core가 합니다.
 
 공유 계약은 [Core–AI OpenAPI](../contracts/core-ai.openapi.json)에 있습니다. `PYTHONPATH=".venv/deps;." python -m pytest -q tests`는 서명·nonce·파싱·생성 규칙·과부하·계약을 확인합니다.

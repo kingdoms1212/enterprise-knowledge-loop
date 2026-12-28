@@ -23,4 +23,10 @@ public interface PipelineManagementDao {
     void enqueueCandidateIndex(SessionContext session, UUID version);
     /** Makes ready revisions of the now active pipeline the active index of every resource they still match. */
     void adoptPipelineIndex(UUID organization, UUID version);
+    // [S071] 2026-12-28 분류 프롬프트 활성화·롤백
+    Optional<String> activeTriagePrompt(UUID organization);
+    List<PipelineManagement.TriageHistory> triageHistory(UUID organization);
+    boolean hasTriageGate(UUID organization, String prompt, UUID run);
+    boolean wasTriageActivated(UUID organization, String prompt);
+    UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason);
 }

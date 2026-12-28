@@ -134,6 +134,9 @@ abstract class FlowSupport {
     protected com.ekl.core.issue.service.IssueIntakeJobService voiceJobs;
 
     @Autowired
+    protected com.ekl.core.ai.ScriptedTriage triageModel;
+
+    @Autowired
     protected com.ekl.core.knowledge.service.IssueKnowledgeService caseDrafts;
 
     @Autowired
@@ -180,6 +183,7 @@ abstract class FlowSupport {
         knowledge = other.knowledge;
         retrieval = other.retrieval;
         voiceJobs = other.voiceJobs;
+        triageModel = other.triageModel;
         caseDrafts = other.caseDrafts;
         followUps = other.followUps;
         noReaders = other.noReaders;

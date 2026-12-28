@@ -98,7 +98,8 @@ class IssueIntakeDaoImpl implements IssueIntakeDao {
                        a.output_json ->> 'primary_department_id'
                   from casework.issues v join iam.resource_policies p on p.resource_id = v.id
                   left join lateral (select output_json from casework.ai_analyses where issue_id = v.id
-                       and task = 'CLASSIFY' and status = 'SUCCEEDED' order by created_at desc, id desc limit 1) a on true
+                       and task = 'CLASSIFY' and status = 'SUCCEEDED' and output_json ->> 'mode' <> 'RULE_FALLBACK'
+                     order by created_at desc, id desc limit 1) a on true
                  where v.organization_id = :org and v.id = :id and p.classification_level is not null for update of v, p
                 """).param("org", organization).param("id", id)
                 .query((row, index) -> new LockedVoice(row.getString(1), row.getString(2), row.getString(3),

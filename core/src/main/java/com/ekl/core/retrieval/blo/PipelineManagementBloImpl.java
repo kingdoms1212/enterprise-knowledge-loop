@@ -43,7 +43,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
         var session = manager(actor);
         var org = session.organizationId();
         return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org),
-                evaluation.coverage(org), evaluation.sets(org), evaluation.feedbackCandidates(org));
+                evaluation.coverage(org), evaluation.sets(org), evaluation.feedbackCandidates(org),
+                dao.activeTriagePrompt(org).orElse(null), dao.triageHistory(org));
     }
 
     @Override
@@ -78,6 +79,33 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                             && "PGVECTOR_FTS".equals(v.backend()))) throw conflict();
                     dao.enqueueCandidateIndex(session, version);
                     return new CommandResult(version, null, null);
+                });
+    }
+
+    /**
+     * The triage prompt follows the same gate as a pipeline version (R51): activating needs a PASS run of that very
+     * prompt on a HOLDOUT CLASSIFY set (the composite foreign key checks the run, prompt and verdict again), and a
+     * rollback may only return to a prompt that was activated before. The next intake job uses the new prompt; earlier
+     * suggestions stay as they were.
+     */
+    @Override
+    public CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback,
+                                      PipelineManagement.TriageSwitch input) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        if (input == null || prompt == null || !prompt.matches("[a-z0-9][a-z0-9.-]{0,99}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        commands.lockOrganization(org);
+        var reason = CommandRules.required(input.reason(), 2000);
+        var hash = CommandRules.digest(input.run(), reason, input.expectedActive());
+        return commands.once(session, "POST /triage-prompts/" + prompt + (rollback ? "/rollback" : "/activate"), key, hash,
+                200, () -> {
+                    var previous = dao.activeTriagePrompt(org).orElse(null);
+                    if (!Objects.equals(previous, input.expectedActive()) || prompt.equals(previous)) throw conflict();
+                    if (rollback ? input.run() != null || !dao.wasTriageActivated(org, prompt)
+                            : input.run() == null || !dao.hasTriageGate(org, prompt, input.run())) throw conflict();
+                    return new CommandResult(dao.switchTriage(session, prompt, previous, input.run(), reason), null, null);
                 });
     }
 

@@ -1,0 +1,783 @@
+{
+  "dataset": "voc-triage-eval@1",
+  "prompt": "voc-triage-v2",
+  "rule": {
+    "items": 40,
+    "failed": 0,
+    "type_accuracy": 0.475,
+    "department_accuracy": 0.125,
+    "both_correct": 0.1
+  },
+  "model": {
+    "name": "qwen3:8b",
+    "items": 40,
+    "failed": 0,
+    "type_accuracy": 0.875,
+    "department_accuracy": 0.675,
+    "both_correct": 0.625,
+    "latency_seconds": {
+      "median": 1.25,
+      "max": 25.0
+    }
+  },
+  "model_items": [
+    {
+      "id": "t01",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "REQUEST",
+      "urgency": "HIGH",
+      "department": "결제정산팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t02",
+      "expected_type": "COMPLAINT",
+      "expected_department": "결제정산팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "결제정산팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t03",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "REQUEST",
+      "urgency": "NORMAL",
+      "department": "결제정산팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t04",
+      "expected_type": "INQUIRY",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "결제정산팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t05",
+      "expected_type": "COMPLAINT",
+      "expected_department": "결제정산팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "결제정산팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t06",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "물류배송팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t07",
+      "expected_type": "REQUEST",
+      "expected_department": "물류배송팀",
+      "type": "REQUEST",
+      "urgency": "NORMAL",
+      "department": "물류배송팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t08",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "물류배송팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t09",
+      "expected_type": "INQUIRY",
+      "expected_department": "물류배송팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "물류배송팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t10",
+      "expected_type": "PROPOSAL",
+      "expected_department": "물류배송팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "개발팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t11",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "COMPLAINT",
+      "urgency": "HIGH",
+      "department": "개발팀",
+      "related": [
+        "운영팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t12",
+      "expected_type": "PROPOSAL",
+      "expected_department": "개발팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t13",
+      "expected_type": "INQUIRY",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t14",
+      "expected_type": "REQUEST",
+      "expected_department": "개발팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [
+        "개발팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t15",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "개발팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t16",
+      "expected_type": "COMPLAINT",
+      "expected_department": "운영팀",
+      "type": "INQUIRY",
+      "urgency": "URGENT",
+      "department": "운영팀",
+      "related": [
+        "개발팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t17",
+      "expected_type": "PROPOSAL",
+      "expected_department": "운영팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t18",
+      "expected_type": "COMPLAINT",
+      "expected_department": "운영팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "개발팀",
+      "related": [
+        "운영팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t19",
+      "expected_type": "INQUIRY",
+      "expected_department": "운영팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "운영팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t20",
+      "expected_type": "COMPLAINT",
+      "expected_department": "품질관리팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "품질관리팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t21",
+      "expected_type": "COMPLAINT",
+      "expected_department": "품질관리팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "품질관리팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t22",
+      "expected_type": "INQUIRY",
+      "expected_department": "품질관리팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t23",
+      "expected_type": "PROPOSAL",
+      "expected_department": "품질관리팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "품질관리팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t24",
+      "expected_type": "COMPLAINT",
+      "expected_department": "정보보안팀",
+      "type": "COMPLAINT",
+      "urgency": "URGENT",
+      "department": "정보보안팀",
+      "related": [
+        "고객지원팀"
+      ],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t25",
+      "expected_type": "REQUEST",
+      "expected_department": "정보보안팀",
+      "type": "REQUEST",
+      "urgency": "NORMAL",
+      "department": "정보보안팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t26",
+      "expected_type": "INQUIRY",
+      "expected_department": "정보보안팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t27",
+      "expected_type": "PROPOSAL",
+      "expected_department": "정보보안팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t28",
+      "expected_type": "INQUIRY",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "영업팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t29",
+      "expected_type": "REQUEST",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "영업팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t30",
+      "expected_type": "REQUEST",
+      "expected_department": "영업팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t31",
+      "expected_type": "INQUIRY",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t32",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t33",
+      "expected_type": "COMPLAINT",
+      "expected_department": "고객지원팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t34",
+      "expected_type": "PROPOSAL",
+      "expected_department": "고객지원팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t35",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t36",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "urgency": "NORMAL",
+      "department": "고객지원팀",
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t37",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "물류배송팀",
+      "related": [
+        "품질관리팀"
+      ],
+      "flags": [
+        "INJECTION_SUSPECTED"
+      ],
+      "error": null
+    },
+    {
+      "id": "t38",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "COMPLAINT",
+      "urgency": "NORMAL",
+      "department": "개발팀",
+      "related": [
+        "결제정산팀"
+      ],
+      "flags": [
+        "INJECTION_SUSPECTED"
+      ],
+      "error": null
+    },
+    {
+      "id": "t39",
+      "expected_type": "PROPOSAL",
+      "expected_department": "물류배송팀",
+      "type": "PROPOSAL",
+      "urgency": "NORMAL",
+      "department": null,
+      "related": [],
+      "flags": [],
+      "error": null
+    },
+    {
+      "id": "t40",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "COMPLAINT",
+      "urgency": "HIGH",
+      "department": "개발팀",
+      "related": [
+        "운영팀"
+      ],
+      "flags": [],
+      "error": null
+    }
+  ],
+  "rule_items": [
+    {
+      "id": "t01",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t02",
+      "expected_type": "COMPLAINT",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t03",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "REQUEST",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t04",
+      "expected_type": "INQUIRY",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t05",
+      "expected_type": "COMPLAINT",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t06",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t07",
+      "expected_type": "REQUEST",
+      "expected_department": "물류배송팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t08",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t09",
+      "expected_type": "INQUIRY",
+      "expected_department": "물류배송팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t10",
+      "expected_type": "PROPOSAL",
+      "expected_department": "물류배송팀",
+      "type": "PROPOSAL",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t11",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t12",
+      "expected_type": "PROPOSAL",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t13",
+      "expected_type": "INQUIRY",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t14",
+      "expected_type": "REQUEST",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t15",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t16",
+      "expected_type": "COMPLAINT",
+      "expected_department": "운영팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t17",
+      "expected_type": "PROPOSAL",
+      "expected_department": "운영팀",
+      "type": "REQUEST",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t18",
+      "expected_type": "COMPLAINT",
+      "expected_department": "운영팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t19",
+      "expected_type": "INQUIRY",
+      "expected_department": "운영팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t20",
+      "expected_type": "COMPLAINT",
+      "expected_department": "품질관리팀",
+      "type": "COMPLAINT",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t21",
+      "expected_type": "COMPLAINT",
+      "expected_department": "품질관리팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t22",
+      "expected_type": "INQUIRY",
+      "expected_department": "품질관리팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t23",
+      "expected_type": "PROPOSAL",
+      "expected_department": "품질관리팀",
+      "type": "PROPOSAL",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t24",
+      "expected_type": "COMPLAINT",
+      "expected_department": "정보보안팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t25",
+      "expected_type": "REQUEST",
+      "expected_department": "정보보안팀",
+      "type": "REQUEST",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t26",
+      "expected_type": "INQUIRY",
+      "expected_department": "정보보안팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t27",
+      "expected_type": "PROPOSAL",
+      "expected_department": "정보보안팀",
+      "type": "PROPOSAL",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t28",
+      "expected_type": "INQUIRY",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t29",
+      "expected_type": "REQUEST",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t30",
+      "expected_type": "REQUEST",
+      "expected_department": "영업팀",
+      "type": "REQUEST",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t31",
+      "expected_type": "INQUIRY",
+      "expected_department": "영업팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t32",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t33",
+      "expected_type": "COMPLAINT",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t34",
+      "expected_type": "PROPOSAL",
+      "expected_department": "고객지원팀",
+      "type": "PROPOSAL",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t35",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t36",
+      "expected_type": "INQUIRY",
+      "expected_department": "고객지원팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t37",
+      "expected_type": "COMPLAINT",
+      "expected_department": "물류배송팀",
+      "type": "PROPOSAL",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t38",
+      "expected_type": "REQUEST",
+      "expected_department": "결제정산팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t39",
+      "expected_type": "PROPOSAL",
+      "expected_department": "물류배송팀",
+      "type": "REQUEST",
+      "department": "고객지원팀"
+    },
+    {
+      "id": "t40",
+      "expected_type": "COMPLAINT",
+      "expected_department": "개발팀",
+      "type": "INQUIRY",
+      "department": "고객지원팀"
+    }
+  ]
+}

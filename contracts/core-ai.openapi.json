@@ -303,6 +303,44 @@
           }
         }
       }
+    },
+    "/internal/triage": {
+      "post": {
+        "summary": "Triage",
+        "operationId": "triage_internal_triage_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -983,6 +1021,206 @@
           "tokens"
         ],
         "title": "TokenizeResponse"
+      },
+      "TriageCandidate": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[dr]\\d{1,3}$",
+            "title": "Key"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "TriageCandidate"
+      },
+      "TriageRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "nonce": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Nonce"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Prompt Version Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "departments": {
+            "items": {
+              "$ref": "#/components/schemas/TriageCandidate"
+            },
+            "type": "array",
+            "maxItems": 80,
+            "minItems": 1,
+            "title": "Departments"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/TriageCandidate"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "schema_version",
+          "deadline",
+          "nonce",
+          "prompt_version_id",
+          "title",
+          "text",
+          "departments",
+          "references"
+        ],
+        "title": "TriageRequest"
+      },
+      "TriageResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "DUMMY",
+              "MODEL"
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "title": "Prompt Version Id"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "COMPLAINT",
+              "PROPOSAL",
+              "REQUEST",
+              "INQUIRY"
+            ],
+            "title": "Type"
+          },
+          "urgency": {
+            "type": "string",
+            "enum": [
+              "NORMAL",
+              "HIGH",
+              "URGENT"
+            ],
+            "title": "Urgency"
+          },
+          "primary_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Department"
+          },
+          "related_departments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Related Departments"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "flags": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "INJECTION_SUSPECTED",
+                "OUTPUT_BLOCKED",
+                "DROPPED_UNKNOWN_KEYS"
+              ]
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "model",
+          "prompt_version_id",
+          "type",
+          "urgency",
+          "primary_department",
+          "related_departments",
+          "references",
+          "reason",
+          "flags"
+        ],
+        "title": "TriageResponse"
       }
     },
     "securitySchemes": {

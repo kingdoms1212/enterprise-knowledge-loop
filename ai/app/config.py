@@ -9,6 +9,7 @@ from .gateway_client import GatewayClient
 from .generation import DummyTextGenerator, ModelTextGenerator, TextGenerator
 from .graph import GraphExtractor, ModelGraphExtractor, RuleGraphExtractor
 from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
+from .triage import ModelTriager, RuleTriager, Triager
 
 REGISTRY = Path(__file__).resolve().parents[2] / "llm" / "models" / "registry.json"
 
@@ -61,3 +62,13 @@ def graph_extractor_from_env() -> GraphExtractor:
         raise ValueError("the registry has no generation model")
     return ModelGraphExtractor(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
 
+
+
+# [S071] 2026-12-28 VOC 분류 제안: MODEL 모드는 생성 모델로 JSON 제안, DUMMY 모드는 키워드 규칙
+def triager_from_env() -> Triager:
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return RuleTriager()
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelTriager(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))

@@ -20,7 +20,11 @@ export type IssueLink = {
 }
 export type IssueDetail = {
   issue: IssueRow; cleanText: string | null; productCode: string | null; urgencyHint: string | null; rowVersion: number
-  proposal: { type: string; urgency: string; department: string | null; mode: string | null } | null
+  // [S071] mode: MODEL(로컬 LLM) · RULE(키워드 규칙) · RULE_FALLBACK(AI 실패, 규칙 결과·수동 확인). references는 지금 열 수 있는 것만
+  proposal: {
+    type: string; urgency: string; department: string | null; mode: string | null; relatedDepartments: string[]
+    references: { id: string; title: string }[]; reason: string | null; manualCheck: boolean; promptVersion: string | null
+  } | null
   department: string | null; type: string | null; urgency: string | null; closeNote: string | null
   decision: { description: string; reason: string; decidedAt: string } | null
   outcome: { result: string; summary: string; state: string } | null

@@ -175,4 +175,53 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
                    and i.superseded_at is null and i.keyword_state = 'READY' and i.policy_revision = p.policy_revision
                 """).param("org", organization).param("version", version).update();
     }
+
+    @Override
+    public Optional<String> activeTriagePrompt(UUID organization) {
+        return jdbc.sql("""
+                select prompt_id from ops.triage_prompt_activations where organization_id = :org
+                 order by created_at desc, id desc limit 1
+                """).param("org", organization).query(String.class).optional();
+    }
+
+    @Override
+    public List<PipelineManagement.TriageHistory> triageHistory(UUID organization) {
+        return jdbc.sql("""
+                select id, prompt_id, previous_prompt_id, kind, gate_eval_run_id, reason, created_at
+                  from ops.triage_prompt_activations where organization_id = :org order by created_at desc, id desc limit 100
+                """).param("org", organization).query((r, i) -> new PipelineManagement.TriageHistory(r.getObject(1, UUID.class),
+                        r.getString(2), r.getString(3), r.getString(4), r.getObject(5, UUID.class), r.getString(6),
+                        r.getObject(7, OffsetDateTime.class))).list();
+    }
+
+    @Override
+    public boolean hasTriageGate(UUID organization, String prompt, UUID run) {
+        return jdbc.sql("""
+                select exists (
+                    select 1 from eval.eval_runs r join eval.eval_sets s on s.id = r.eval_set_id
+                    join iam.users u on u.id = r.started_by and u.organization_id = :org
+                    where r.id = :run and r.triage_prompt_id = :prompt and s.task = 'CLASSIFY' and s.split = 'HOLDOUT'
+                      and r.verdict = 'PASS' and r.security_passed and r.gate_criteria is not null
+                      and r.finished_at is not null)
+                """).param("org", organization).param("prompt", prompt).param("run", run).query(Boolean.class).single();
+    }
+
+    @Override
+    public boolean wasTriageActivated(UUID organization, String prompt) {
+        return jdbc.sql("""
+                select exists (select 1 from ops.triage_prompt_activations
+                                where organization_id = :org and prompt_id = :prompt and kind = 'ACTIVATE')
+                """).param("org", organization).param("prompt", prompt).query(Boolean.class).single();
+    }
+
+    @Override
+    public UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason) {
+        return jdbc.sql("""
+                insert into ops.triage_prompt_activations (organization_id, prompt_id, previous_prompt_id, kind,
+                    gate_eval_run_id, reason, actor_account_id)
+                values (:org, :prompt, :previous, :kind, :run, :reason, :actor) returning id
+                """).param("org", session.organizationId()).param("prompt", prompt).param("previous", previous)
+                .param("kind", run == null ? "ROLLBACK" : "ACTIVATE").param("run", run).param("reason", reason)
+                .param("actor", session.accountId()).query(UUID.class).single();
+    }
 }

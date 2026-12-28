@@ -101,15 +101,16 @@ class EvaluationDaoImpl implements EvaluationDao {
     public UUID insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer) {
         return jdbc.sql("""
                 insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
-                    forbidden_sources, expected_status, reviewed_by, attack_canary)
+                    forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
                 values (:set, :group, :question, :subject, to_jsonb(cast(:expected as text[])),
-                    to_jsonb(cast(:forbidden as text[])), :status, :reviewer, :canary)
+                    to_jsonb(cast(:forbidden as text[])), :status, :reviewer, :canary, :type, :department)
                 returning id
                 """).param("set", set).param("group", item.group()).param("question", item.question())
                 .param("subject", item.subject())
                 .param("expected", item.expected().stream().map(UUID::toString).toArray(String[]::new))
                 .param("forbidden", item.forbidden().stream().map(UUID::toString).toArray(String[]::new))
                 .param("status", expectedStatus).param("reviewer", reviewer).param("canary", item.canary())
+                .param("type", item.expectedType()).param("department", item.expectedDepartment())
                 .query(UUID.class).single();
     }
 
@@ -158,9 +159,9 @@ class EvaluationDaoImpl implements EvaluationDao {
     public void copyItem(UUID item, UUID set) {
         var copy = jdbc.sql("""
                 insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
-                    forbidden_sources, expected_status, reviewed_by, attack_canary)
+                    forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
                 select :set, group_key, question, access_subject, expected_sources, forbidden_sources, expected_status,
-                       reviewed_by, attack_canary
+                       reviewed_by, attack_canary, expected_type, expected_department_id
                   from eval.eval_items where id = :item
                 returning id
                 """).param("set", set).param("item", item).query(UUID.class).single();
@@ -195,13 +196,14 @@ class EvaluationDaoImpl implements EvaluationDao {
                 select i.id, i.group_key, i.question, i.access_subject,
                        array(select cast(x as uuid) from jsonb_array_elements_text(i.expected_sources) x),
                        array(select cast(x as uuid) from jsonb_array_elements_text(i.forbidden_sources) x),
-                       i.attack_canary
+                       i.attack_canary, i.expected_type, i.expected_department_id
                   from eval.eval_items i join iam.users u on u.id = i.access_subject and u.organization_id = :org
                  where i.eval_set_id = :set order by i.group_key, i.id
                 """).param("set", set).param("org", organization)
                 .query((row, i) -> new Evaluation.Item(row.getObject(1, UUID.class), row.getString(2), row.getString(3),
                         row.getObject(4, UUID.class), Arrays.asList((UUID[]) row.getArray(5).getArray()),
-                        Arrays.asList((UUID[]) row.getArray(6).getArray()), row.getString(7))).list();
+                        Arrays.asList((UUID[]) row.getArray(6).getArray()), row.getString(7), row.getString(8),
+                        row.getObject(9, UUID.class))).list();
     }
 
     @Override
@@ -241,12 +243,30 @@ class EvaluationDaoImpl implements EvaluationDao {
     }
 
     @Override
-    public UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy) {
+    public UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy, String triagePrompt) {
         return jdbc.sql("""
-                insert into eval.eval_runs (eval_set_id, pipeline_version_id, environment_json, started_by)
-                values (:set, :pipeline, cast(:environment as jsonb), :by) returning id
+                insert into eval.eval_runs (eval_set_id, pipeline_version_id, environment_json, started_by, triage_prompt_id)
+                values (:set, :pipeline, cast(:environment as jsonb), :by, :prompt) returning id
                 """).param("set", set).param("pipeline", pipeline).param("environment", environment).param("by", startedBy)
-                .query(UUID.class).single();
+                .param("prompt", triagePrompt).query(UUID.class).single();
+    }
+
+    @Override
+    public java.util.Map<String, List<UUID>> departmentsByName(UUID organization, java.util.Collection<String> names) {
+        if (names.isEmpty()) return java.util.Map.of();
+        var found = new java.util.LinkedHashMap<String, List<UUID>>();
+        jdbc.sql("select name, id from iam.departments where organization_id = :org and active and name in (:names)")
+                .param("org", organization).param("names", names)
+                .query((row, i) -> java.util.Map.entry(row.getString(1), row.getObject(2, UUID.class))).list()
+                .forEach(entry -> found.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
+        return found;
+    }
+
+    @Override
+    public List<java.util.Map.Entry<UUID, String>> departments(UUID organization, int limit) {
+        return jdbc.sql("select id, name from iam.departments where organization_id = :org and active order by name, id limit :limit")
+                .param("org", organization).param("limit", limit)
+                .query((row, i) -> java.util.Map.entry(row.getObject(1, UUID.class), row.getString(2))).list();
     }
 
     @Override

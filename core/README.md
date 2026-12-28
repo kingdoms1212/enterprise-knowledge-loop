@@ -58,7 +58,9 @@ com.ekl
 | VOC 이슈 | `/issues` (반입·분류 확정·담당·연결·협업·종결), `/department-tasks` |
 | 지식·배포 | `/knowledge` (초안·상신·결재·개정), `/distributions` (배포·지식함·재전달) |
 | 검색·질의 | `POST /rag/queries`, 답변 피드백, 검색 추적(`/rag-requests`) |
-| 운영 | 파이프라인·평가 관문(`/pipelines`, `/eval-sets`), 작업 재처리, 정책 변경 승인, 긴급 열람, 볼 수 있는 사람이 없는 자료, 조직 승계 |
+| 운영 | 파이프라인·평가 관문(`/pipelines`, `/eval-sets`), 분류 프롬프트 활성화·롤백(`/triage-prompts/{id}/activate`), 작업 재처리, 정책 변경 승인, 긴급 열람, 볼 수 있는 사람이 없는 자료, 조직 승계 |
+
+VOC 분류 제안(R05·R41): 반입 작업이 정제·규칙 결과까지 한 트랜잭션에서 하고, 조직에 활성화된 분류 프롬프트가 있으면 트랜잭션·DB 연결 없이 AI 서비스 `/internal/triage`를 부른 뒤 두 번째 트랜잭션에서 제안을 `casework.ai_analyses`(추가만 됨)에 남깁니다. 부서 후보는 조직의 부서 목록, 참고 자료 후보는 조직 전체가 열 수 있는 게시 지식만 보내고, 화면은 읽는 사람이 지금 열 수 있는 자료만 보여 줍니다. 재시도할 수 있는 실패는 세 번까지 다시 하고, 그래도 실패하면 실패 기록과 함께 규칙 결과(`RULE_FALLBACK`, 수동 확인)로 채우고 이슈는 `ANALYSIS_FAILED`가 됩니다. 사람 확정값은 `casework.issues`의 `*_final`에 따로 둡니다. 분류 프롬프트는 그 프롬프트로 잰 HOLDOUT `CLASSIFY` 평가 PASS(유형 정확도 0.8 이상이면서 키워드 규칙 이상, 메인 부서 정확도 0.7 이상)가 있어야 켤 수 있고(R51), 켠 적이 없으면 키워드 규칙만 씁니다.
 
 오류 응답은 `{"code": …}` 형식입니다. 세션이 없으면 `401 SESSION_REQUIRED`, 업무 소속이 없으면 `403 ASSIGNMENT_REQUIRED`,
 권한 밖 자원은 존재 여부를 드러내지 않도록 `404`입니다. 질의 결과 상태(`NO_EVIDENCE`, `ACL_CHANGED`, `TIMEOUT` 등)는
@@ -66,7 +68,7 @@ com.ekl
 
 ## DB 마이그레이션
 
-Flyway로 적용합니다. 마이그레이션 V1~V35는 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. 공개 저장소의 시험은 그 결과를 한 파일로 만든 시험용 스키마(`src/test/schema/`)를 씁니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
+Flyway로 적용합니다. 마이그레이션 V1~V37은 저장소 루트 `db/migration/`에 있고(비공개, 공개 저장소에 없음), 빌드가 이것을 JAR에 넣습니다. 공개 저장소의 시험은 그 결과를 한 파일로 만든 시험용 스키마(`src/test/schema/`)를 씁니다. Flyway는 스키마 소유자(`ekl_owner`)로, 애플리케이션은 쓰기 권한만 있는 `ekl_app`으로 접속합니다.
 
 ## 실행
 

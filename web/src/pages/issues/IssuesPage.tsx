@@ -145,8 +145,10 @@ function TriageView({ session, detail }: { session: Session; detail: IssueDetail
   const [pending, setPending] = useState(false)
   const key = useRef<{ signature: string; value: string } | null>(null)
   const issue = detail.issue
-  const departmentDiffers = Boolean(proposal?.department && current && proposal.department !== current.departmentId)
-  const differs = Boolean(proposal && (proposal.type !== type || proposal.urgency !== urgency)) || departmentDiffers
+  // 규칙 결과로 채운 제안(AI 실패)은 AI 제안이 아니므로 다르게 확정해도 사유를 묻지 않는다(서버와 같은 기준)
+  const aiProposal = proposal && proposal.mode !== 'RULE_FALLBACK' ? proposal : null
+  const departmentDiffers = Boolean(aiProposal?.department && current && aiProposal.department !== current.departmentId)
+  const differs = Boolean(aiProposal && (aiProposal.type !== type || aiProposal.urgency !== urgency)) || departmentDiffers
   const similar = useSimilarIssues(session, detail.issue.id, detail.cleanText != null)
   const candidates = similar.data ?? []
   const quarantined = issue.state === 'QUARANTINED'
@@ -206,7 +208,10 @@ function TriageView({ session, detail }: { session: Session; detail: IssueDetail
     {detail.canTriage && current ? <form className="card" onSubmit={confirm} aria-labelledby="compare-heading">
       <div className="card__head">
         <h3 id="compare-heading" className="card__title">분류 확정 (AI 제안 ↔ 담당자 확정)</h3>
-        {proposal ? <Chip tone="ai">AI 제안 · 신뢰도 % 미표시</Chip> : <Chip tone="danger">AI 분석 실패 · 직접 분류</Chip>}
+        {!proposal ? <Chip tone="danger">AI 분석 실패 · 직접 분류</Chip>
+          : proposal.mode === 'RULE_FALLBACK' ? <Chip tone="danger">AI 실패 · 규칙 결과 · 수동 확인</Chip>
+          : proposal.mode === 'MODEL' ? <Chip tone="ai">AI 제안(로컬 LLM) · 신뢰도 % 미표시</Chip>
+          : <Chip tone="neutral">키워드 규칙 제안</Chip>}
       </div>
       <div className="card__body stack">
         <table className="compare-table">
@@ -231,6 +236,10 @@ function TriageView({ session, detail }: { session: Session; detail: IssueDetail
               <td>{current.departmentName} · 담당자 {session.displayName}</td></tr>
           </tbody>
         </table>
+        {proposal?.reason && <p className="card__meta">AI가 든 이유: {proposal.reason}</p>}
+        {proposal?.manualCheck && proposal.mode === 'MODEL' && <Notice tone="warning">VOC에 지시처럼 보이는 문장이 있어 제안을 한 번 더 확인해 주세요.</Notice>}
+        {proposal && proposal.relatedDepartments.length > 0 && <p className="card__meta">AI가 함께 볼 부서 {proposal.relatedDepartments.length}곳을 제안했습니다. 관련 부서는 처리 화면에서 지정합니다.</p>}
+        {proposal && proposal.references.length > 0 && <div className="card__meta">참고 자료 제안: {proposal.references.map((item) => item.title).join(', ')}</div>}
         {differs && <div className="field-group">
           <label htmlFor="override-reason" className="field-label">AI 제안과 다르게 확정한 사유<span className="field-req" aria-hidden="true">*</span></label>
           <input id="override-reason" className={'text-input' + (error && !reason.trim() ? ' is-error' : '')} value={reason}

@@ -4,6 +4,7 @@ package com.ekl.core.it;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.IssueKnowledgeDraftScheduler;
 import java.net.http.HttpClient;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,7 +50,7 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(voiceJobs.processNext()).isTrue();
         var cleaned = authRequest(client, "GET", voicePath, null, cookie, null);
         assertThat(cleaned.statusCode()).as(cleaned.body()).isEqualTo(200);
-        assertThat(cleaned.body()).contains("VOC body canary", "[전화번호]", "[이메일]", "DUMMY")
+        assertThat(cleaned.body()).contains("VOC body canary", "[전화번호]", "[이메일]", "\"mode\":\"RULE\"")
                 .doesNotContain("sample@example.org", "010-9876-5432");
         assertThat(JSON.readTree(cleaned.body()).get("canTriage").asBoolean()).isTrue();
         var similar = authRequest(client, "GET", voicePath + "/similar", null, cookie, null);
@@ -514,5 +515,167 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(detail.body()).contains("QUARANTINED").doesNotContain("비공개 데이터", "Pending");
         assertThat(jdbc.queryForObject("select count(*) from casework.ai_analyses where issue_id = ?", Integer.class,
                 quarantined)).isZero();
+    }
+
+    /**
+     * [S071] 2026-12-28 VOC triage by the local model (R05, R41, R51). A triage prompt goes live only with a HOLDOUT
+     * CLASSIFY PASS run of that prompt; then the intake job asks the model with no database connection or transaction
+     * held, keeps only candidate departments, and stores the suggestion apart from what a person confirms. A model
+     * that keeps failing leaves the rule result marked for a manual check.
+     */
+    void exerciseTriageSuggestion(HttpClient client, String cookie, Csrf token) throws Exception {
+        var organization = loginFixtureId(1);
+        var departments = jdbc.query("""
+                select id, name from iam.departments where organization_id = ? and active order by name, id limit 80
+                """, (rs, i) -> java.util.Map.entry(rs.getObject(1, UUID.class), rs.getString(2)), organization);
+        assertThat(departments.size()).isGreaterThanOrEqualTo(2);
+        // The handler works in loginFixtureId(2), so a person confirms that department; the model suggests another.
+        var other = departments.stream().filter(d -> d.getKey().equals(loginFixtureId(2))).findFirst().orElseThrow();
+        var main = departments.stream().filter(d -> !d.getKey().equals(other.getKey())).findFirst().orElseThrow();
+        var mainKey = "d" + (departments.indexOf(main) + 1);
+        var otherKey = "d" + (departments.indexOf(other) + 1);
+        var prompt = "voc-triage-v2";
+
+        // The evaluation set names departments; an unknown name or a missing expected type is rejected.
+        assertThat(authRequest(client, "POST", "/api/v1/eval-sets", """
+                {"task":"CLASSIFY","split":"HOLDOUT","version":1,"items":[
+                  {"group":"triage-1","question":"결제가 두 번 됐어요. 취소해 주세요","expected_type":"REQUEST",
+                   "expected_department":"No such department"}]}
+                """, cookie, token).statusCode()).isEqualTo(400);
+        var loaded = authRequest(client, "POST", "/api/v1/eval-sets", """
+                {"task":"CLASSIFY","split":"HOLDOUT","version":1,"items":[
+                  {"group":"triage-1","question":"결제가 두 번 됐어요. 취소해 주세요","expected_type":"REQUEST",
+                   "expected_department":"%1$s"},
+                  {"group":"triage-2","question":"배송이 일주일째 안 와요","expected_type":"COMPLAINT",
+                   "expected_department":"%1$s"}]}
+                """.formatted(main.getValue()), cookie, token);
+        assertThat(loaded.statusCode()).as(loaded.body()).isEqualTo(200);
+        var set = JSON.readTree(loaded.body()).get("eval_set_id").asString();
+        var pipeline = jdbc.queryForObject("select pipeline_version_id from ops.active_pipeline where organization_id = ?",
+                UUID.class, organization);
+        var runPath = "/api/v1/pipelines/" + pipeline + "/eval-runs";
+        assertThat(authRequest(client, "POST", runPath, "{\"eval_set_id\":\"" + set + "\"}", cookie, token)
+                .statusCode()).isEqualTo(400);
+        var runBody = "{\"eval_set_id\":\"%s\",\"triage_prompt_id\":\"%s\"}".formatted(set, prompt);
+
+        // A prompt that names the wrong department fails the gate and cannot be activated.
+        triageModel.script((p, title, text, candidates, references) -> com.ekl.core.ai.ScriptedTriage.suggestion(p,
+                text.contains("결제") ? "REQUEST" : "COMPLAINT", "NORMAL", otherKey, List.of(), List.of(), null, List.of()));
+        var failed = JSON.readTree(authRequest(client, "POST", runPath, runBody, cookie, token).body());
+        assertThat(failed.get("verdict").asString()).as(failed.toString()).isEqualTo("FAIL");
+        triageModel.script((p, title, text, candidates, references) -> com.ekl.core.ai.ScriptedTriage.suggestion(p,
+                text.contains("결제") ? "REQUEST" : "COMPLAINT", "NORMAL", mainKey, List.of(), List.of(), null, List.of()));
+        var passed = authRequest(client, "POST", runPath, runBody, cookie, token);
+        assertThat(passed.statusCode()).as(passed.body()).isEqualTo(200);
+        var gate = JSON.readTree(passed.body());
+        assertThat(gate.get("verdict").asString()).as(passed.body()).isEqualTo("PASS");
+        var metrics = JSON.readTree(gate.get("metrics").asString());
+        assertThat(metrics.get("type_accuracy").asDouble()).isEqualTo(1.0);
+        assertThat(metrics.get("department_accuracy").asDouble()).isEqualTo(1.0);
+        // The keyword rule finds neither type here ("요청"/"불만" are not in the texts).
+        assertThat(metrics.get("rule_type_accuracy").asDouble()).isEqualTo(0.0);
+
+        var activate = "/api/v1/triage-prompts/" + prompt + "/activate";
+        var activation = "{\"gate_eval_run_id\":\"%s\",\"reason\":\"Triage prompt passed the gate\",\"expected_active_prompt\":null}";
+        assertThat(keyedRequest(client, activate, activation.formatted(failed.get("id").asString()), cookie, token,
+                "triage-failed-gate").statusCode()).isEqualTo(409);
+        assertThat(keyedRequest(client, "/api/v1/triage-prompts/voc-triage-v1/activate",
+                activation.formatted(gate.get("id").asString()), cookie, token, "triage-other-prompt").statusCode())
+                .isEqualTo(409);
+        assertThat(keyedRequest(client, "/api/v1/triage-prompts/voc-triage-v1/rollback",
+                "{\"reason\":\"never active\",\"expected_active_prompt\":null}", cookie, token,
+                "triage-rollback-never").statusCode()).isEqualTo(409);
+        var switched = keyedRequest(client, activate, activation.formatted(gate.get("id").asString()), cookie, token,
+                "triage-activate");
+        assertThat(switched.statusCode()).as(switched.body()).isEqualTo(200);
+        var overview = JSON.readTree(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body());
+        assertThat(overview.get("triage_prompt").asString()).isEqualTo(prompt);
+        assertThat(overview.get("triage_history").get(0).get("run").asString()).isEqualTo(gate.get("id").asString());
+
+        // The model answers while the job holds no connection and no transaction; it sees only the cleaned text.
+        var pool = jdbc.getDataSource().unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean();
+        var during = new java.util.concurrent.atomic.AtomicReference<String>();
+        int idle = pool.getActiveConnections();
+        triageModel.script((p, title, text, candidates, references) -> {
+            during.set((pool.getActiveConnections() - idle) + "/"
+                    + org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    + "/" + text);
+            assertThat(candidates.get(departments.indexOf(main)).name()).isEqualTo(main.getValue());
+            return com.ekl.core.ai.ScriptedTriage.suggestion(p, "REQUEST", "HIGH", mainKey, List.of(otherKey, mainKey, "d99"),
+                    List.of("r9"), "중복 결제 환불", List.of());
+        });
+        var intake = keyedRequest(client, "/api/v1/issues/intake", """
+                {"title":"결제 오류","body":"결제가 두 번 됐어요 010-1234-5678","product_code":"TEST",
+                 "received_at":"2026-01-03T00:00:00Z"}
+                """, cookie, token, "triage-voice-1");
+        assertThat(intake.statusCode()).as(intake.body()).isEqualTo(202);
+        var voice = UUID.fromString(JSON.readTree(intake.body()).get("issue_id").asString());
+        assertThat(voiceJobs.processNext()).isTrue();
+        assertThat(during.get()).isEqualTo("0/false/결제가 두 번 됐어요 [전화번호]");
+        var analysis = jdbc.queryForMap("""
+                select output_json::text as output, prompt_version, references_json::text as refs from casework.ai_analyses
+                 where issue_id = ? and task = 'CLASSIFY' and status = 'SUCCEEDED'
+                """, voice);
+        assertThat(analysis.get("prompt_version")).isEqualTo(prompt);
+        assertThat((String) analysis.get("output")).contains("\"mode\": \"MODEL\"", "\"type_suggested\": \"REQUEST\"",
+                "\"primary_department_id\": \"" + main.getKey() + "\"",
+                "\"related_department_ids\": [\"" + other.getKey() + "\"]");
+        assertThat((String) analysis.get("refs")).isEqualTo("[]");
+        assertThat(jdbc.queryForObject("select state from casework.issues where id = ?", String.class, voice))
+                .isEqualTo("ANALYZED");
+        var detail = JSON.readTree(authRequest(client, "GET", "/api/v1/issues/" + voice, null, cookie, null).body());
+        var proposal = detail.get("proposal");
+        assertThat(proposal.get("mode").asString()).isEqualTo("MODEL");
+        assertThat(proposal.get("reason").asString()).isEqualTo("중복 결제 환불");
+        assertThat(proposal.get("manualCheck").asBoolean()).isFalse();
+        assertThat(proposal.get("promptVersion").asString()).isEqualTo(prompt);
+
+        // A person confirms something else, with a reason: the suggestion stays as it was.
+        var triage = "/api/v1/issues/" + voice + "/triage";
+        var confirm = """
+                {"type_final":"COMPLAINT","urgency_final":"NORMAL","primary_department_id":"%s","handler_id":"%s",
+                 "expected_version":1%s}
+                """;
+        assertThat(keyedRequest(client, triage, confirm.formatted(other.getKey(), loginFixtureId(21), ""), cookie, token,
+                "triage-model-no-reason").statusCode()).isEqualTo(422);
+        var confirmed = keyedRequest(client, triage, confirm.formatted(other.getKey(), loginFixtureId(21),
+                ",\"override_reason\":\"Customer reported damage\""), cookie, token, "triage-model");
+        assertThat(confirmed.statusCode()).as(confirmed.body()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("select type_final from casework.issues where id = ?", String.class, voice))
+                .isEqualTo("COMPLAINT");
+        assertThat((String) jdbc.queryForObject("""
+                select output_json ->> 'type_suggested' from casework.ai_analyses
+                 where issue_id = ? and task = 'CLASSIFY' and status = 'SUCCEEDED'
+                """, String.class, voice)).isEqualTo("REQUEST");
+
+        // A model that keeps failing: retried, then the rule result fills the screen with a manual-check mark.
+        triageModel.script((p, title, text, candidates, references) -> {
+            throw com.ekl.core.ai.ScriptedTriage.unavailable();
+        });
+        var down = keyedRequest(client, "/api/v1/issues/intake", """
+                {"title":"앱 오류","body":"앱이 꺼집니다","product_code":"TEST","received_at":"2026-01-03T01:00:00Z"}
+                """, cookie, token, "triage-voice-2");
+        var downVoice = UUID.fromString(JSON.readTree(down.body()).get("issue_id").asString());
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            jdbc.update("update ops.outbox set available_at = now() where aggregate_id = ? and state = 'RETRY_WAIT'", downVoice);
+            assertThat(voiceJobs.processNext()).isTrue();
+            assertThat(jdbc.queryForObject("select state from ops.outbox where aggregate_id = ?", String.class, downVoice))
+                    .isEqualTo(attempt < 3 ? "RETRY_WAIT" : "SUCCEEDED");
+        }
+        assertThat(jdbc.queryForObject("select state from casework.issues where id = ?", String.class, downVoice))
+                .isEqualTo("ANALYSIS_FAILED");
+        assertThat(jdbc.queryForList("""
+                select status || ':' || coalesce(output_json ->> 'mode', error_code) from casework.ai_analyses
+                 where issue_id = ? order by created_at, status
+                """, String.class, downVoice)).containsExactly("FAILED:AI_UNAVAILABLE", "SUCCEEDED:RULE_FALLBACK");
+        var fallback = JSON.readTree(authRequest(client, "GET", "/api/v1/issues/" + downVoice, null, cookie, null).body())
+                .get("proposal");
+        assertThat(fallback.get("mode").asString()).isEqualTo("RULE_FALLBACK");
+        assertThat(fallback.get("manualCheck").asBoolean()).isTrue();
+        // The rule result is no AI proposal: a person may confirm anything without an override reason (T79).
+        assertThat(keyedRequest(client, "/api/v1/issues/" + downVoice + "/triage", confirm.formatted(other.getKey(),
+                loginFixtureId(21), "").replace("COMPLAINT", "REQUEST"), cookie, token, "triage-fallback")
+                .statusCode()).isEqualTo(200);
+        triageModel.script(null);
     }
 }

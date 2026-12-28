@@ -2,6 +2,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S071] 2026-12-28 VOC 분류 평가(CLASSIFY 묶음): 유형·메인 부서 정답, 분류 프롬프트 관문
 package com.ekl.core.retrieval;
 
 import java.time.OffsetDateTime;
@@ -27,15 +28,20 @@ public final class Evaluation {
                             @JsonProperty("expected") List<String> expectedTitles,
                             @JsonProperty("forbidden") List<String> forbiddenTitles,
                             @JsonProperty("expected_status") String expectedStatus,
-                            @JsonProperty("canary") String canary) {
+                            @JsonProperty("canary") String canary,
+                            // [S071] CLASSIFY: question is the cleaned VOC text, the answers are a type and a department name
+                            @JsonProperty("expected_type") String expectedType,
+                            @JsonProperty("expected_department") String expectedDepartment) {
     }
 
-    public record RunInput(@JsonProperty("eval_set_id") UUID evalSet) {
+    /** triage_prompt_id is required for a CLASSIFY set and not allowed for any other. */
+    public record RunInput(@JsonProperty("eval_set_id") UUID evalSet,
+                           @JsonProperty("triage_prompt_id") String triagePrompt) {
     }
 
     /** One stored item as the runner uses it. */
     public record Item(UUID id, String group, String question, UUID subject, List<UUID> expected, List<UUID> forbidden,
-                       String canary) {
+                       String canary, String expectedType, UUID expectedDepartment) {
     }
 
     public record SetSummary(UUID id, String task, String split, int version, int items) {

@@ -77,13 +77,24 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
         var links = dao.links(session.organizationId(), id).stream().filter(link -> readable(session, link.issueId()))
                 .toList();
         return new IssueWorkspace.Detail(row.issue(), row.cleanText(), row.productCode(), row.urgencyHint(),
-                row.rowVersion(), row.proposal(), row.department(), row.type(), row.urgency(), row.closeNote(),
+                row.rowVersion(), readableReferences(session, row.proposal()), row.department(), row.type(), row.urgency(), row.closeNote(),
                 row.decision(), row.outcome(), links, row.pendingTasks(), row.knowledgeRequested(),
                 triages && TRIAGE_READY.contains(state), authorization.check(session, id, TYPE, "READ_RAW").allowed(),
                 decides && !closed, (decides || triages) && !closed,
                 closed && session.accountId().equals(row.handler())
                         && (row.outcome() != null || "NO_REPLY_NEEDED".equals(row.issue().closeType()))
                         && authorization.hasRole(session, "CREATE", row.departmentId()) && decides);
+    }
+
+    /** A suggested reference is shown only when this reader may open it now (V13: no union of permissions). */
+    private IssueWorkspace.Proposal readableReferences(SessionContext session, IssueWorkspace.Proposal proposal) {
+        if (proposal == null || proposal.references().isEmpty()) return proposal;
+        var ids = proposal.references().stream().map(IssueWorkspace.Reference::id).toList();
+        var readable = authorization.readableScopes(session, ids, "KNOWLEDGE_VERSION").keySet();
+        var titles = dao.knowledgeTitles(session.organizationId(), ids.stream().filter(readable::contains).toList());
+        var byId = new java.util.HashMap<UUID, IssueWorkspace.Reference>();
+        titles.forEach(reference -> byId.put(reference.id(), reference));
+        return proposal.withReferences(ids.stream().map(byId::get).filter(java.util.Objects::nonNull).toList());
     }
 
     private boolean readable(SessionContext session, UUID id) {

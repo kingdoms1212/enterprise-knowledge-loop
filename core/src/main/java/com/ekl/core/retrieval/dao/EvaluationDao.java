@@ -37,6 +37,11 @@ public interface EvaluationDao {
     /** The evaluation subject as a session: the user's first active assignment, like a login would pick it. */
     Optional<SessionContext> subject(UUID organization, UUID user);
     List<Evaluation.Coverage> coverage(UUID organization);
-    UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy);
+    /** triagePrompt: the triage prompt a CLASSIFY run measures, null for other runs. */
+    UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy, String triagePrompt);
+    /** Active departments of the organization by name; a name may match several. */
+    java.util.Map<String, List<UUID>> departmentsByName(UUID organization, java.util.Collection<String> names);
+    /** The candidate list triage sends to the model, in the same order as the intake job. */
+    List<java.util.Map.Entry<UUID, String>> departments(UUID organization, int limit);
     void finishRun(UUID run, String verdict, String metrics, String criteria, int leaks, boolean securityPassed);
 }

@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
+// [S071] 2026-12-28 분류 제안에 관련 부서·참고 자료·이유·수동 확인 표시
 package com.ekl.core.issue;
 
 import java.time.OffsetDateTime;
@@ -17,7 +18,19 @@ public final class IssueWorkspace {
                       String closedReason, String closeType, OffsetDateTime receivedAt, boolean synthetic) {
     }
 
-    public record Proposal(String type, String urgency, String department, String mode) {
+    /**
+     * The latest triage suggestion. mode: MODEL (local LLM), RULE (keyword rule, no triage prompt active) or
+     * RULE_FALLBACK (the model failed; manualCheck). references are only those the reader can open now.
+     */
+    public record Proposal(String type, String urgency, String department, String mode, List<String> relatedDepartments,
+                           List<Reference> references, String reason, boolean manualCheck, String promptVersion) {
+        public Proposal withReferences(List<Reference> readable) {
+            return new Proposal(type, urgency, department, mode, relatedDepartments, readable, reason, manualCheck,
+                    promptVersion);
+        }
+    }
+
+    public record Reference(UUID id, String title) {
     }
 
     public record Decision(String description, String reason, OffsetDateTime decidedAt) {

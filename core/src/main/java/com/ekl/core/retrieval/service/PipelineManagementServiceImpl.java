@@ -34,6 +34,13 @@ class PipelineManagementServiceImpl implements PipelineManagementService {
 
     @Override
     @Transactional
+    public CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback,
+                                      PipelineManagement.TriageSwitch body) {
+        return blo.changeTriage(actor, prompt, key, rollback, body);
+    }
+
+    @Override
+    @Transactional
     public CommandResult prepare(RequestActor actor, UUID version, String key) {
         return blo.prepare(actor, version, key);
     }

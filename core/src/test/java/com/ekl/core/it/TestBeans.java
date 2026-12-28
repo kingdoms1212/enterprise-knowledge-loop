@@ -22,6 +22,12 @@ final class TestBeans {
                     new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
         }
 
+        /** [S071] Triage model the scenario scripts (answers, failures, what it sees while it runs). */
+        @Bean
+        com.ekl.core.ai.ScriptedTriage scriptedTriage() {
+            return new com.ekl.core.ai.ScriptedTriage();
+        }
+
         /** [S061] Graph fixture: the document and the reviewed knowledge name one symptom, one more specifically. */
         @Bean
         com.ekl.core.ai.GraphExtractionPort dummyGraphExtraction() {

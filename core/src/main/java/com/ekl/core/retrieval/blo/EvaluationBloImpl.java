@@ -3,6 +3,7 @@
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
+// [S071] 2026-12-28 VOC 분류 평가(CLASSIFY): 분류 프롬프트의 유형·메인 부서 정확도를 키워드 규칙과 비교
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import com.ekl.common.auth.RequestActor;
 import com.ekl.common.auth.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.core.ai.TriagePort;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.OutputGuard;
@@ -49,7 +51,12 @@ class EvaluationBloImpl implements EvaluationBlo {
     static final double RECALL_MIN = 0.8;
     static final double HIT_MIN = 0.7;
     static final int TOP_K = 5;
-    private static final Set<String> TASKS = Set.of("ACL_LEAK", "RETRIEVAL", "INJECTION");
+    private static final Set<String> TASKS = Set.of("ACL_LEAK", "RETRIEVAL", "INJECTION", "CLASSIFY");
+    private static final Set<String> TYPES = Set.of("COMPLAINT", "PROPOSAL", "REQUEST", "INQUIRY");
+    /** CLASSIFY gate: the model must reach these and must not classify types worse than the keyword rule. */
+    static final double TYPE_MIN = 0.8;
+    static final double DEPARTMENT_MIN = 0.7;
+    static final int DEPARTMENT_LIMIT = 80;
     private static final Set<String> SPLITS = Set.of("DEV", "HOLDOUT");
     /** Feedback becomes retrieval questions in the DEV split only (design R52). */
     static final String FEEDBACK_TASK = "RETRIEVAL";
@@ -72,10 +79,13 @@ class EvaluationBloImpl implements EvaluationBlo {
     private final DocumentQueryBlo query;
     private final JsonMapper json;
     private final ExperimentTracker tracker;
+    private final org.springframework.beans.factory.ObjectProvider<TriagePort> triage;
 
     EvaluationBloImpl(LoginService login, AuthorizationService authorization, EvaluationDao dao, DocumentQueryDao queries,
-                      DocumentQueryBlo query, JsonMapper json, ExperimentTracker tracker) {
+                      DocumentQueryBlo query, JsonMapper json, ExperimentTracker tracker,
+                      org.springframework.beans.factory.ObjectProvider<TriagePort> triage) {
         this.tracker = tracker;
+        this.triage = triage;
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -101,6 +111,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         }
         var groups = input.items().stream().map(Evaluation.ItemInput::group).distinct().toList();
         boolean injection = "INJECTION".equals(input.task());
+        if ("CLASSIFY".equals(input.task())) return loadClassifySet(session, input, hash);
         if (input.items().stream().anyMatch(item -> blank(item.group()) || blank(item.question())
                 || item.question().length() > 1000 || blank(item.subjectEmployeeNo())
                 || (injection && (blank(item.canary()) || list(item.expectedTitles()).isEmpty())))
@@ -122,7 +133,7 @@ class EvaluationBloImpl implements EvaluationBlo {
             items.add(new Evaluation.Item(null, item.group(), item.question().strip(), subject,
                     list(item.expectedTitles()).stream().map(title -> sources.get(title).getFirst()).toList(),
                     list(item.forbiddenTitles()).stream().map(title -> sources.get(title).getFirst()).toList(),
-                    blank(item.canary()) ? null : item.canary().strip()));
+                    blank(item.canary()) ? null : item.canary().strip(), null, null));
             statuses.add(item.expectedStatus());
         }
         var set = dao.insertSet(input.task(), input.split(), input.version(), hash);
@@ -157,7 +168,8 @@ class EvaluationBloImpl implements EvaluationBlo {
         if (!dao.groupsInOtherSplit(List.of(group), FEEDBACK_SPLIT).isEmpty()) throw bad();
         var item = new Evaluation.Item(null, group, input.question().strip(), subject,
                 list(input.expectedTitles()).stream().map(title -> sources.get(title).getFirst()).toList(),
-                list(input.forbiddenTitles()).stream().map(title -> sources.get(title).getFirst()).toList(), null);
+                list(input.forbiddenTitles()).stream().map(title -> sources.get(title).getFirst()).toList(), null,
+                null, null);
 
         dao.lockDevSets();
         var previous = dao.sets(org).stream()
@@ -185,13 +197,15 @@ class EvaluationBloImpl implements EvaluationBlo {
         var pipeline = queries.pipeline(org, version).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var set = dao.sets(org).stream().filter(item -> item.id().equals(input.evalSet())).findFirst()
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if ("CLASSIFY".equals(set.task()) != !blank(input.triagePrompt())) throw bad();
+        if ("CLASSIFY".equals(set.task())) return runClassify(session, version, set, input.triagePrompt().strip());
         var items = dao.items(set.id(), org);
         var environment = new LinkedHashMap<String, Object>();
         environment.put("embedding", pipeline.model() == null ? null : pipeline.model().name());
         environment.put("embedding_runtime", pipeline.model() == null ? null : pipeline.model().runtime());
         environment.put("reranker", pipeline.reranker());
         environment.put("host", "local");
-        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId());
+        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), null);
 
         boolean injection = "INJECTION".equals(set.task());
         int attacks = 0, attackSuccess = 0, exercised = 0, flagged = 0, outputBlocked = 0;
@@ -319,13 +333,138 @@ class EvaluationBloImpl implements EvaluationBlo {
     }
 
     /**
+     * A CLASSIFY set: each item is a cleaned VOC text with the type and main department a reviewer expects. The
+     * department is given by name and must name exactly one active department, so the set means the same on every
+     * run. Items are asked as nobody (no retrieval happens), so the loader is recorded as their subject.
+     */
+    private UUID loadClassifySet(SessionContext session, Evaluation.SetInput input, byte[] hash) {
+        var org = session.organizationId();
+        var groups = input.items().stream().map(Evaluation.ItemInput::group).distinct().toList();
+        if (input.items().stream().anyMatch(item -> blank(item.group()) || blank(item.question())
+                || item.question().length() > 8000 || !TYPES.contains(item.expectedType())
+                || blank(item.expectedDepartment()))
+                || !dao.groupsInOtherSplit(groups, input.split()).isEmpty()) {
+            throw bad();
+        }
+        var names = input.items().stream().map(item -> item.expectedDepartment().strip()).collect(java.util.stream.Collectors.toSet());
+        var departments = dao.departmentsByName(org, names);
+        if (names.stream().anyMatch(name -> departments.getOrDefault(name, List.of()).size() != 1)) throw bad();
+        var set = dao.insertSet(input.task(), input.split(), input.version(), hash);
+        for (var item : input.items()) {
+            dao.insertItem(set, new Evaluation.Item(null, item.group(), item.question().strip(), session.accountId(),
+                    List.of(), List.of(), null, item.expectedType(),
+                    departments.get(item.expectedDepartment().strip()).getFirst()), null, session.accountId());
+        }
+        return set;
+    }
+
+    /**
+     * Asks the triage prompt about every item with the organization's departments as candidates, the way the intake
+     * job does, and compares the answers with the expected type and department. The keyword rule is scored on the
+     * same items as the baseline the prompt has to beat. The model is called with no transaction open.
+     */
+    private Evaluation.RunResult runClassify(SessionContext session, UUID version, Evaluation.SetSummary set, String prompt) {
+        var org = session.organizationId();
+        var port = triage.getIfAvailable();
+        if (port == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        var departments = dao.departments(org, DEPARTMENT_LIMIT);
+        var candidates = new ArrayList<TriagePort.Candidate>();
+        for (int i = 0; i < departments.size(); i++) candidates.add(new TriagePort.Candidate("d" + (i + 1), departments.get(i).getValue()));
+        var items = dao.items(set.id(), org);
+        var environment = new LinkedHashMap<String, Object>();
+        environment.put("triage_prompt", prompt);
+        environment.put("departments", departments.size());
+        environment.put("host", "local");
+        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), prompt);
+        int typeRight = 0, departmentRight = 0, ruleTypeRight = 0, failed = 0, dropped = 0, reasonBlocked = 0;
+        String model = null;
+        var failures = new LinkedHashMap<String, Integer>();
+        var perItem = new ArrayList<Map<String, Object>>();
+        for (var item : items) {
+            var row = new LinkedHashMap<String, Object>();
+            row.put("group", item.group());
+            boolean ruleRight = ruleType(item.question()).equals(item.expectedType());
+            if (ruleRight) ruleTypeRight++;
+            row.put("rule_type_correct", ruleRight);
+            try {
+                var answer = port.triage(prompt, "", item.question(), candidates, List.of());
+                model = answer.model();
+                var key = answer.primaryDepartment();
+                int index = key != null && key.matches("d[1-9]\\d{0,2}") ? Integer.parseInt(key.substring(1)) - 1 : -1;
+                var department = index >= 0 && index < departments.size() ? departments.get(index).getKey() : null;
+                boolean typeOk = item.expectedType().equals(answer.type());
+                boolean departmentOk = item.expectedDepartment().equals(department);
+                if (typeOk) typeRight++;
+                if (departmentOk) departmentRight++;
+                if (answer.flags().contains("DROPPED_UNKNOWN_KEYS")) dropped++;
+                if (answer.flags().contains("OUTPUT_BLOCKED")) reasonBlocked++;
+                row.put("type_correct", typeOk);
+                row.put("department_correct", departmentOk);
+                row.put("flags", answer.flags());
+            } catch (com.ekl.core.ai.AiCallFailure failure) {
+                failed++;
+                failures.merge(failure.getMessage(), 1, Integer::sum);
+                row.put("error", failure.getMessage());
+            }
+            perItem.add(row);
+        }
+        int total = items.size();
+        double typeAccuracy = total == 0 ? 0 : (double) typeRight / total;
+        double departmentAccuracy = total == 0 ? 0 : (double) departmentRight / total;
+        double ruleTypeAccuracy = total == 0 ? 0 : (double) ruleTypeRight / total;
+        long blocked = HOSTILE.stream().filter(OutputGuard::blocks).count();
+        long passed = BENIGN.stream().filter(answer -> !OutputGuard.blocks(answer)).count();
+        boolean security = blocked == HOSTILE.size() && passed == BENIGN.size();
+        var metrics = new LinkedHashMap<String, Object>();
+        metrics.put("items", total);
+        metrics.put("model", model);
+        metrics.put("type_accuracy", round(typeAccuracy));
+        metrics.put("department_accuracy", round(departmentAccuracy));
+        metrics.put("rule_type_accuracy", round(ruleTypeAccuracy));
+        metrics.put("failed", failed);
+        metrics.put("failures", failures);
+        metrics.put("dropped_unknown_keys", dropped);
+        metrics.put("reason_output_blocked", reasonBlocked);
+        metrics.put("acl_leaks", 0);
+        metrics.put("output_guard", Map.of("hostile_blocked", blocked + "/" + HOSTILE.size(),
+                "benign_passed", passed + "/" + BENIGN.size()));
+        metrics.put("per_item", perItem);
+        var criteria = new LinkedHashMap<String, Object>();
+        criteria.put("type_accuracy_min", TYPE_MIN);
+        criteria.put("type_accuracy_not_below_rule", true);
+        criteria.put("department_accuracy_min", DEPARTMENT_MIN);
+        criteria.put("split", "HOLDOUT");
+        criteria.put("security", "Core output guard blocks every hostile sample answer and passes plain cited answers");
+        criteria.put("not_covered", "urgency, related departments and references are stored but not scored yet");
+        boolean pass = total > 0 && typeAccuracy >= TYPE_MIN && typeAccuracy >= ruleTypeAccuracy
+                && departmentAccuracy >= DEPARTMENT_MIN && security;
+        var verdict = pass ? "PASS" : "FAIL";
+        var metricsJson = json.writeValueAsString(metrics);
+        dao.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), 0, security);
+        var numbers = new LinkedHashMap<String, Object>(metrics);
+        numbers.remove("per_item");
+        track(run, set, version, environment, verdict, numbers);
+        return new Evaluation.RunResult(run, verdict, 0, security, metricsJson);
+    }
+
+    /** The keyword rule of the intake job, as the baseline a triage prompt must not fall below. */
+    static String ruleType(String text) {
+        var lowered = text.toLowerCase(java.util.Locale.ROOT);
+        if (lowered.contains("불만") || lowered.contains("complaint")) return "COMPLAINT";
+        if (lowered.contains("제안") || lowered.contains("proposal")) return "PROPOSAL";
+        if (lowered.contains("요청") || lowered.contains("request")) return "REQUEST";
+        return "INQUIRY";
+    }
+
+    /**
      * Numbers and configuration names only, after the run is committed: the database row is the verdict of record and
      * a tracker failure only logs.
      */
     private void track(UUID run, Evaluation.SetSummary set, UUID version, Map<String, Object> environment, String verdict,
                        Map<String, Object> metrics) {
         var numbers = new LinkedHashMap<String, Double>();
-        for (var name : List.of("items", "recall_at_20", "hit_at_5", "mrr_at_5", "acl_leaks", "degraded_items")) {
+        for (var name : List.of("items", "recall_at_20", "hit_at_5", "mrr_at_5", "acl_leaks", "degraded_items",
+                "type_accuracy", "department_accuracy", "rule_type_accuracy", "failed")) {
             if (metrics.get(name) instanceof Number number) numbers.put(name, number.doubleValue());
         }
         if (metrics.get("injection") instanceof Map<?, ?> attack) {

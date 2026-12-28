@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
+// [S071] 2026-12-28 분류 프롬프트 활성화·롤백(평가 관문 R51)
 package com.ekl.core.retrieval;
 
 import java.time.OffsetDateTime;
@@ -19,7 +20,14 @@ public final class PipelineManagement {
     public record History(UUID id, UUID version, UUID previous, String kind, UUID run, String reason, OffsetDateTime time) {}
     public record Overview(UUID active, List<Version> pipelines, List<Run> runs, List<History> history,
                            List<Evaluation.Coverage> coverage, List<Evaluation.SetSummary> sets,
-                           List<Evaluation.FeedbackCandidate> feedback) {}
+                           List<Evaluation.FeedbackCandidate> feedback,
+                           @JsonProperty("triage_prompt") String triagePrompt,
+                           @JsonProperty("triage_history") List<TriageHistory> triageHistory) {}
+    /** One activation or rollback of the triage prompt. No row yet means the keyword rule only. */
+    public record TriageHistory(UUID id, String prompt, String previous, String kind, UUID run, String reason,
+                                OffsetDateTime time) {}
+    public record TriageSwitch(@JsonProperty("gate_eval_run_id") UUID run, String reason,
+                               @JsonProperty("expected_active_prompt") String expectedActive) {}
     public record Switch(@JsonProperty("gate_eval_run_id") UUID run, String reason,
                          @JsonProperty("expected_active_version") UUID expectedActive) {}
 }

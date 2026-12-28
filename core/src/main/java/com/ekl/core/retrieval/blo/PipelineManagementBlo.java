@@ -13,4 +13,6 @@ public interface PipelineManagementBlo {
     CommandResult change(RequestActor actor, UUID version, String key, boolean rollback, PipelineManagement.Switch body);
     /** Builds an index with a pipeline version next to the active one, so it can be evaluated before a switch. */
     CommandResult prepare(RequestActor actor, UUID version, String key);
+    /** Activates a triage prompt with a HOLDOUT CLASSIFY PASS run of it, or rolls back to one activated before. */
+    CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback, PipelineManagement.TriageSwitch body);
 }

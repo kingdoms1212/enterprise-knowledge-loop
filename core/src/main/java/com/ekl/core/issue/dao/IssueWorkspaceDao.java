@@ -34,6 +34,9 @@ public interface IssueWorkspaceDao {
                      IssueWorkspace.Outcome outcome, boolean pendingTasks, UUID handler, boolean knowledgeRequested) {
     }
 
+    /** Titles of published knowledge versions, for references the reader may open. */
+    List<IssueWorkspace.Reference> knowledgeTitles(UUID organization, List<UUID> versions);
+
     record RawInput(String title, String blob, byte[] checksum) {
     }
 }
