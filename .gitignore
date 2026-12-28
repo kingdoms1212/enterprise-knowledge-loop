@@ -66,3 +66,5 @@ desktop.ini
 
 # 비밀값·인증서: 개발용 Redis TLS (infra/redis/certs.sh가 만듦)
 /infra/redis/tls/
+# 개발용 앞단 프록시 TLS (infra/proxy/certs.sh가 만듦)
+/infra/proxy/tls/

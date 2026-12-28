@@ -4,6 +4,7 @@
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
 // [S028] 2026-11-29 유사 이슈와 피드백을 화면에 연결
 // [S040] 2026-12-02 AI 서비스 MODEL 생성과 Core–AI 서명 연동
+// [S074] 2026-12-28 답변 속 EKL 내부 링크(문서·지식 상세)를 화면 안 링크로
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -26,6 +27,24 @@ export function numberCitations(answer: string, sources: DocumentQueryResponse['
     const numbers = keys.split(',').map((key) => order.get(key.trim()))
     return numbers.every((number) => number != null) ? '[' + numbers.join(', ') + ']' : match
   })
+}
+
+// [S074] Core keeps only links to a detail page the reader may open; the same shape is matched here, nothing else.
+const INTERNAL_LINK = /\[([^[\]\n]{1,200})\]\((\/(?:documents\?document=|knowledge\?version=|department-inbox\?version=)[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\)/g
+
+/** Answer text with its internal links as router links; every other part stays plain text. */
+export function answerParts(answer: string): Array<string | { text: string; to: string }> {
+  const parts: Array<string | { text: string; to: string }> = []
+  let last = 0
+  for (const match of answer.matchAll(INTERNAL_LINK)) {
+    const at = match.index ?? 0
+    if (at > 0 && answer[at - 1] === '!') continue
+    if (at > last) parts.push(answer.slice(last, at))
+    parts.push({ text: match[1], to: match[2] })
+    last = at + match[0].length
+  }
+  if (last < answer.length) parts.push(answer.slice(last))
+  return parts
 }
 
 /** S06 문서·지식 질의 (design 08 evidence / no evidence / ACL changed). `?q=` comes from the header and home AI band. */
@@ -98,7 +117,8 @@ function Query({ session }: { session: Session }) {
       <div className="card__body stack">
         {result.degraded && <Notice tone="neutral">벡터 색인을 사용할 수 없는 근거에 키워드 검색을 적용했습니다.</Notice>}
         {result.outcome_reason === 'OUTPUT_BLOCKED' && <Notice tone="neutral">답변에 포함된 외부 링크나 이미지를 보안 정책에 따라 제거했습니다.</Notice>}
-        <p className="refined-voc__body">{numberCitations(result.answer ?? '', result.sources)}</p>
+        <p className="refined-voc__body">{answerParts(numberCitations(result.answer ?? '', result.sources)).map((part, index) =>
+          typeof part === 'string' ? part : <Link key={index} to={part.to}>{part.text}</Link>)}</p>
         {result.sources.length > 0 && <div className="stack query-sources">
           <h2 className="field-label">근거 자료</h2>
           <ul className="inspector-list">{result.sources.map((source, index) => <li key={source.citation_key} id={'ev-' + (index + 1)} className="inspector-item">

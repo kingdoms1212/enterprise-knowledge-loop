@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S069] 2026-12-26 모델 호출(임베딩·형태소·재정렬·생성) 동안 DB 트랜잭션이 열려 있지 않은지 확인
+// [S074] 2026-12-28 질의 횟수 제한: 버킷이 비면 DB·모델에 닿기 전에 429
 package com.ekl.core.retrieval.service;
 
 import java.util.ArrayList;
@@ -27,10 +28,30 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import static org.assertj.core.api.Assertions.assertThat;
 
 class QueryTransactionsTest {
+    private static final com.ekl.framework.ratelimit.RateLimiter ALLOW =
+            key -> com.ekl.framework.ratelimit.RateLimiter.Decision.ALLOWED;
+
+    @Test
+    void anEmptyBucketAnswers429BeforeAnyTransaction() {
+        var blo = new Recording(0);
+        var service = new DocumentQueryServiceImpl(blo, new Transactions(),
+                key -> new com.ekl.framework.ratelimit.RateLimiter.Decision(false, 7));
+        com.ekl.framework.ratelimit.RateLimitedException failure = null;
+        try {
+            service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
+        } catch (com.ekl.framework.ratelimit.RateLimitedException limited) {
+            failure = limited;
+        }
+        assertThat(failure).isNotNull();
+        assertThat(failure.getStatusCode().value()).isEqualTo(429);
+        assertThat(failure.getHeaders().getFirst("Retry-After")).isEqualTo("7");
+        assertThat(failure.getBody().getProperties()).containsEntry("code", "QUERY_RATE_LIMITED");
+        assertThat(blo.calls).isEmpty();
+    }
     @Test
     void everyModelCallRunsWithNoTransactionAndAPolicyMoveSearchesOnceMore() {
         var blo = new Recording(1);
-        var service = new DocumentQueryServiceImpl(blo, new Transactions());
+        var service = new DocumentQueryServiceImpl(blo, new Transactions(), ALLOW);
         service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
         assertThat(blo.calls).containsExactly(
                 "start:tx", "understand:-", "retrieve:tx", "rerank:-", "select(retry):tx",
@@ -40,7 +61,7 @@ class QueryTransactionsTest {
     @Test
     void aSecondMoveDoesNotLoopAgain() {
         var blo = new Recording(5);
-        new DocumentQueryServiceImpl(blo, new Transactions()).query(new RequestActor("s", UUID.randomUUID()),
+        new DocumentQueryServiceImpl(blo, new Transactions(), ALLOW).query(new RequestActor("s", UUID.randomUUID()),
                 new Request("q", 3, null));
         assertThat(blo.calls.stream().filter(call -> call.startsWith("select"))).hasSize(2);
     }

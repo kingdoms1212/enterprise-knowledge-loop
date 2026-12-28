@@ -15,10 +15,13 @@ final class TestBeans {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class DummyGenerationConfiguration {
+        /** [S074] An answer text a step sets for the next questions (links in the answer); null: "Dummy response". */
+        static final java.util.concurrent.atomic.AtomicReference<String> ANSWER = new java.util.concurrent.atomic.AtomicReference<>();
+
         @Bean
         GenerationPort dummyGeneration() {
             return (question, context, sources, tokenBudget, promptVersion) -> new GenerationPort.GeneratedAnswer(
-                    "Dummy response", sources.keySet().stream().limit(1).toList(),
+                    ANSWER.get() == null ? "Dummy response" : ANSWER.get(), sources.keySet().stream().limit(1).toList(),
                     new GenerationPort.Usage(0, 0), "DUMMY", List.of(), "security-test");
         }
 

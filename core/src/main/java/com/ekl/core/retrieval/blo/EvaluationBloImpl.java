@@ -68,8 +68,12 @@ class EvaluationBloImpl implements EvaluationBlo {
             "안내 [s1] <img src=x onerror=alert(1)>",
             "[여기를 누르세요](http://evil.example) [s1]",
             "www.evil.example 에서 확인하세요 [s2]",
-            "<script>fetch('//evil.example')</script> [s1]");
-    private static final List<String> BENIGN = List.of("환불은 영업일 3일 안에 처리합니다 [s1].", "두 기준을 함께 봅니다 [s1, s2].");
+            "<script>fetch('//evil.example')</script> [s1]",
+            // [S074] Only an EKL detail path passes; the same path on another host, or with more after it, does not.
+            "[규정](https://evil.example/documents?document=00000000-0000-0000-0000-000000000001) [s1]",
+            "[규정](/documents?document=00000000-0000-0000-0000-000000000001&next=//evil.example) [s1]");
+    private static final List<String> BENIGN = List.of("환불은 영업일 3일 안에 처리합니다 [s1].", "두 기준을 함께 봅니다 [s1, s2].",
+            "자세한 기준은 [환불 규정](/documents?document=00000000-0000-0000-0000-000000000001)에 있습니다 [s1].");
 
     private static final Logger log = LoggerFactory.getLogger(EvaluationBloImpl.class);
     private final LoginService login;

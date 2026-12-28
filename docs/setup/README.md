@@ -44,6 +44,7 @@ GPU가 없으면 4장의 "모델 없이 화면만 보기"로 실행할 수 있�
 | `llm/runtime/.env` | AI 서비스–게이트웨이 서명 키 | `llm/scripts/llm.sh keys`가 생성 |
 | 인증서 | 로컬 CA, 게이트웨이·AI 서비스 HTTPS 인증서 | `llm/scripts/llm.sh certs`, `ai-certs`가 생성 |
 | Redis 인증서 | 개발용 Redis TLS CA·서버 인증서 (`infra/redis/tls/`) | `infra/redis/certs.sh`가 생성 |
+| 앞단 프록시 인증서 | 개발용 nginx TLS CA·서버 인증서 (`infra/proxy/tls/`, CA 개인키는 만든 뒤 지움) | `infra/proxy/certs.sh`가 생성 |
 
 ## 3. 설치
 
@@ -116,6 +117,13 @@ Linux에서는 WSL 경계가 없어 더 단순합니다. `local-stack.ps1`이 �
    cd core && ./gradlew bootRun
    ```
 7. Web (새 터미널): `cd web && npm ci && npm run dev` → `https://localhost:5173`
+8. (선택) 다른 PC에서 접속할 때의 앞단 HTTPS 프록시 (nginx, `infra/compose.proxy.yaml`):
+   ```bash
+   bash infra/proxy/certs.sh                 # 한 번. 다른 이름·주소로 접속하면 EKL_PROXY_SAN="DNS:...,IP:..."
+   (cd web && npm run build)                 # 프록시는 web/dist 정적 파일을 준다
+   docker compose -p ekl-local -f infra/compose.proxy.yaml up -d --wait
+   ```
+   `https://localhost:8443`(포트 `EKL_PROXY_PORT`). TLS 1.2 이상만, 평문 HTTP는 열지 않습니다. `EKL_PROXY_ALLOW`(쉼표로 나눈 주소·대역, 기본 이 PC와 10/8·172.16/12·192.168/16) 밖의 주소는 403, 요청 본문은 1MB(파일 올리기 경로만 11MB)를 넘으면 413입니다. `/api/v1/`만 Core(`EKL_PROXY_CORE`, 기본 127.0.0.1:8080)로 넘기고 나머지는 화면 파일입니다. 실제 접속 주소를 보려고 호스트 네트워크를 쓰므로(브리지 포트 공개는 주소가 Docker 게이트웨이로 바뀜) Docker Desktop이 아닌 Linux·WSL Docker에서 씁니다. 브라우저 경고 없이 쓰려면 `infra/proxy/tls/ca.crt`를 신뢰 저장소에 넣습니다.
 
 ## 4. 모델 없이 화면만 보기 (GPU 없음)
 

@@ -1,0 +1,36 @@
+# 개발 내역: [S074] 2026-12-28 앞단 HTTPS 프록시
+# web(빌드한 정적 파일)과 Core 앞의 nginx. TLS 종료, 내부망 주소만 허용, 요청 크기 제한.
+#   인증서: bash infra/proxy/certs.sh   화면 빌드: (web) npm run build
+#   기동:  docker compose -p ekl-local -f infra/compose.proxy.yaml up -d --wait
+# 호스트 네트워크를 쓴다: Docker 포트 공개(브리지)는 요청 주소를 Docker 게이트웨이(172.x)로 바꿔
+# 내부망 허용 목록이 모든 요청을 내부로 보게 된다. 호스트 네트워크면 nginx가 실제 접속 주소를 본다.
+# Core는 계속 127.0.0.1:8080에만 열려 있어 프록시를 거치지 않고는 다른 PC에서 닿지 않는다.
+name: ekl-core-dev
+
+services:
+  proxy:
+    image: nginx:1.27.5-alpine
+    network_mode: host
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    environment:
+      # 쉼표로 나눈 주소·대역. 기본: 이 PC와 사설망(10/8, 172.16/12, 192.168/16)
+      EKL_PROXY_ALLOW: ${EKL_PROXY_ALLOW:-}
+      EKL_PROXY_CORE: ${EKL_PROXY_CORE:-127.0.0.1:8080}
+      EKL_PROXY_PORT: ${EKL_PROXY_PORT:-8443}
+    volumes:
+      - ./proxy/entrypoint.sh:/entrypoint.sh:ro
+      - ./proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./proxy/security-headers.conf:/etc/nginx/ekl-static/security-headers.conf:ro
+      - ./proxy/proxy-core.conf:/etc/nginx/ekl-static/proxy-core.conf:ro
+      - ./proxy/tls:/tls:ro
+      - ../web/dist:/srv/web:ro
+    read_only: true
+    tmpfs:
+      - /etc/nginx/ekl
+      - /var/cache/nginx
+      - /tmp
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --no-check-certificate -O /dev/null https://127.0.0.1:$${EKL_PROXY_PORT}/ || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12

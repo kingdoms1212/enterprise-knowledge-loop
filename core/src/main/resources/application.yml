@@ -92,6 +92,12 @@ ekl:
       max-wait: ${EKL_CLUSTER_GENERATION_MAX_WAIT:30s}
       lease: ${EKL_CLUSTER_GENERATION_LEASE:300s}
     query-dedup: ${EKL_CLUSTER_QUERY_DEDUP:0s}           # 0s: off. Same person, same question, while one runs
+  # Questions per account (document query): a bucket of `capacity` refilled at `refill-per-minute`, kept in Redis so all
+  # servers count together. Empty bucket: 429 QUERY_RATE_LIMITED with Retry-After. enabled=false turns it off.
+  query-limit:
+    enabled: ${EKL_QUERY_LIMIT_ENABLED:true}
+    capacity: ${EKL_QUERY_LIMIT_CAPACITY:20}
+    refill-per-minute: ${EKL_QUERY_LIMIT_REFILL_PER_MINUTE:20}
 
 server:
   address: ${EKL_SERVER_ADDRESS:127.0.0.1}

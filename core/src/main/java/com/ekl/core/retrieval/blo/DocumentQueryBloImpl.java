@@ -14,6 +14,7 @@
 // [S061] 2026-12-10 GraphRAG: 검색 결과에서 지식그래프를 따라 후보 확장(권한 필터 안에서만)
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 // [S070] 2026-12-26 서버 여러 대일 때 생성 칸을 서버 전체 기준으로 셈
+// [S074] 2026-12-28 답변 속 내부 링크(문서·지식 상세)를 응답 전에 묻는 사람의 권한으로 다시 확인
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -39,6 +40,7 @@ import com.ekl.core.ai.GenerationPort;
 import com.ekl.core.ai.RetrievalModelPort;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.KeywordQuery;
+import com.ekl.core.retrieval.InternalLinks;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.TextEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Generation;
@@ -331,11 +333,22 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
             return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
         }
         var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
+        // [S074] A link to an EKL detail page stays only when the asking user may read its target now (checked under
+        // the same query lock as the sources); otherwise only its text stays. The release-gate probe has no reader,
+        // so it keeps none.
+        var session = prepared.session();
+        var answer = InternalLinks.keepReadable(result.answer(), (type, resource) -> session != null
+                && readable(session, type, resource)).answer();
         // The answer is still returned when links were removed or a source looked like an injection attempt;
         // the reason is kept for audit and evaluation.
         var reason = flags.contains("INJECTION_SUSPECTED") ? "INJECTION_SUSPECTED"
                 : flags.contains("OUTPUT_BLOCKED") ? "OUTPUT_BLOCKED" : null;
-        return new Response(id, "ANSWERED", reason, prepared.degraded(), result.mode(), result.answer(), sources);
+        return new Response(id, "ANSWERED", reason, prepared.degraded(), result.mode(), answer, sources);
+    }
+
+    private boolean readable(SessionContext session, String type, UUID resource) {
+        var access = authorization.checkRead(session, resource, type);
+        return access.allowed() && !access.emergency();
     }
 
     private Response failed(UUID id, String failure) {

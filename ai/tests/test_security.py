@@ -98,6 +98,38 @@ def test_external_links_are_removed():
     assert body["citation_keys"] == ["s1"]
 
 
+DOC = "0b9f3c1e-8a2d-4c55-9e10-3f6a7b8c9d01"
+
+
+def test_only_internal_detail_links_stay():
+    """[S074] Links to an EKL document or knowledge detail page stay (Core checks the reader); everything else goes."""
+    gateway = FakeGateway(f"절차는 [휴가 규정](/documents?document={DOC})과 [지식](/knowledge?version={DOC}) [s1]. "
+                          f"[외부](https://evil.example/documents?document={DOC}) "
+                          f"[호스트 없는 외부](//evil.example/documents?document={DOC}) "
+                          f"[매개변수 추가](/documents?document={DOC}&x=1) [다른 경로](/operations) "
+                          f"[<b>굵게</b>](/department-inbox?version={DOC}) ![i](/documents?document={DOC})")
+    body = model_client(gateway).post("/internal/generate", json=model_request()).json()
+    answer = body["answer"]
+    assert f"[휴가 규정](/documents?document={DOC})" in answer
+    assert f"[지식](/knowledge?version={DOC})" in answer
+    assert f"[굵게](/department-inbox?version={DOC})" in answer
+    assert "evil" not in answer and "&x=1" not in answer and "/operations" not in answer and "![" not in answer
+    assert answer.count("](") == 3
+    assert body["flags"] == ["OUTPUT_BLOCKED"] and body["citation_keys"] == ["s1"]
+
+
+def test_internal_links_alone_are_not_a_removal():
+    body = model_client(FakeGateway(f"[휴가 규정](/documents?document={DOC})을 보세요 [s1].")).post(
+        "/internal/generate", json=model_request()).json()
+    assert body["flags"] == [] and body["answer"] == f"[휴가 규정](/documents?document={DOC})을 보세요 [s1]."
+
+
+def test_other_outputs_keep_removing_internal_links():
+    from app.generation import filter_output
+    cleaned, removed = filter_output(f"[휴가 규정](/documents?document={DOC})")
+    assert cleaned == "휴가 규정" and removed
+
+
 @pytest.mark.parametrize("content", ["휴가는 15일이다 [s9].", "휴가는 15일이다.", "근거 없음"])
 def test_unknown_or_missing_citation_becomes_no_evidence(content):
     body = model_client(FakeGateway(content)).post("/internal/generate", json=model_request()).json()

@@ -11,7 +11,9 @@ import org.springframework.test.context.DynamicPropertySource;
         "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
         "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false",
         // [S073] The AI draft runs in the scenario with a scripted model (ScriptedKnowledgeDraft).
-        "ekl.knowledge-draft.prompt=knowledge-draft-v1" })
+        "ekl.knowledge-draft.prompt=knowledge-draft-v1",
+        // [S074] The question limit stays on (Redis); the scenario empties one bucket itself to see the 429.
+        "ekl.query-limit.capacity=10000" })
 @Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class,
         TestBeans.HeldEmbeddingConfiguration.class})
 abstract class IntegrationTestBase extends FlowSupport {

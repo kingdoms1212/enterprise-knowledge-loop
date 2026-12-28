@@ -186,6 +186,8 @@ final class RetrievalSteps extends ScenarioSteps {
         assertThat(knowledge.statusCode()).as(knowledge.body()).isEqualTo(200);
         assertThat(JSON.readTree(knowledge.body()).get("sources").get(0)
                 .get("knowledge_version_id").asString()).isEqualTo(job.version().toString());
+        exerciseAnswerLinks(client, cookie, token, document, job.version());
+        exerciseQueryLimit(client, cookie, token);
         exerciseGraphExpansion(client, cookie, token, document, job.version());
         assertThat(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body())
                 .contains(pipeline.toString(), evaluation.toString(), "ACTIVATE");
@@ -523,6 +525,71 @@ final class RetrievalSteps extends ScenarioSteps {
         } finally {
             jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?",
                     knowledgeVersion);
+        }
+    }
+
+    /**
+     * [S074] Links to an EKL detail page stay in an answer only while the asking user may read their target: an unknown
+     * id and a knowledge version whose policy is blocked keep their text and lose the link. Any other link still blocks
+     * the answer.
+     */
+    void exerciseAnswerLinks(HttpClient client, String cookie, Csrf token, UUID document, UUID knowledge) throws Exception {
+        var query = "{\"question\":\"contents canary nowhere\",\"top_k\":1}";
+        var unknown = UUID.randomUUID();
+        var docLink = "[휴가 규정](/documents?document=" + document + ")";
+        var knowledgeLink = "[처리 지식](/knowledge?version=" + knowledge + ")";
+        TestBeans.DummyGenerationConfiguration.ANSWER.set("규정은 " + docLink + "과 " + knowledgeLink
+                + "을 보세요. [없는 문서](/documents?document=" + unknown + ")");
+        try {
+            var linked = JSON.readTree(authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token).body());
+            assertThat(linked.get("status").asString()).as(linked.toString()).isEqualTo("ANSWERED");
+            assertThat(linked.get("answer").asString()).isEqualTo("규정은 " + docLink + "과 " + knowledgeLink
+                    + "을 보세요. 없는 문서");
+            jdbc.update("update iam.resource_policies set blocked = true, blocked_reason = 'Link check' where resource_id = ?",
+                    knowledge);
+            try {
+                var blocked = JSON.readTree(authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token).body());
+                assertThat(blocked.get("status").asString()).as(blocked.toString()).isEqualTo("ANSWERED");
+                assertThat(blocked.get("answer").asString()).isEqualTo("규정은 " + docLink + "과 처리 지식을 보세요. 없는 문서");
+            } finally {
+                jdbc.update("update iam.resource_policies set blocked = false, blocked_reason = null where resource_id = ?",
+                        knowledge);
+            }
+            TestBeans.DummyGenerationConfiguration.ANSWER.set("규정은 [휴가 규정](https://evil.example/documents?document="
+                    + document + ")");
+            var external = JSON.readTree(authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token).body());
+            assertThat(external.get("status").asString()).as(external.toString()).isEqualTo("FAILED");
+            assertThat(external.toString()).doesNotContain("evil.example");
+        } finally {
+            TestBeans.DummyGenerationConfiguration.ANSWER.set(null);
+        }
+    }
+
+    /** [S074] An empty bucket answers 429 with Retry-After before anything is searched; the bucket is in Redis. */
+    void exerciseQueryLimit(HttpClient client, String cookie, Csrf token) throws Exception {
+        var query = "{\"question\":\"contents canary nowhere\",\"top_k\":1}";
+        var connections = TestRedis.connections();
+        try {
+            var redis = new org.springframework.data.redis.core.StringRedisTemplate(connections);
+            // KEYS is a dangerous command the Core Redis user may not run; SCAN is allowed.
+            var buckets = new java.util.HashSet<String>();
+            try (var cursor = redis.scan(org.springframework.data.redis.core.ScanOptions.scanOptions()
+                    .match("ekl:rate:query:*").count(1000).build())) {
+                cursor.forEachRemaining(buckets::add);
+            }
+            assertThat(buckets).isNotEmpty();
+            // Empty every bucket and stop its refill: the next question is refused whoever asks.
+            buckets.forEach(key -> redis.opsForHash().putAll(key, java.util.Map.of("tokens", "0", "at", "99999999999999")));
+            var before = jdbc.queryForObject("select count(*) from ops.rag_requests", Long.class);
+            var refused = authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token);
+            assertThat(refused.statusCode()).as(refused.body()).isEqualTo(429);
+            assertThat(refused.headers().firstValue("Retry-After")).hasValue("3");
+            assertThat(JSON.readTree(refused.body()).get("code").asString()).isEqualTo("QUERY_RATE_LIMITED");
+            assertThat(jdbc.queryForObject("select count(*) from ops.rag_requests", Long.class)).isEqualTo(before);
+            redis.delete(buckets);
+            assertThat(authRequest(client, "POST", "/api/v1/rag/queries", query, cookie, token).statusCode()).isEqualTo(200);
+        } finally {
+            connections.destroy();
         }
     }
 }

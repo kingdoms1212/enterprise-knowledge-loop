@@ -2,6 +2,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S056] 2026-12-09 답변 생성을 조직 잠금·DB 트랜잭션 밖으로 분리
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
+// [S074] 2026-12-28 사용자별 질의 횟수 제한: DB·모델에 닿기 전에 Redis 토큰 버킷으로
 package com.ekl.core.retrieval.service;
 
 import com.ekl.common.auth.RequestActor;
@@ -18,9 +19,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 class DocumentQueryServiceImpl implements DocumentQueryService {
     private final DocumentQueryBlo blo;
     private final TransactionTemplate transaction;
+    private final com.ekl.framework.ratelimit.RateLimiter limit;
 
-    DocumentQueryServiceImpl(DocumentQueryBlo blo, PlatformTransactionManager transactions) {
+    DocumentQueryServiceImpl(DocumentQueryBlo blo, PlatformTransactionManager transactions,
+                             @org.springframework.beans.factory.annotation.Qualifier("queryLimit")
+                             com.ekl.framework.ratelimit.RateLimiter limit) {
         this.blo = blo;
+        this.limit = limit;
         this.transaction = new TransactionTemplate(transactions);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
@@ -35,6 +40,11 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
      */
     @Override
     public Response query(RequestActor actor, Request request) {
+        // One account's questions are counted across every server before any connection, lock or model is used.
+        var decision = limit.take(actor.accountId().toString());
+        if (!decision.allowed()) {
+            throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
+        }
         var flow = transaction.execute(status -> blo.start(actor, request));
         blo.understand(flow);
         Prepared prepared = null;

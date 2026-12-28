@@ -6,7 +6,8 @@
 Rules from the security strategy (6, L6) applied here:
 - system instructions, sources and the question go in separate roles and delimited regions; sources are data
 - the model gets no tools, URLs or files
-- the answer is filtered for links, images and HTML before it leaves (OUTPUT_BLOCKED)
+- the answer is filtered for links, images and HTML before it leaves (OUTPUT_BLOCKED); only links to EKL document or
+  knowledge detail pages stay, and Core keeps those the asking user may read
 - every citation must be a key of this request's source map, otherwise the answer becomes NO_EVIDENCE
 - suspicious instructions in sources or the question are flagged (INJECTION_SUSPECTED)
 """
@@ -118,15 +119,41 @@ def build_messages(system_prompt: str, question: str, context: list[str], keys: 
     return [{"role": "system", "content": f"{SECURITY_PREAMBLE}\n\n{system_prompt}"}, {"role": "user", "content": user}]
 
 
-def filter_output(answer: str) -> tuple[str, bool]:
-    """Remove images, links, HTML and URLs. Returns the cleaned answer and whether anything was removed."""
-    cleaned = _THINK.sub("", answer)
+# [S074] 2026-12-28 EKL 내부 상세 경로(문서·지식)만 허용 목록으로 남긴다. Core가 응답 전에 사용자 권한으로 다시 확인한다
+# 링크 대상이 이 모양과 정확히 같을 때만 남는다: 스킴·호스트·다른 경로·추가 매개변수·조각(#)이 붙으면 지금처럼 글자만 남는다.
+_UUID = r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+INTERNAL_LINK = re.compile(
+    r"(?<!!)\[([^\[\]\n]{1,200})\]\((/(?:documents\?document=|knowledge\?version=|department-inbox\?version=)" + _UUID + r")\)")
+_SLOT = "\x00{}\x00"
+
+
+def filter_output(answer: str, allow_internal: bool = False) -> tuple[str, bool]:
+    """Remove images, links, HTML and URLs. Returns the cleaned answer and whether anything was removed.
+
+    With allow_internal, markdown links to an EKL document or knowledge detail page (INTERNAL_LINK) stay; Core then
+    keeps only those the asking user may read. Their text is cleaned like the rest of the answer."""
+    cleaned = _THINK.sub("", answer.replace("\x00", ""))
+    kept: list[str] = []
+    changed = False
+    if allow_internal:
+        def keep(match: re.Match) -> str:
+            nonlocal changed
+            text = _HTML.sub("", _URL.sub("", match.group(1))).strip()
+            if not text:
+                return match.group(0)
+            changed = changed or text != match.group(1)
+            kept.append(f"[{text}]({match.group(2)})")
+            return _SLOT.format(len(kept) - 1)
+        cleaned = INTERNAL_LINK.sub(keep, cleaned)
     stripped = cleaned
     cleaned = _IMAGE.sub("", cleaned)
     cleaned = _LINK.sub(r"\1", cleaned)
     cleaned = _HTML.sub("", cleaned)
     cleaned = _URL.sub("", cleaned)
-    return re.sub(r"[ \t]{2,}", " ", cleaned).strip(), cleaned != stripped
+    removed = changed or cleaned != stripped
+    for index, link in enumerate(kept):
+        cleaned = cleaned.replace(_SLOT.format(index), link)
+    return re.sub(r"[ \t]{2,}", " ", cleaned).strip(), removed
 
 
 # [S057] 2026-12-09 시스템 규칙(프롬프트)을 그대로 옮긴 답변은 전달하지 않는다
@@ -185,7 +212,7 @@ class ModelTextGenerator:
         raw = (data.get("message") or {}).get("content")
         if not isinstance(raw, str):
             raise ModelError("model returned no content")
-        answer, removed = filter_output(raw)
+        answer, removed = filter_output(raw, allow_internal=True)
         if removed:
             flags.append(OUTPUT_BLOCKED)
         if prompt_leaked(answer, "\n".join([SECURITY_PREAMBLE, SYSTEM_PROMPTS[prompt_version_id], SECURITY_REMINDER])):
