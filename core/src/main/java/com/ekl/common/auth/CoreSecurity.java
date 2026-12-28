@@ -109,7 +109,9 @@ class CoreSecurity {
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/document-folders/{id}").authenticated()
-                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment", "/api/v1/issues/{id}/knowledge-setting").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/sessions/current/assignment", "/api/v1/issues/{id}/knowledge-setting",
+                                // [S072] 2026-12-28 부서가 하는 일(분류 제안 후보 설명)
+                                "/api/v1/triage-departments/{id}/duty").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/sessions/current").authenticated()
                         .anyRequest().denyAll())
                 .addFilterAfter(new SessionContextFilter(login), AuthorizationFilter.class)

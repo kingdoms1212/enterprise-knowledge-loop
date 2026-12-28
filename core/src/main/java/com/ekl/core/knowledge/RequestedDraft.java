@@ -5,5 +5,6 @@ package com.ekl.core.knowledge;
 import java.util.UUID;
 
 /** A closed issue whose AI knowledge draft was requested and is waiting for the draft worker. */
-public record RequestedDraft(UUID event, UUID issueId) {
+/** [S073] lease: this server holds the job until then; attempts: claims so far, this one included. */
+public record RequestedDraft(UUID event, UUID issueId, UUID lease, int attempts) {
 }

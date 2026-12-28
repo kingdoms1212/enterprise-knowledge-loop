@@ -22,7 +22,11 @@ public final class PipelineManagement {
                            List<Evaluation.Coverage> coverage, List<Evaluation.SetSummary> sets,
                            List<Evaluation.FeedbackCandidate> feedback,
                            @JsonProperty("triage_prompt") String triagePrompt,
-                           @JsonProperty("triage_history") List<TriageHistory> triageHistory) {}
+                           @JsonProperty("triage_history") List<TriageHistory> triageHistory,
+                           @JsonProperty("triage_departments") List<TriageDepartment> triageDepartments) {}
+    /** An active department as the triage prompt sees it: its name and what it does (null: the name only). */
+    public record TriageDepartment(UUID id, String name, String duty) {}
+    public record DutyChange(String duty, String reason) {}
     /** One activation or rollback of the triage prompt. No row yet means the keyword rule only. */
     public record TriageHistory(UUID id, String prompt, String previous, String kind, UUID run, String reason,
                                 OffsetDateTime time) {}

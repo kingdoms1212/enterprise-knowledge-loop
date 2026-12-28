@@ -12,7 +12,7 @@ public interface IssueIntakeJobDao {
     /** A claimed intake job. attempts counts this claim. */
     record Event(UUID id, UUID voice, UUID lease, int attempts, int maxAttempts) {}
     record Input(UUID organization, String title, String blob, byte[] hash, UUID department, String urgency) {}
-    record Department(UUID id, String name) {}
+    record Department(UUID id, String name, String duty) {}
     record Reference(UUID id, String title) {}
     /** One suggestion row of casework.ai_analyses (task CLASSIFY). */
     record Analysis(String status, String outputJson, String promptVersion, String model, String referencesJson,

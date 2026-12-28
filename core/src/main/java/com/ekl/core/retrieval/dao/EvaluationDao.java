@@ -42,6 +42,6 @@ public interface EvaluationDao {
     /** Active departments of the organization by name; a name may match several. */
     java.util.Map<String, List<UUID>> departmentsByName(UUID organization, java.util.Collection<String> names);
     /** The candidate list triage sends to the model, in the same order as the intake job. */
-    List<java.util.Map.Entry<UUID, String>> departments(UUID organization, int limit);
+    List<com.ekl.core.issue.dao.IssueIntakeJobDao.Department> departments(UUID organization, int limit);
     void finishRun(UUID run, String verdict, String metrics, String criteria, int leaks, boolean securityPassed);
 }

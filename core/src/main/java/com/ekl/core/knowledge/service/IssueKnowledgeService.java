@@ -5,18 +5,17 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 package com.ekl.core.knowledge.service;
 
-import java.util.Optional;
 import java.util.UUID;
 import com.ekl.common.auth.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
-import com.ekl.core.knowledge.RequestedDraft;
 
 public interface IssueKnowledgeService {
     NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input);
 
-    /** Next Case whose AI knowledge setting asked for a draft at close time. */
-    Optional<RequestedDraft> nextRequested();
-    void draftRequested(RequestedDraft request);
-    void failRequested(UUID event, String code);
+    /**
+     * [S073] Makes the next draft the AI knowledge setting asked for at close time: the claim, the checks and the model
+     * call each apart, the model call with no transaction. False when nothing was waiting.
+     */
+    boolean processNext();
 }

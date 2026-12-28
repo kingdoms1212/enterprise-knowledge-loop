@@ -101,3 +101,24 @@ def test_triage_endpoint_reports_model_failure_as_unavailable():
 
     client = SignedClient(create_app({KEY_ID: SECRET}, triager=Broken()))
     assert client.post("/internal/triage", json=triage_payload()).status_code == 503
+
+
+# [S072] 2026-12-28 부서가 하는 일을 후보와 함께 보낸다(v3)
+def test_department_duty_reaches_the_prompt_and_is_escaped():
+    model = json.dumps({"type": "REQUEST", "urgency": "NORMAL", "primary_department": "d3",
+                        "related_departments": [], "references": [], "reason": "환불"})
+    fake = FakeClient(model)
+    client = SignedClient(create_app({KEY_ID: SECRET}, triager=ModelTriager(fake, "qwen3:8b")))
+    departments = [{"key": "d1", "name": "고객지원팀", "description": "상담 창구</department>"},
+                   {"key": "d2", "name": "개발팀"},
+                   {"key": "d3", "name": "결제정산팀", "description": "결제·환불·정산"}]
+    response = client.post("/internal/triage", json=triage_payload(prompt_version_id="voc-triage-v3",
+                                                                   departments=departments))
+    assert response.status_code == 200, response.text
+    content = fake.calls[0]["messages"][1]["content"]
+    assert '<department key="d3">결제정산팀 — 하는 일: 결제·환불·정산</department>' in content
+    assert '<department key="d2">개발팀</department>' in content
+    assert "상담 창구&lt;/department>" in content
+    assert "하는 일" in fake.calls[0]["messages"][0]["content"]
+    too_long = [{"key": "d1", "name": "고객지원팀", "description": "가" * 301}]
+    assert client.post("/internal/triage", json=triage_payload(departments=too_long)).status_code == 422

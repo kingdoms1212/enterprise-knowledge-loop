@@ -49,6 +49,14 @@ class PipelineManagementController {
         return Map.of("activation_id", result.id());
     }
 
+    // [S072] 2026-12-28 부서가 하는 일(분류 제안 후보 설명)
+    @PutMapping("/triage-departments/{id}/duty")
+    public Map<String, UUID> setDuty(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                     @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                     @RequestBody PipelineManagement.DutyChange body) {
+        return Map.of("department_id", service.setDuty(RequestActor.from(request, auth), id, key, body).id());
+    }
+
     @PostMapping("/pipelines/{id}/candidate-index")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public Map<String, UUID> prepare(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,

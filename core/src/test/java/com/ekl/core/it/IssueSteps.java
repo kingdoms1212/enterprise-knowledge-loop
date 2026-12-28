@@ -220,6 +220,7 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(authRequest(client, "GET", "/api/v1/issues/" + voice, null, supportCookie, null).statusCode())
                 .isEqualTo(200);
         exerciseKnowledgeSetting(client, supportCookie, supportToken, caseId);
+        exerciseAiKnowledgeDraft(client, cookie, token, supportCookie, supportToken, triage);
 
         jdbc.update("""
                 delete from iam.policy_template_entries
@@ -258,11 +259,23 @@ final class IssueSteps extends ScenarioSteps {
                 "{\"enabled\":false,\"expected_version\":%d}".formatted(version + 3), cookie, token).statusCode())
                 .isEqualTo(409);
 
-        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
-        assertThat(jdbc.queryForObject("""
-                select state || ':' || last_error_code from ops.outbox
+        // [S073] A model failure the job may retry waits; the AI result is recorded only with the draft it made.
+        var outboxState = """
+                select state || ':' || last_error_code || ':' || attempts from ops.outbox
                  where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
-                """, String.class, caseId)).isEqualTo("RETRY_WAIT:HTTP_409");
+                """;
+        var aiResults = "select count(*) from casework.ai_analyses where issue_id = ? and task = 'KNOWLEDGE_DRAFT'";
+        var resetWait = "update ops.outbox set available_at = now() where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'";
+        draftModel.script((p, material) -> { throw com.ekl.core.ai.ScriptedTriage.unavailable(); });
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(jdbc.queryForObject(outboxState, String.class, caseId)).isEqualTo("RETRY_WAIT:AI_UNAVAILABLE:1");
+        assertThat(jdbc.queryForObject(aiResults, Integer.class, caseId)).isZero();
+        // The model answers, but the draft cannot be stored (no knowledge policy template yet): nothing of it stays.
+        draftModel.script(null);
+        jdbc.update(resetWait, caseId);
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        assertThat(jdbc.queryForObject(outboxState, String.class, caseId)).isEqualTo("RETRY_WAIT:HTTP_409:2");
+        assertThat(jdbc.queryForObject(aiResults, Integer.class, caseId)).isZero();
         var template = UUID.randomUUID();
         jdbc.update("""
                 insert into iam.policy_templates (id, organization_id, department_id, resource_type, classification_level,
@@ -275,13 +288,18 @@ final class IssueSteps extends ScenarioSteps {
                 insert into iam.policy_template_entries (template_id, subject_kind, action, effect)
                 select ?, 'OWNER_DEPARTMENT', a.action, 'ALLOW' from (values ('READ'), ('WRITE'), ('SUBMIT')) a(action)
                 """, template);
-        jdbc.update("""
-                update ops.outbox set available_at = now() where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
-                """, caseId);
+        // The last model attempt fails for good: the failure is recorded and the template draft lets a person write it.
+        draftModel.script((p, material) -> { throw com.ekl.core.ai.ScriptedKnowledgeDraft.invalid(); });
+        jdbc.update(resetWait, caseId);
         assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        draftModel.script(null);
         assertThat(jdbc.queryForObject("""
                 select state from ops.outbox where aggregate_id = ? and event_type = 'KnowledgeDraftRequested'
                 """, String.class, caseId)).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("""
+                select a.status || ':' || a.error_code || ':' || o.drafted_by from knowledge.issue_draft_origins o
+                  join casework.ai_analyses a on a.id = o.ai_analysis_id and a.issue_id = o.issue_id where o.issue_id = ?
+                """, String.class, caseId)).isEqualTo("FAILED:AI_INVALID_RESPONSE:TEMPLATE");
         var draft = jdbc.queryForMap("""
                 select v.id, v.knowledge_id, v.created_by, v.body from knowledge.issue_draft_origins o
                   join knowledge.knowledge_versions v on v.id = o.version_id where o.issue_id = ?
@@ -293,6 +311,76 @@ final class IssueSteps extends ScenarioSteps {
                 "{\"reason\":\"Review the FAQ\",\"expected_version\":0}", cookie, token);
         assertThat(submit.statusCode()).as(submit.body()).isEqualTo(422);
         assertThat(submit.body()).contains("DRAFT_PLACEHOLDER");
+        var failedDraft = JSON.readTree(authRequest(client, "GET", "/api/v1/knowledge/versions/" + draft.get("id"), null,
+                cookie, null).body()).get("ai_draft");
+        assertThat(failedDraft.get("status").asString()).isEqualTo("FAILED");
+        assertThat(failedDraft.get("drafted_by").asString()).isEqualTo("TEMPLATE");
+    }
+
+    /**
+     * [S073] The AI original of an issue draft (R09, T144): the model gets only the closed issue's own record while
+     * the job holds no connection or transaction, its answer stays in ai_analyses as written, and the draft version
+     * made from it is what a person edits.
+     */
+    void exerciseAiKnowledgeDraft(HttpClient client, String intakeCookie, Csrf intakeToken, String cookie, Csrf token,
+                                  String triage) throws Exception {
+        var voice = crossDepartmentVoice(client, intakeCookie, intakeToken, "cross-ai", "AI draft material 010-1234-5678");
+        var triaged = keyedRequest(client, "/api/v1/issues/" + voice + "/triage", triage, intakeCookie, intakeToken,
+                "cross-triage-ai");
+        assertThat(triaged.statusCode()).as(triaged.body()).isEqualTo(200);
+        var casePath = "/api/v1/issues/" + voice;
+        var version = JSON.readTree(authRequest(client, "GET", casePath, null, cookie, null).body()).get("rowVersion").asLong();
+        var closed = keyedRequest(client, casePath + "/close", """
+                {"close_type":"NO_REPLY_NEEDED","close_note":"Answered with the known procedure","keep_as_knowledge":true,
+                 "expected_version":%d}
+                """.formatted(version), cookie, token, "ai-draft-close");
+        assertThat(closed.statusCode()).as(closed.body()).isEqualTo(200);
+
+        var pool = jdbc.getDataSource().unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean();
+        var during = new java.util.concurrent.atomic.AtomicReference<String>();
+        int idle = pool.getActiveConnections();
+        draftModel.script((p, material) -> {
+            during.set((pool.getActiveConnections() - idle) + "/"
+                    + org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
+                    + "/" + material.voc() + "/" + material.outcome());
+            return com.ekl.core.ai.ScriptedKnowledgeDraft.draft(p, "Known procedure answer", "Customer asked again",
+                    "Answer with the known procedure", "Made-up condition", "");
+        });
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isTrue();
+        draftModel.script(null);
+        assertThat(during.get()).isEqualTo("0/false/AI draft material [전화번호]/Answered with the known procedure");
+        var origin = jdbc.queryForMap("""
+                select o.drafted_by, o.version_id, v.knowledge_id, v.body, a.status, a.prompt_version,
+                       a.output_json ->> 'body' as original
+                  from knowledge.issue_draft_origins o join knowledge.knowledge_versions v on v.id = o.version_id
+                  join casework.ai_analyses a on a.id = o.ai_analysis_id and a.issue_id = o.issue_id
+                 where o.issue_id = ?
+                """, voice);
+        assertThat(origin.get("drafted_by")).isEqualTo("AI");
+        assertThat(origin.get("status")).isEqualTo("SUCCEEDED");
+        assertThat(origin.get("prompt_version")).isEqualTo("knowledge-draft-v1");
+        // Conditions the record never had stay a placeholder for a person, whatever the model wrote.
+        assertThat((String) origin.get("body")).isEqualTo(origin.get("original"))
+                .contains("## 처리 결과\nAnswer with the known procedure", IssueKnowledge.PLACEHOLDER)
+                .doesNotContain("Made-up condition");
+        var draftVersion = (UUID) origin.get("version_id");
+        var detailPath = "/api/v1/knowledge/versions/" + draftVersion;
+        var aiDraft = JSON.readTree(authRequest(client, "GET", detailPath, null, cookie, null).body()).get("ai_draft");
+        assertThat(aiDraft.get("drafted_by").asString()).isEqualTo("AI");
+        assertThat(aiDraft.get("title").asString()).isEqualTo("Known procedure answer");
+        assertThat(aiDraft.get("edited").asBoolean()).isFalse();
+        // A person edits the draft; the AI original does not change.
+        var edited = authRequest(client, "PATCH", "/api/v1/knowledge/" + origin.get("knowledge_id") + "/versions/"
+                + draftVersion, "{\"body\":\"## 처리 결과\\nEdited by the handler\",\"expected_version\":0}", cookie, token);
+        assertThat(edited.statusCode()).as(edited.body()).isEqualTo(200);
+        aiDraft = JSON.readTree(authRequest(client, "GET", detailPath, null, cookie, null).body()).get("ai_draft");
+        assertThat(aiDraft.get("edited").asBoolean()).isTrue();
+        assertThat(aiDraft.get("body").asString()).isEqualTo(origin.get("original"));
+        assertThat(jdbc.queryForObject("""
+                select count(*) from casework.ai_analyses where issue_id = ? and task = 'KNOWLEDGE_DRAFT'
+                """, Integer.class, voice)).isOne();
+        // Asking again returns the one draft there is.
+        assertThat(IssueKnowledgeDraftScheduler.draftNext(caseDrafts)).isFalse();
     }
 
     /** A collaborative Case closed without the AI knowledge setting becomes a candidate (design 3.6). */
@@ -592,6 +680,22 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(overview.get("triage_prompt").asString()).isEqualTo(prompt);
         assertThat(overview.get("triage_history").get(0).get("run").asString()).isEqualTo(gate.get("id").asString());
 
+        // [S072] What a department does goes with it as a candidate; only the organization's own active departments.
+        var duty = "결제·환불·정산 담당";
+        var dutyPath = "/api/v1/triage-departments/" + main.getKey() + "/duty";
+        assertThat(keyedPut(client, dutyPath, "{\"duty\":\"" + "가".repeat(301) + "\",\"reason\":\"too long\"}", cookie,
+                token, "duty-long").statusCode()).isEqualTo(422);
+        assertThat(keyedPut(client, "/api/v1/triage-departments/" + UUID.randomUUID() + "/duty",
+                "{\"duty\":\"x\",\"reason\":\"unknown\"}", cookie, token, "duty-unknown").statusCode()).isEqualTo(404);
+        var dutySet = keyedPut(client, dutyPath, "{\"duty\":\" " + duty + " \",\"reason\":\"분류 후보 설명\"}", cookie,
+                token, "duty-set");
+        assertThat(dutySet.statusCode()).as(dutySet.body()).isEqualTo(200);
+        var listed = JSON.readTree(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body())
+                .get("triage_departments");
+        var listedDuties = new java.util.HashMap<String, String>();
+        listed.forEach(d -> listedDuties.put(d.get("id").asString(), d.get("duty").isNull() ? null : d.get("duty").asString()));
+        assertThat(listedDuties).containsEntry(main.getKey().toString(), duty).containsEntry(other.getKey().toString(), null);
+
         // The model answers while the job holds no connection and no transaction; it sees only the cleaned text.
         var pool = jdbc.getDataSource().unwrap(com.zaxxer.hikari.HikariDataSource.class).getHikariPoolMXBean();
         var during = new java.util.concurrent.atomic.AtomicReference<String>();
@@ -601,6 +705,8 @@ final class IssueSteps extends ScenarioSteps {
                     + org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()
                     + "/" + text);
             assertThat(candidates.get(departments.indexOf(main)).name()).isEqualTo(main.getValue());
+            assertThat(candidates.get(departments.indexOf(main)).description()).isEqualTo(duty);
+            assertThat(candidates.get(departments.indexOf(other)).description()).isNull();
             return com.ekl.core.ai.ScriptedTriage.suggestion(p, "REQUEST", "HIGH", mainKey, List.of(otherKey, mainKey, "d99"),
                     List.of("r9"), "중복 결제 환불", List.of());
         });

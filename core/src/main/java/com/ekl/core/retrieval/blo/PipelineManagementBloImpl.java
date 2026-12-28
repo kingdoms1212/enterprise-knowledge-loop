@@ -44,7 +44,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
         var org = session.organizationId();
         return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org),
                 evaluation.coverage(org), evaluation.sets(org), evaluation.feedbackCandidates(org),
-                dao.activeTriagePrompt(org).orElse(null), dao.triageHistory(org));
+                dao.activeTriagePrompt(org).orElse(null), dao.triageHistory(org),
+                dao.triageDepartments(org));
     }
 
     @Override
@@ -106,6 +107,26 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                     if (rollback ? input.run() != null || !dao.wasTriageActivated(org, prompt)
                             : input.run() == null || !dao.hasTriageGate(org, prompt, input.run())) throw conflict();
                     return new CommandResult(dao.switchTriage(session, prompt, previous, input.run(), reason), null, null);
+                });
+    }
+
+    /**
+     * What a department does, sent with it as a triage candidate (S072). Only the organization's own active
+     * departments; an empty duty clears it so the prompt sees the name only. The next intake job uses it.
+     */
+    @Override
+    public CommandResult setDuty(RequestActor actor, UUID department, String key, PipelineManagement.DutyChange input) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        if (input == null || department == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var duty = input.duty() == null || input.duty().isBlank() ? null : input.duty().strip();
+        if (duty != null && duty.length() > 300) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        var reason = CommandRules.required(input.reason(), 2000);
+        commands.lockOrganization(org);
+        return commands.once(session, "PUT /triage-departments/" + department + "/duty", key,
+                CommandRules.digest(duty, reason), 200, () -> {
+                    if (!dao.setDuty(org, department, duty)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    return new CommandResult(department, null, null);
                 });
     }
 

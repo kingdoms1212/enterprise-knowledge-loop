@@ -224,4 +224,18 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
                 .param("kind", run == null ? "ROLLBACK" : "ACTIVATE").param("run", run).param("reason", reason)
                 .param("actor", session.accountId()).query(UUID.class).single();
     }
+
+    @Override
+    public List<PipelineManagement.TriageDepartment> triageDepartments(UUID organization) {
+        return jdbc.sql("""
+                select id, name, duty from iam.departments where organization_id = :org and active order by name, id
+                """).param("org", organization).query((r, i) -> new PipelineManagement.TriageDepartment(
+                        r.getObject(1, UUID.class), r.getString(2), r.getString(3))).list();
+    }
+
+    @Override
+    public boolean setDuty(UUID organization, UUID department, String duty) {
+        return jdbc.sql("update iam.departments set duty = :duty where id = :id and organization_id = :org and active")
+                .param("duty", duty).param("id", department).param("org", organization).update() == 1;
+    }
 }

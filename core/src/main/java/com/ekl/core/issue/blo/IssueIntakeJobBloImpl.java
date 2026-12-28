@@ -129,7 +129,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
         }
         try (permit) {
             var suggestion = port.triage(work.prompt(), work.title(), truncate(work.body(), 8000),
-                    candidates("d", work.departments().stream().map(IssueIntakeJobDao.Department::name).toList()),
+                    departmentCandidates(work.departments()),
                     candidates("r", work.references().stream().map(IssueIntakeJobDao.Reference::title).toList()));
             return new Outcome(suggestion, null, false);
         } catch (AiCallFailure failure) {
@@ -235,6 +235,15 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
         if (key == null || !key.matches(prefix + "[1-9]\\d{0,2}")) return -1;
         int index = Integer.parseInt(key.substring(1)) - 1;
         return index < size ? index : -1;
+    }
+
+    /** d1, d2 … in list order, each with what the department does when the organization wrote it down (S072). */
+    private static List<TriagePort.Candidate> departmentCandidates(List<IssueIntakeJobDao.Department> departments) {
+        var result = new ArrayList<TriagePort.Candidate>();
+        for (int i = 0; i < departments.size(); i++) {
+            result.add(TriagePort.Candidate.department(i + 1, departments.get(i).name(), departments.get(i).duty()));
+        }
+        return result;
     }
 
     private static List<TriagePort.Candidate> candidates(String prefix, List<String> names) {

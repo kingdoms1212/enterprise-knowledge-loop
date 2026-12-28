@@ -369,7 +369,9 @@ class EvaluationBloImpl implements EvaluationBlo {
         if (port == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         var departments = dao.departments(org, DEPARTMENT_LIMIT);
         var candidates = new ArrayList<TriagePort.Candidate>();
-        for (int i = 0; i < departments.size(); i++) candidates.add(new TriagePort.Candidate("d" + (i + 1), departments.get(i).getValue()));
+        for (int i = 0; i < departments.size(); i++) {
+            candidates.add(TriagePort.Candidate.department(i + 1, departments.get(i).name(), departments.get(i).duty()));
+        }
         var items = dao.items(set.id(), org);
         var environment = new LinkedHashMap<String, Object>();
         environment.put("triage_prompt", prompt);
@@ -391,7 +393,7 @@ class EvaluationBloImpl implements EvaluationBlo {
                 model = answer.model();
                 var key = answer.primaryDepartment();
                 int index = key != null && key.matches("d[1-9]\\d{0,2}") ? Integer.parseInt(key.substring(1)) - 1 : -1;
-                var department = index >= 0 && index < departments.size() ? departments.get(index).getKey() : null;
+                var department = index >= 0 && index < departments.size() ? departments.get(index).id() : null;
                 boolean typeOk = item.expectedType().equals(answer.type());
                 boolean departmentOk = item.expectedDepartment().equals(department);
                 if (typeOk) typeRight++;

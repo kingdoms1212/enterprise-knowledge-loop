@@ -41,6 +41,13 @@ class PipelineManagementServiceImpl implements PipelineManagementService {
 
     @Override
     @Transactional
+    public CommandResult setDuty(RequestActor actor, java.util.UUID department, String key,
+                                 PipelineManagement.DutyChange body) {
+        return blo.setDuty(actor, department, key, body);
+    }
+
+    @Override
+    @Transactional
     public CommandResult prepare(RequestActor actor, UUID version, String key) {
         return blo.prepare(actor, version, key);
     }

@@ -137,6 +137,9 @@ abstract class FlowSupport {
     protected com.ekl.core.ai.ScriptedTriage triageModel;
 
     @Autowired
+    protected com.ekl.core.ai.ScriptedKnowledgeDraft draftModel;
+
+    @Autowired
     protected com.ekl.core.knowledge.service.IssueKnowledgeService caseDrafts;
 
     @Autowired
@@ -184,6 +187,7 @@ abstract class FlowSupport {
         retrieval = other.retrieval;
         voiceJobs = other.voiceJobs;
         triageModel = other.triageModel;
+        draftModel = other.draftModel;
         caseDrafts = other.caseDrafts;
         followUps = other.followUps;
         noReaders = other.noReaders;
@@ -323,6 +327,16 @@ abstract class FlowSupport {
                 .header("Content-Type", "application/json").header("Cookie", cookie)
                 .header(token.header(), token.value()).header("Idempotency-Key", key)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+        return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    // [S072] PUT with an idempotency key
+    protected HttpResponse<String> keyedPut(HttpClient client, String path, String body, String cookie, Csrf token,
+                                           String key) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("Content-Type", "application/json").header("Cookie", cookie)
+                .header(token.header(), token.value()).header("Idempotency-Key", key)
+                .PUT(HttpRequest.BodyPublishers.ofString(body)).build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 }

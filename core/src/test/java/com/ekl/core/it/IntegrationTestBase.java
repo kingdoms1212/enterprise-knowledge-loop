@@ -9,7 +9,9 @@ import org.springframework.test.context.DynamicPropertySource;
 /** Spring Boot test setup shared by every Core integration test class (one cached context, one database). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = { "ekl.distribution.enabled=false", "ekl.voice.worker-enabled=false",
         "ekl.knowledge-draft.enabled=false", "ekl.knowledge-candidates.enabled=false",
-        "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false" })
+        "ekl.no-reader.enabled=false", "ekl.policy-graph-check.enabled=false",
+        // [S073] The AI draft runs in the scenario with a scripted model (ScriptedKnowledgeDraft).
+        "ekl.knowledge-draft.prompt=knowledge-draft-v1" })
 @Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class,
         TestBeans.HeldEmbeddingConfiguration.class})
 abstract class IntegrationTestBase extends FlowSupport {

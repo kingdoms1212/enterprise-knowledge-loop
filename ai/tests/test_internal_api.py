@@ -134,7 +134,7 @@ def test_shared_contract_matches_service_models():
                           .read_text(encoding="utf-8"))
     generated = create_app({KEY_ID: SECRET}).openapi()
     for path in ("/internal/parse", "/internal/generate", "/internal/embed", "/internal/rerank", "/internal/extract-graph",
-                 "/internal/triage"):
+                 "/internal/triage", "/internal/knowledge-draft"):
         expected = contract["paths"][path]["post"]
         actual = generated["paths"][path]["post"]
         assert expected["requestBody"] == actual["requestBody"]

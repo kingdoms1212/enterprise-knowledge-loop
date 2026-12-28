@@ -28,6 +28,12 @@ final class TestBeans {
             return new com.ekl.core.ai.ScriptedTriage();
         }
 
+        /** [S073] Knowledge draft model the scenario scripts. */
+        @Bean
+        com.ekl.core.ai.ScriptedKnowledgeDraft scriptedKnowledgeDraft() {
+            return new com.ekl.core.ai.ScriptedKnowledgeDraft();
+        }
+
         /** [S061] Graph fixture: the document and the reviewed knowledge name one symptom, one more specifically. */
         @Bean
         com.ekl.core.ai.GraphExtractionPort dummyGraphExtraction() {

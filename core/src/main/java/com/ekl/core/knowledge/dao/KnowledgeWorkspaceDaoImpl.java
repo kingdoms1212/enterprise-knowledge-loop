@@ -70,6 +70,23 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
     }
 
     @Override
+    public Optional<KnowledgeWorkspace.AiDraft> aiDraft(UUID version) {
+        return jdbc.sql("""
+                select o.drafted_by, a.status, a.output_json ->> 'model', a.prompt_version, a.output_json ->> 'title',
+                       a.output_json ->> 'body', a.error_code,
+                       a.status = 'SUCCEEDED' and (v.body is distinct from a.output_json ->> 'body'
+                         or k.title is distinct from a.output_json ->> 'title'), a.created_at
+                  from knowledge.issue_draft_origins o
+                  join casework.ai_analyses a on a.id = o.ai_analysis_id and a.issue_id = o.issue_id
+                  join knowledge.knowledge_versions v on v.id = o.version_id
+                  join knowledge.knowledge k on k.id = v.knowledge_id
+                 where o.version_id = :version
+                """).param("version", version).query((r, i) -> new KnowledgeWorkspace.AiDraft(r.getString(1),
+                        r.getString(2), r.getString(3), r.getString(4), r.getString(5), r.getString(6), r.getString(7),
+                        r.getBoolean(8), r.getObject(9, java.time.OffsetDateTime.class))).optional();
+    }
+
+    @Override
     public List<KnowledgeWorkspace.Source> liveSources(UUID version) {
         return jdbc.sql("""
                 select d.id, c.id, coalesce(d.title, c.title), dv.version_no, s.source_locator ->> 'location',

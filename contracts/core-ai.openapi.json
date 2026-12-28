@@ -341,6 +341,44 @@
           }
         }
       }
+    },
+    "/internal/knowledge-draft": {
+      "post": {
+        "summary": "Knowledge Draft",
+        "operationId": "knowledge_draft_internal_knowledge_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeDraftResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1034,6 +1072,19 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
           }
         },
         "type": "object",
@@ -1221,6 +1272,182 @@
           "flags"
         ],
         "title": "TriageResponse"
+      },
+      "KnowledgeDraftRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "nonce": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Nonce"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Prompt Version Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Title"
+          },
+          "voc_title": {
+            "type": "string",
+            "maxLength": 300,
+            "title": "Voc Title"
+          },
+          "voc": {
+            "type": "string",
+            "maxLength": 8000,
+            "title": "Voc"
+          },
+          "decision": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Decision"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Reason"
+          },
+          "outcome": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Outcome"
+          },
+          "applicability": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Applicability"
+          },
+          "limitations": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "schema_version",
+          "deadline",
+          "nonce",
+          "prompt_version_id",
+          "title",
+          "voc_title",
+          "voc",
+          "decision",
+          "reason",
+          "outcome",
+          "applicability",
+          "limitations"
+        ],
+        "title": "KnowledgeDraftRequest"
+      },
+      "KnowledgeDraftSections": {
+        "properties": {
+          "problem": {
+            "type": "string",
+            "title": "Problem"
+          },
+          "solution": {
+            "type": "string",
+            "title": "Solution"
+          },
+          "conditions": {
+            "type": "string",
+            "title": "Conditions"
+          },
+          "limitations": {
+            "type": "string",
+            "title": "Limitations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "problem",
+          "solution",
+          "conditions",
+          "limitations"
+        ],
+        "title": "KnowledgeDraftSections"
+      },
+      "KnowledgeDraftResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "DUMMY",
+              "MODEL"
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "title": "Prompt Version Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/KnowledgeDraftSections"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "flags": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "INJECTION_SUSPECTED",
+                "OUTPUT_BLOCKED"
+              ]
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "model",
+          "prompt_version_id",
+          "title",
+          "sections",
+          "body",
+          "flags"
+        ],
+        "title": "KnowledgeDraftResponse"
       }
     },
     "securitySchemes": {

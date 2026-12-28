@@ -12,4 +12,5 @@ public interface PipelineManagementService {
     CommandResult change(RequestActor actor, UUID version, String key, boolean rollback, PipelineManagement.Switch body);
     CommandResult prepare(RequestActor actor, UUID version, String key);
     CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback, PipelineManagement.TriageSwitch body);
+    CommandResult setDuty(RequestActor actor, java.util.UUID department, String key, PipelineManagement.DutyChange body);
 }

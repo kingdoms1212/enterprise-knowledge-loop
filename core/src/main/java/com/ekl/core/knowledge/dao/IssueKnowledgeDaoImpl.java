@@ -3,6 +3,7 @@
 // [S011] 2026-11-29 종결 전 AI 지식화 설정과 종결 후 자동 초안
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S073] 2026-12-28 AI 초안 원안: 작업 임대, 이슈 기록 자료, AI 결과 기록과 초안 출처
 package com.ekl.core.knowledge.dao;
 
 import com.ekl.core.knowledge.RequestedDraft;
@@ -16,6 +17,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
     private final JdbcClient jdbc;
+
+    /** Long enough for one model call (55 s deadline) and the two short transactions around it. */
+    private static final String LEASE = "120 seconds";
 
     IssueKnowledgeDaoImpl(JdbcClient jdbc) { this.jdbc = jdbc; }
 
@@ -50,8 +54,16 @@ class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
 
     @Override
     public void register(UUID id, UUID version) {
-        jdbc.sql("insert into knowledge.issue_draft_origins (issue_id, version_id) values (:id, :version)")
-                .param("id", id).param("version", version).update();
+        register(id, version, "TEMPLATE", null);
+    }
+
+    @Override
+    public void register(UUID id, UUID version, String draftedBy, UUID analysis) {
+        jdbc.sql("""
+                insert into knowledge.issue_draft_origins (issue_id, version_id, drafted_by, ai_analysis_id)
+                values (:id, :version, :by, :analysis)
+                """).param("id", id).param("version", version).param("by", draftedBy).param("analysis", analysis)
+                .update();
     }
 
     @Override
@@ -87,12 +99,56 @@ class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
 
     @Override
     public Optional<RequestedDraft> claimRequested() {
+        var lease = UUID.randomUUID();
         return jdbc.sql("""
-                select event_id, aggregate_id from ops.outbox
-                 where aggregate_type = 'ISSUE' and event_type = 'KnowledgeDraftRequested'
-                   and state in ('PENDING', 'RETRY_WAIT') and available_at <= now()
-                 order by available_at, created_at, event_id limit 1
-                """).query((r, i) -> new RequestedDraft(r.getObject(1, UUID.class), r.getObject(2, UUID.class))).optional();
+                with candidate as (
+                    select event_id from ops.outbox
+                     where aggregate_type = 'ISSUE' and event_type = 'KnowledgeDraftRequested'
+                       and ((state in ('PENDING', 'RETRY_WAIT') and available_at <= now())
+                         or (state = 'RUNNING' and lease_until <= now()))
+                     order by available_at, created_at, event_id limit 1 for update skip locked
+                )
+                update ops.outbox o set state = 'RUNNING', lease_owner = :lease,
+                       lease_until = now() + cast(:duration as interval), attempts = least(o.attempts + 1, o.max_attempts)
+                  from candidate c where o.event_id = c.event_id
+                returning o.event_id, o.aggregate_id, o.attempts
+                """).param("lease", lease.toString()).param("duration", LEASE)
+                .query((r, i) -> new RequestedDraft(r.getObject(1, UUID.class), r.getObject(2, UUID.class), lease,
+                        r.getInt(3))).optional();
+    }
+
+    @Override
+    public boolean lockLease(RequestedDraft request) {
+        return jdbc.sql("""
+                select event_id from ops.outbox
+                 where event_id = :id and state = 'RUNNING' and lease_owner = :lease and lease_until > now()
+                 for update
+                """).param("id", request.event()).param("lease", request.lease().toString())
+                .query(UUID.class).optional().isPresent();
+    }
+
+    @Override
+    public Material material(UUID issue, UUID decision) {
+        return jdbc.sql("""
+                select i.clean_title, i.clean_text, d.decision, d.reason
+                  from casework.issues i left join casework.human_decisions d on d.id = :decision and d.issue_id = i.id
+                 where i.id = :issue
+                """).param("issue", issue).param("decision", decision).query((r, i) -> new Material(
+                        r.getString(1), r.getString(2), r.getString(3), r.getString(4))).single();
+    }
+
+    @Override
+    public UUID analysis(UUID issue, UUID request, String status, String outputJson, String model, String prompt,
+                         String error) {
+        return jdbc.sql("""
+                insert into casework.ai_analyses (issue_id, task, status, output_json, model_version_id, prompt_version,
+                                                  request_id, error_code)
+                values (:issue, 'KNOWLEDGE_DRAFT', :status, cast(:output as jsonb),
+                        (select id from ops.model_versions where role = 'GENERATION' and name = :model and approved
+                          order by created_at desc limit 1),
+                        :prompt, :request, :error) returning id
+                """).param("issue", issue).param("status", status).param("output", outputJson).param("model", model)
+                .param("prompt", prompt).param("request", request).param("error", error).query(UUID.class).single();
     }
 
     @Override
@@ -122,19 +178,20 @@ class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
     @Override
     public void finishRequested(UUID event) {
         jdbc.sql("""
-                update ops.outbox set state = 'SUCCEEDED', attempts = attempts + 1, finished_at = now(),
-                    last_error_code = null where event_id = :event and state in ('PENDING', 'RETRY_WAIT')
+                update ops.outbox set state = 'SUCCEEDED', finished_at = now(), last_error_code = null,
+                    lease_owner = null, lease_until = null
+                 where event_id = :event and state in ('PENDING', 'RETRY_WAIT', 'RUNNING')
                 """).param("event", event).update();
     }
 
     @Override
     public void failRequested(UUID event, String code) {
         jdbc.sql("""
-                update ops.outbox set attempts = attempts + 1, last_error_code = :code,
-                    state = case when attempts + 1 >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
-                    finished_at = case when attempts + 1 >= max_attempts then now() end,
-                    available_at = now() + make_interval(secs => least(300, power(2, least(attempts + 1, 8))::int))
-                 where event_id = :event and state in ('PENDING', 'RETRY_WAIT')
+                update ops.outbox set last_error_code = :code, lease_owner = null, lease_until = null,
+                    state = case when attempts >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
+                    finished_at = case when attempts >= max_attempts then now() end,
+                    available_at = now() + make_interval(secs => least(300, power(2, least(attempts, 8))::int))
+                 where event_id = :event and state in ('PENDING', 'RETRY_WAIT', 'RUNNING')
                 """).param("event", event).param("code", code).update();
     }
 }

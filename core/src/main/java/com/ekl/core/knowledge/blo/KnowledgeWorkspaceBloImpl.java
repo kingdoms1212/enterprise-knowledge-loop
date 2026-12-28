@@ -88,7 +88,7 @@ class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
         boolean distribute = "PUBLISHED".equals(stored.version().state()) && authorization.hasRole(session, "DISTRIBUTE", null)
                 && authorization.check(session, version, TYPE, "DISTRIBUTE").allowed();
         return new KnowledgeWorkspace.Detail(stored.version(), stored.body(), stored.rowVersion(), edit, submit, approval,
-                sources, withdraw, distribute);
+                sources, withdraw, distribute, dao.aiDraft(version).orElse(null));
     }
 
     private boolean sourcesReadable(SessionContext session, UUID version, List<KnowledgeWorkspace.Source> sources) {

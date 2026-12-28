@@ -263,10 +263,11 @@ class EvaluationDaoImpl implements EvaluationDao {
     }
 
     @Override
-    public List<java.util.Map.Entry<UUID, String>> departments(UUID organization, int limit) {
-        return jdbc.sql("select id, name from iam.departments where organization_id = :org and active order by name, id limit :limit")
+    public List<com.ekl.core.issue.dao.IssueIntakeJobDao.Department> departments(UUID organization, int limit) {
+        return jdbc.sql("select id, name, duty from iam.departments where organization_id = :org and active order by name, id limit :limit")
                 .param("org", organization).param("limit", limit)
-                .query((row, i) -> java.util.Map.entry(row.getObject(1, UUID.class), row.getString(2))).list();
+                .query((row, i) -> new com.ekl.core.issue.dao.IssueIntakeJobDao.Department(row.getObject(1, UUID.class),
+                        row.getString(2), row.getString(3))).list();
     }
 
     @Override

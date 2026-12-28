@@ -15,4 +15,6 @@ public interface PipelineManagementBlo {
     CommandResult prepare(RequestActor actor, UUID version, String key);
     /** Activates a triage prompt with a HOLDOUT CLASSIFY PASS run of it, or rolls back to one activated before. */
     CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback, PipelineManagement.TriageSwitch body);
+    /** Sets what a department does for the triage prompt (an empty duty clears it). */
+    CommandResult setDuty(RequestActor actor, java.util.UUID department, String key, PipelineManagement.DutyChange body);
 }

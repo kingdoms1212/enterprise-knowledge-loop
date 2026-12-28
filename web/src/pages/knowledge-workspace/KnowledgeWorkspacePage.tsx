@@ -9,6 +9,7 @@
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
+// [S073] 2026-12-28 AI 원안을 사람 수정본과 따로 보여 줌
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -25,7 +26,7 @@ import { KnowledgeBody } from '../../features/knowledge/components/KnowledgeBody
 import { FeedbackStrip } from '../../features/feedback/components/FeedbackStrip'
 import { useIssueDetail } from '../../features/issue/model/issue'
 import { knowledgeDraftApi } from '../../features/knowledge/api/knowledgeDraftApi'
-import { knowledgeWorkspaceApi, type KnowledgeDraftDetail, type LineAdjustments, type ReviewDecision } from '../../features/knowledge/api/knowledgeWorkspaceApi'
+import { knowledgeWorkspaceApi, type AiDraft, type KnowledgeDraftDetail, type LineAdjustments, type ReviewDecision } from '../../features/knowledge/api/knowledgeWorkspaceApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useSession, workspaceKey } from '../../features/session/model/session'
 
@@ -211,6 +212,7 @@ function VersionView({ session, version, back }: { session: Session; version: st
         <div className="card__head"><h2 id="knowledge-body" className="card__title">본문</h2></div>
         <div className="card__body"><KnowledgeBody text={detail.body} /></div>
       </section>}
+      {detail.ai_draft && <AiOriginal draft={detail.ai_draft} />}
       {detail.canEdit && <FeedbackStrip key={detail.version.id} target="KNOWLEDGE_DRAFT"
         subject={{ knowledge_version_id: detail.version.id }} question="AI 초안 품질 피드백" />}
       {!detail.canEdit && detail.canSubmit && <div><Button variant="primary" onClick={() => setCommand('SUBMIT')}>올리기</Button></div>}
@@ -437,4 +439,24 @@ function DraftEditor({ detail, onSaved, onSubmit }: {
       </div>
     </div>
   </form>
+}
+
+/** The AI original stays as the model wrote it; the body above is the version people edit. */
+function AiOriginal({ draft }: { draft: AiDraft }) {
+  if (draft.status === 'FAILED') {
+    return <section className="card" aria-label="AI 초안">
+      <div className="card__body"><span className="card__meta">AI 초안 생성에 실패해 이슈 기록으로 틀만 만들었습니다. 내용을 직접 써 주세요. ({draft.error_code ?? '원인 미상'})</span></div>
+    </section>
+  }
+  return <section className="card" aria-labelledby="ai-original">
+    <div className="card__head">
+      <h2 id="ai-original" className="card__title">AI 원안</h2>
+      <span className="card__meta">{draft.edited ? '사람이 고친 본문이 있습니다' : '아직 고치지 않았습니다'} · {draft.model ?? 'AI'} · {draft.prompt}</span>
+    </div>
+    <details className="card__body">
+      <summary>AI가 처음 쓴 내용 보기</summary>
+      {draft.title && <p><strong>{draft.title}</strong></p>}
+      <KnowledgeBody text={draft.body ?? ''} />
+    </details>
+  </section>
 }

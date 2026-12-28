@@ -28,6 +28,18 @@ public final class KnowledgeWorkspace {
 
     public record Detail(Row version, String body, long rowVersion, boolean canEdit, boolean canSubmit,
                          KnowledgeReview.Step approval, List<Source> sources, boolean canWithdraw,
-                         boolean canDistribute) {
+                         boolean canDistribute,
+                         @com.fasterxml.jackson.annotation.JsonProperty("ai_draft") AiDraft aiDraft) {
+    }
+
+    /**
+     * [S073] How an issue draft began. draftedBy AI: title and body are the AI original, kept as the model wrote them
+     * (edited tells whether the version now differs); TEMPLATE with status FAILED: the model failed and a person writes
+     * it. Null for a draft a person started.
+     */
+    public record AiDraft(@com.fasterxml.jackson.annotation.JsonProperty("drafted_by") String draftedBy,
+                          String status, String model, String prompt, String title, String body,
+                          @com.fasterxml.jackson.annotation.JsonProperty("error_code") String errorCode,
+                          boolean edited, java.time.OffsetDateTime createdAt) {
     }
 }

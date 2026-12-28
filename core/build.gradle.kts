@@ -57,8 +57,8 @@ tasks.processResources {
         val versions = migrations.asFile.listFiles().orEmpty()
             .mapNotNull { Regex("V(\\d+)__.+\\.sql").matchEntire(it.name)?.groupValues?.get(1)?.toInt() }
             .toSet()
-        check(versions.containsAll((1..37).toList())) {
-            "The V1–V37 migrations (private, not in the public repository) are required in ${migrations.asFile}."
+        check(versions.containsAll((1..39).toList())) {
+            "The V1–V39 migrations (private, not in the public repository) are required in ${migrations.asFile}."
         }
     }
 }

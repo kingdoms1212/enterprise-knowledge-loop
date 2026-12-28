@@ -5,6 +5,7 @@
 # [S060] 2026-12-09 계약 형식은 schemas.py, 환경 설정은 config.py로 분리
 # [S064] 2026-12-11 검색 모델 동시 처리·대기열도 설정값으로
 # [S071] 2026-12-28 VOC 분류 제안 /internal/triage
+# [S073] 2026-12-28 지식 초안 원안 /internal/knowledge-draft
 import base64
 import binascii
 from collections import OrderedDict
@@ -26,14 +27,15 @@ from fastapi.responses import JSONResponse
 from . import signing
 from .gateway_client import ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, TextGenerator
-from .config import generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
+from .config import drafter_from_env, generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
 from .graph import ONTOLOGY_VERSION, GraphExtractor, RuleGraphExtractor
 from .morph import MAX_TEXT as MAX_MORPH_TEXT, MorphUnavailable, morph_from_env
 from .parsing import MAX_INPUT
 from .schemas import (EmbedRequest, EmbedResponse, ExtractGraphRequest, ExtractGraphResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
                       ParseResponse, RerankRequest, RerankResponse, TokenizeRequest, TokenizeResponse,
-                      TriageRequest, TriageResponse)
+                      TriageRequest, TriageResponse, KnowledgeDraftRequest, KnowledgeDraftResponse)
 from .triage import RuleTriager, Triager
+from .knowledge_draft import Drafter, TemplateDrafter
 from .retrieval import Embedder, Reranker
 
 MAX_REQUEST = ((MAX_INPUT + 2) // 3) * 4 + 65_536
@@ -75,11 +77,12 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                generation_concurrency: int = 1, generation_queue: int = 4,
                retrieval_concurrency: int = 2, retrieval_queue: int = 8, embedder: Embedder | None = None,
                reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None,
-               morph=None, triager: Triager | None = None) -> FastAPI:
+               morph=None, triager: Triager | None = None, drafter: Drafter | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
     graph_extractor = graph_extractor if graph_extractor is not None else RuleGraphExtractor()
     triager = triager if triager is not None else RuleTriager()
+    drafter = drafter if drafter is not None else TemplateDrafter()
     mode = getattr(generator, "mode", "DUMMY")
     nonces: dict[UUID, datetime] = {}
     nonce_lock = Lock()
@@ -298,6 +301,7 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
         remaining = validate_envelope(payload)
         departments = {item.key: item.name for item in payload.departments}
         references = {item.key: item.name for item in payload.references}
+        duties = {item.key: item.description for item in payload.departments if item.description}
         if (len(departments) != len(payload.departments) or len(references) != len(payload.references)
                 or any(not key.startswith("d") for key in departments)
                 or any(not key.startswith("r") for key in references)):
@@ -307,7 +311,7 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
             raise HTTPException(503, "GENERATION_BUSY")
         try:
             result = triager.triage(payload.prompt_version_id, payload.title, payload.text, departments, references,
-                                    max(remaining - (time.monotonic() - started) - 0.5, 1))
+                                    max(remaining - (time.monotonic() - started) - 0.5, 1), duties)
         except ValueError as error:
             raise HTTPException(422, str(error) or "INVALID_REQUEST") from None
         except ModelTimeout:
@@ -322,6 +326,32 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                  payload.prompt_version_id, ",".join(result["flags"]), (time.monotonic() - started) * 1000)
         return {"mode": triager.mode, "model": triager.model, "prompt_version_id": payload.prompt_version_id, **result}
 
+    # [S073] 2026-12-28 지식 초안 원안. 검색하지 않고 Core가 보낸 이슈 기록만 정리한다
+    @app.post("/internal/knowledge-draft", response_model=KnowledgeDraftResponse)
+    def knowledge_draft(payload: KnowledgeDraftRequest):
+        remaining = validate_envelope(payload)
+        material = payload.model_dump(include={"title", "voc_title", "voc", "decision", "reason", "outcome",
+                                               "applicability", "limitations"})
+        started = time.monotonic()
+        if not generation_slots.acquire(timeout=min(remaining - 1, 5)):
+            raise HTTPException(503, "GENERATION_BUSY")
+        try:
+            result = drafter.draft(payload.prompt_version_id, material,
+                                   max(remaining - (time.monotonic() - started) - 0.5, 1))
+        except ValueError as error:
+            raise HTTPException(422, str(error) or "INVALID_REQUEST") from None
+        except ModelTimeout:
+            raise HTTPException(504, "TIMEOUT") from None
+        except ModelBusy:
+            raise HTTPException(503, "MODEL_BUSY") from None
+        except ModelError:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        finally:
+            generation_slots.release()
+        log.info("drafted request=%s mode=%s prompt=%s flags=%s ms=%d", payload.request_id, drafter.mode,
+                 payload.prompt_version_id, ",".join(result["flags"]), (time.monotonic() - started) * 1000)
+        return {"mode": drafter.mode, "model": drafter.model, "prompt_version_id": payload.prompt_version_id, **result}
+
     return app
 
 
@@ -334,4 +364,5 @@ def main() -> FastAPI:
                       retrieval_concurrency=int(os.environ.get("EKL_AI_RETRIEVAL_CONCURRENCY", "2")),
                       retrieval_queue=int(os.environ.get("EKL_AI_RETRIEVAL_QUEUE", "8")),
                       embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env(),
-                      morph=morph_from_env(), triager=triager_from_env())
+                      morph=morph_from_env(), triager=triager_from_env(),
+                      drafter=drafter_from_env())

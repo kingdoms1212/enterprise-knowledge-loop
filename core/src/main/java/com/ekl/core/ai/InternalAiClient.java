@@ -4,6 +4,7 @@
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S061] 2026-12-10 GraphRAG 엔티티·관계 추출 호출
 // [S071] 2026-12-28 VOC 분류 제안 호출
+// [S073] 2026-12-28 지식 초안 원안 호출
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -53,7 +54,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
 class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort,
-        TriagePort {
+        TriagePort, KnowledgeDraftPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
     /** Rerank runs inside a user's question, so it gets a short deadline and the caller falls back on failure. */
@@ -220,6 +221,31 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
                 || (result.primaryDepartment() != null && !departmentKeys.contains(result.primaryDepartment()))
                 || !departmentKeys.containsAll(result.relatedDepartments())
                 || !referenceKeys.containsAll(result.references())) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result;
+    }
+
+    // [S073] 2026-12-28 지식 초안 원안
+    @Override
+    public Draft draft(String promptVersionId, Material material) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("prompt_version_id", promptVersionId);
+        data.put("title", material.title());
+        data.put("voc_title", material.vocTitle());
+        data.put("voc", material.voc());
+        data.put("decision", material.decision());
+        data.put("reason", material.reason());
+        data.put("outcome", material.outcome());
+        data.put("applicability", material.applicability());
+        data.put("limitations", material.limitations());
+        var result = send("/internal/knowledge-draft", data, Draft.class);
+        var sections = result.sections();
+        if (!promptVersionId.equals(result.promptVersionId()) || result.title() == null || result.title().isBlank()
+                || result.title().length() > 255 || sections == null || sections.solution() == null
+                || sections.solution().isBlank() || result.flags() == null
+                || java.util.stream.Stream.of(sections.problem(), sections.solution(), sections.conditions(),
+                        sections.limitations()).anyMatch(part -> part == null || part.length() > 4000)) {
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return result;

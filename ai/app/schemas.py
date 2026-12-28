@@ -121,6 +121,8 @@ class ExtractGraphResponse(BaseModel):
 class TriageCandidate(BaseModel):
     key: str = Field(pattern=r"^[dr]\d{1,3}$")
     name: str = Field(min_length=1, max_length=200)
+    # [S072] 부서가 하는 일(부서 후보만). 없으면 이름만 프롬프트에 넣는다
+    description: str | None = Field(default=None, min_length=1, max_length=300)
 
 
 class TriageRequest(InternalRequest):
@@ -142,3 +144,33 @@ class TriageResponse(BaseModel):
     references: list[str]
     reason: str | None
     flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED", "DROPPED_UNKNOWN_KEYS"]]
+
+
+# [S073] 2026-12-28 지식 초안 원안(종결된 이슈의 기록만 자료로)
+class KnowledgeDraftRequest(InternalRequest):
+    prompt_version_id: str = Field(min_length=1, max_length=100)
+    title: str = Field(max_length=255)
+    voc_title: str = Field(max_length=300)
+    voc: str = Field(max_length=8000)
+    decision: str = Field(max_length=4000)
+    reason: str = Field(max_length=4000)
+    outcome: str = Field(min_length=1, max_length=8000)
+    applicability: str = Field(max_length=2000)
+    limitations: str = Field(max_length=2000)
+
+
+class KnowledgeDraftSections(BaseModel):
+    problem: str
+    solution: str
+    conditions: str
+    limitations: str
+
+
+class KnowledgeDraftResponse(BaseModel):
+    mode: Literal["DUMMY", "MODEL"]
+    model: str | None
+    prompt_version_id: str
+    title: str
+    sections: KnowledgeDraftSections
+    body: str
+    flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED"]]

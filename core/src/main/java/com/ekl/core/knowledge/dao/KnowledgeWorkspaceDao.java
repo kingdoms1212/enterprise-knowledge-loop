@@ -16,6 +16,8 @@ public interface KnowledgeWorkspaceDao {
     Optional<KnowledgeWorkspace.Row> row(ResourceReadScope scope);
 
     Optional<StoredDetail> detail(ResourceReadScope scope);
+    /** [S073] The AI original (or failure) an issue draft began from; empty for a draft a person started. */
+    Optional<KnowledgeWorkspace.AiDraft> aiDraft(UUID version);
 
     List<KnowledgeWorkspace.Source> liveSources(UUID version);
 

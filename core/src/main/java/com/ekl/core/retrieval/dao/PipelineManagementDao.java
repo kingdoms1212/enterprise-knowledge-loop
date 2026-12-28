@@ -29,4 +29,7 @@ public interface PipelineManagementDao {
     boolean hasTriageGate(UUID organization, String prompt, UUID run);
     boolean wasTriageActivated(UUID organization, String prompt);
     UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason);
+    List<PipelineManagement.TriageDepartment> triageDepartments(UUID organization);
+    /** Sets what an active department of the organization does; false when there is no such department. */
+    boolean setDuty(UUID organization, UUID department, String duty);
 }

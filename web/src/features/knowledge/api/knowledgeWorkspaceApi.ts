@@ -7,6 +7,7 @@
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
+// [S073] 2026-12-28 AI 초안 원안과 사람 수정본
 import { apiRequest } from '../../../common/api/client'
 import { cursorPath, type CursorPage } from '../../../common/api/cursorPage'
 
@@ -23,6 +24,13 @@ export type KnowledgeDraftDetail = {
   version: KnowledgeDraftRow; body: string; rowVersion: number; canEdit: boolean; canSubmit: boolean; canWithdraw?: boolean; canDistribute?: boolean
   approval: { id: string; state: string; rowVersion: number; canDecide: boolean; reason: string | null; kind?: string } | null
   sources: Source[]
+  /** How an issue draft began: the AI original (kept as written) or the model's failure. Null for a person's draft. */
+  ai_draft?: AiDraft | null
+}
+
+export type AiDraft = {
+  drafted_by: 'AI' | 'TEMPLATE'; status: 'SUCCEEDED' | 'FAILED'; model: string | null; prompt: string
+  title: string | null; body: string | null; error_code: string | null; edited: boolean; createdAt: string
 }
 
 export type ReviewDecision = 'APPROVE' | 'RETURN' | 'REJECT'

@@ -94,10 +94,10 @@ class IssueIntakeJobDaoImpl implements IssueIntakeJobDao {
     @Override
     public List<Department> departments(UUID organization, int limit) {
         return jdbc.sql("""
-                select id, name from iam.departments where organization_id = :org and active
+                select id, name, duty from iam.departments where organization_id = :org and active
                  order by name, id limit :limit
                 """).param("org", organization).param("limit", limit)
-                .query((rs, i) -> new Department(rs.getObject(1, UUID.class), rs.getString(2))).list();
+                .query((rs, i) -> new Department(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3))).list();
     }
 
     /**

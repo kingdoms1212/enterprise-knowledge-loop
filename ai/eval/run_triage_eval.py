@@ -1,5 +1,6 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S071] 2026-12-28 VOC 분류 평가: 키워드 규칙과 로컬 LLM 제안의 정확도 비교
+# [S072] 2026-12-28 부서별 하는 일(--duties)과 메인 부서 혼동 표
 """Runs the triage evaluation set with the keyword rule and with the local model and prints both scores.
 
 The rule is what Core did before: a type from four keywords and the receiving department as the main department.
@@ -39,16 +40,22 @@ def main():
     parser.add_argument("--out")
     parser.add_argument("--rule-only", action="store_true")
     parser.add_argument("--prompt", default="voc-triage-v1")
+    parser.add_argument("--duties", help="부서별 하는 일 파일(eval/triage-departments-v1.json). v3 프롬프트가 쓴다")
     parser.add_argument("--model", default=os.environ.get("EKL_LLM_GENERATION_MODEL", "qwen3:8b"))
     args = parser.parse_args()
     data = json.loads(Path(args.dataset).read_text(encoding="utf-8"))
     departments = {f"d{i + 1}": name for i, name in enumerate(data["departments"])}
+    duties = {}
+    if args.duties:
+        by_name = json.loads(Path(args.duties).read_text(encoding="utf-8"))["duties"]
+        duties = {key: by_name[name] for key, name in departments.items() if name in by_name}
 
     rule_rows = [{"id": item["id"], "expected_type": item["expected_type"],
                   "expected_department": item["expected_department"],
                   "type": rule_type(f'{item["title"]} {item["text"]}'), "department": data["received_department"]}
                  for item in data["items"]]
-    result = {"dataset": f'{data["name"]}@{data["version"]}', "prompt": args.prompt, "rule": score(rule_rows)}
+    result = {"dataset": f'{data["name"]}@{data["version"]}', "prompt": args.prompt,
+              "duties": Path(args.duties).name if args.duties else None, "rule": score(rule_rows)}
 
     if not args.rule_only:
         triager = ModelTriager(GatewayClient(os.environ.get("EKL_LLM_GATEWAY_URL", "https://127.0.0.1:11443"),
@@ -60,7 +67,7 @@ def main():
                    "expected_department": item["expected_department"]}
             started = time.monotonic()
             try:
-                suggestion = triager.triage(args.prompt, item["title"], item["text"], departments, {}, 55)
+                suggestion = triager.triage(args.prompt, item["title"], item["text"], departments, {}, 55, duties)
                 row.update(type=suggestion["type"], urgency=suggestion["urgency"],
                            department=departments.get(suggestion["primary_department"]),
                            related=[departments[key] for key in suggestion["related_departments"]],
@@ -74,6 +81,12 @@ def main():
         result["model"] = {"name": args.model, **score(model_rows),
                            "latency_seconds": {"median": round(statistics.median(latencies), 2),
                                                "max": round(max(latencies), 2)}}
+        confusion = {}
+        for row in model_rows:
+            if row["department"] != row["expected_department"]:
+                pair = f'{row["expected_department"]} -> {row["department"]}'
+                confusion[pair] = confusion.get(pair, 0) + 1
+        result["model"]["department_confusion"] = dict(sorted(confusion.items(), key=lambda kv: (-kv[1], kv[0])))
         result["model_items"] = model_rows
     result["rule_items"] = rule_rows
     print(json.dumps({key: value for key, value in result.items() if not key.endswith("_items")}, ensure_ascii=False,
