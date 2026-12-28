@@ -94,6 +94,48 @@ class RagTraceDaoImpl implements RagTraceDao {
     }
 
     @Override
+    public List<RagTrace.StoredPath> paths(UUID request) {
+        // [S077] Resource of an index revision: the document or knowledge version it was built from (as in sources).
+        return jdbc.sql("""
+                select p.rank, coalesce(si.document_id, si.version_id),
+                       case when si.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end,
+                       coalesce(sd.title, sk.title), via.name,
+                       coalesce(ti.document_id, ti.version_id),
+                       case when ti.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end,
+                       reached.name,
+                       array(select r.relation_type from unnest(p.relation_ids) with ordinality u(id, ord)
+                               join knowledge.graph_relations r on r.id = u.id order by u.ord),
+                       array(select coalesce(ri.document_id, ri.version_id)::text || ':' ||
+                                    case when ri.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end
+                               from unnest(p.relation_ids) with ordinality u(id, ord)
+                               join knowledge.graph_relations r on r.id = u.id
+                               join knowledge.index_revisions ri on ri.id = r.index_revision_id order by u.ord)
+                  from ops.rag_request_paths p
+                  join knowledge.index_revisions si on si.id = p.seed_revision_id
+                  left join intake.documents sd on sd.id = si.document_id
+                  left join knowledge.knowledge_versions skv on skv.id = si.version_id
+                  left join knowledge.knowledge sk on sk.id = skv.knowledge_id
+                  join knowledge.chunks c on c.id = p.chunk_id
+                  join knowledge.index_revisions ti on ti.id = c.index_revision_id
+                  join knowledge.graph_entities via on via.id = p.via_entity_id
+                  join knowledge.graph_entities reached on reached.id = p.reached_entity_id
+                 where p.request_id = :id
+                 order by p.rank
+                """).param("id", request).query((row, i) -> {
+                    var types = (String[]) row.getArray(9).getArray();
+                    var owners = (String[]) row.getArray(10).getArray();
+                    var relations = new java.util.ArrayList<RagTrace.StoredRelation>();
+                    for (int k = 0; k < types.length; k++) {
+                        var owner = owners[k].split(":", 2);
+                        relations.add(new RagTrace.StoredRelation(types[k], UUID.fromString(owner[0]), owner[1]));
+                    }
+                    return new RagTrace.StoredPath(row.getInt(1), row.getObject(2, UUID.class), row.getString(3),
+                            row.getString(4), row.getString(5), List.copyOf(relations), row.getObject(6, UUID.class),
+                            row.getString(7), row.getString(8));
+                }).list();
+    }
+
+    @Override
     public void audit(UUID organization, UUID actor, UUID request) {
         jdbc.sql("""
                 insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,

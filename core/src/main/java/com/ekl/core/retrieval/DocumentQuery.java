@@ -37,12 +37,30 @@ public final class DocumentQuery {
                          @JsonProperty("document_version_id") UUID versionId,
                          @JsonProperty("version_number") int versionNumber,
                          String title, Integer page, Integer paragraph,
-                         @JsonProperty("knowledge_version_id") UUID knowledgeVersionId) {
+                         @JsonProperty("knowledge_version_id") UUID knowledgeVersionId,
+                         @JsonProperty("evidence_path") EvidencePath evidencePath) {
+    }
+
+    /**
+     * [S077] How a source found through the knowledge graph is tied to the question: the search hit it started from
+     * (seed), the concept that hit names (via), the relations followed, and the concept this source names (reached).
+     * Every part comes from resources that passed the asker's search filter for this question.
+     */
+    public record EvidencePath(@JsonProperty("seed_title") String seedTitle, String via,
+                               List<String> relations, String reached) {
+    }
+
+    /** [S077] The graph walk behind one graph hit, by id; names are kept only for the asker's answer. */
+    public record GraphPath(UUID seedRevision, String seedTitle, UUID via, String viaName, List<UUID> relations,
+                            List<String> relationTypes, UUID reached, String reachedName) {
+        public EvidencePath view() {
+            return new EvidencePath(seedTitle, viaName, relationTypes, reachedName);
+        }
     }
 
     public record Hit(UUID chunk, UUID revision, UUID resource, String type, UUID version, UUID acl, long policyRevision,
                       int versionNumber, String title, Integer page, Integer paragraph, String text, float rank, boolean vectorReady,
-                      Integer keywordRank, Integer vectorRank, Integer graphHops, String graphLink) {
+                      Integer keywordRank, Integer vectorRank, Integer graphHops, String graphLink, GraphPath path) {
         /**
          * [S061] Found by following the knowledge graph from a search hit (graphHops: 1 = shares an entity).
          * [S062] graphLink names how it is linked ("seed title → entity"), for the reranker only. Both names come from
@@ -55,7 +73,7 @@ public final class DocumentQuery {
         public Source source(String key) {
             boolean document = "DOCUMENT".equals(type);
             return new Source(key, document ? resource : null, document ? version : null,
-                    versionNumber, title, page, paragraph, document ? null : version);
+                    versionNumber, title, page, paragraph, document ? null : version, path == null ? null : path.view());
         }
     }
 

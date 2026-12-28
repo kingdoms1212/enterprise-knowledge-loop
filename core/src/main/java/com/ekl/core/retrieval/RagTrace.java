@@ -20,7 +20,22 @@ public final class RagTrace {
      */
     public record Source(String stage, int rank, Float score, Integer keywordRank, Integer vectorRank,
                          String citationKey, String chunkRef, String resourceType, boolean readable, String title,
-                         Integer versionNumber, String snippet, Integer graphHops) {}
+                         Integer versionNumber, String snippet, Integer graphHops, Path path) {}
+
+    /**
+     * [S077] Evidence path of a graph candidate as the viewer may see it: the search hit it started from, the concept
+     * that hit names, the relations followed and the concept this candidate names. Names are shown only when the
+     * viewer can read the seed, the candidate and every resource a relation came from; otherwise complete is false
+     * and only the number of relations is left.
+     */
+    public record Path(boolean complete, String seedTitle, String via, List<String> relations, String reached,
+                       int hops) {}
+
+    /** [S077] A stored path with what is needed to check it for a viewer. */
+    public record StoredPath(int rank, UUID seedResource, String seedType, String seedTitle, String via,
+                             List<StoredRelation> relations, UUID resource, String resourceType, String reached) {}
+
+    public record StoredRelation(String type, UUID resource, String resourceType) {}
 
     public record Detail(Summary summary, String pipeline, long policyEpoch, Integer filterAclCount,
                          Map<String, Integer> stageMs, String generationMode, List<String> flags,

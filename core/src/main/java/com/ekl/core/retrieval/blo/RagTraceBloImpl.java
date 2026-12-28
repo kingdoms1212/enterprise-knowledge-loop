@@ -56,12 +56,17 @@ class RagTraceBloImpl implements RagTraceBlo {
         var detail = dao.find(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var readable = new HashMap<UUID, Boolean>();
+        java.util.function.BiPredicate<UUID, String> reads = (resource, type) -> readable.computeIfAbsent(resource,
+                key -> canRead(session, resource, type));
+        var paths = new HashMap<Integer, RagTrace.Path>();
+        for (var stored : dao.paths(id)) paths.put(stored.rank(), path(stored, reads));
         var sources = dao.sources(id).stream().map(stored -> {
-            boolean visible = readable.computeIfAbsent(stored.resource(), resource -> canRead(session, stored));
+            boolean visible = reads.test(stored.resource(), stored.resourceType());
+            var path = "RETRIEVED".equals(stored.stage()) ? paths.get(stored.rank()) : null;
             return new RagTrace.Source(stored.stage(), stored.rank(), stored.score(), stored.keywordRank(),
                     stored.vectorRank(), stored.citationKey(), reference(stored.chunk()), stored.resourceType(), visible,
                     visible ? stored.title() : null, visible ? stored.versionNumber() : null,
-                    visible ? snippet(stored.text()) : null, stored.graphHops());
+                    visible ? snippet(stored.text()) : null, stored.graphHops(), path);
         }).toList();
         dao.audit(session.organizationId(), session.accountId(), id);
         return new RagTrace.Detail(detail.summary(), detail.pipeline(), detail.policyEpoch(), detail.filterAclCount(),
@@ -69,9 +74,24 @@ class RagTraceBloImpl implements RagTraceBlo {
                 sources);
     }
 
-    private boolean canRead(SessionContext session, RagTrace.StoredSource source) {
-        var decision = authorization.checkRead(session, source.resource(), source.resourceType());
+    private boolean canRead(SessionContext session, UUID resource, String type) {
+        var decision = authorization.checkRead(session, resource, type);
         return decision.allowed() && !decision.emergency();
+    }
+
+    /**
+     * [S077] A path is shown with its names only when the viewer can read the seed, the candidate and the resource of
+     * every relation on it. Otherwise nothing but its length is shown: not which concept links them, and not that a
+     * particular hidden resource sits in between.
+     */
+    static RagTrace.Path path(RagTrace.StoredPath stored, java.util.function.BiPredicate<UUID, String> reads) {
+        boolean complete = reads.test(stored.seedResource(), stored.seedType())
+                && reads.test(stored.resource(), stored.resourceType())
+                && stored.relations().stream().allMatch(relation -> reads.test(relation.resource(), relation.resourceType()));
+        if (!complete) return new RagTrace.Path(false, null, null, null, null, stored.relations().size());
+        return new RagTrace.Path(true, stored.seedTitle(), stored.via(),
+                stored.relations().stream().map(RagTrace.StoredRelation::type).toList(), stored.reached(),
+                stored.relations().size());
     }
 
     /** A short, stable reference that lets two traces be compared without exposing the chunk id. */

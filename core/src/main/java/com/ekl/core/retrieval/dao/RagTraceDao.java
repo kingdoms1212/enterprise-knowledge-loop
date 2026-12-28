@@ -12,5 +12,6 @@ public interface RagTraceDao {
     List<RagTrace.Summary> recent(UUID organization, String status, int limit);
     Optional<RagTrace.Detail> find(UUID organization, UUID id);
     List<RagTrace.StoredSource> sources(UUID request);
+    List<RagTrace.StoredPath> paths(UUID request);
     void audit(UUID organization, UUID actor, UUID request);
 }

@@ -42,7 +42,7 @@ class QueryPhasesTest {
     private static final EmbeddingModel LOCAL = new EmbeddingModel(UUID.randomUUID(), "dev", DevelopmentEmbedding.RUNTIME, 16);
     private static final UUID ACL = UUID.randomUUID();
     private static final Hit HIT = new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT",
-            UUID.randomUUID(), ACL, 3, 1, "결제 오류 대응", null, 1, "결제 오류 대응 절차", 1f, true, 1, 1, null, null);
+            UUID.randomUUID(), ACL, 3, 1, "결제 오류 대응", null, 1, "결제 오류 대응 절차", 1f, true, 1, 1, null, null, null);
     private static final Request QUESTION = new Request("결제 오류 대응", 3, null);
 
     /** Policy epoch per dao.pipeline call, in order; the last value repeats. */

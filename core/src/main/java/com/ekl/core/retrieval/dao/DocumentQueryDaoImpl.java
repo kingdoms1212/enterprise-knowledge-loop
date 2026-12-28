@@ -25,6 +25,7 @@ import com.ekl.common.auth.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
+import com.ekl.core.retrieval.DocumentQuery;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -328,7 +329,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
                 row.getObject(11, Integer.class), row.getString(12), row.getFloat(13), row.getBoolean(14),
-                row.getObject(15, Integer.class), row.getObject(16, Integer.class), null, null)).list();
+                row.getObject(15, Integer.class), row.getObject(16, Integer.class), null, null, null)).list();
     }
 
     @Override
@@ -363,35 +364,43 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                        and exists (select 1 from knowledge.graph_mentions om
                                      join eligible oe on oe.revision_id = om.index_revision_id where om.entity_id = other.id)
                 ), edges as (
-                    select r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
+                    select r.id, r.from_entity_id as a, r.to_entity_id as b from knowledge.graph_relations r
                       join eligible e on e.revision_id = r.index_revision_id
                      where r.organization_id = :org and r.valid_to is null
-                ), walk(entity_id, depth, seed_revision, via) as (
-                    select entity_id, 0, seed_revision, via from seed_entities
+                ), walk(entity_id, depth, seed_revision, via, path) as (
+                    -- [S077] path: the relations followed, in order, so the answer can show how a source was reached.
+                    select entity_id, 0, seed_revision, via, cast(array[] as uuid[]) from seed_entities
                     union all
-                    select case when w.entity_id = ed.a then ed.b else ed.a end, w.depth + 1, w.seed_revision, w.via
+                    select case when w.entity_id = ed.a then ed.b else ed.a end, w.depth + 1, w.seed_revision, w.via,
+                           w.path || ed.id
                       from walk w join edges ed on w.entity_id = ed.a or w.entity_id = ed.b
                      where w.depth < :depth
                 ) cycle entity_id set looped using visited, reached as (
-                    select distinct on (entity_id) entity_id, depth, seed_revision, via from walk
-                     order by entity_id, depth, seed_revision, via
-                ), targets as (
-                    select m.index_revision_id as revision_id, min(r.depth) as depth, count(*) as shared,
-                           (array_agg(r.seed_revision order by r.depth, r.seed_revision))[1] as seed_revision,
-                           (array_agg(r.via order by r.depth, r.seed_revision))[1] as via
+                    select distinct on (entity_id) entity_id, depth, seed_revision, via, path from walk
+                     order by entity_id, depth, seed_revision, via, path
+                ), candidates as (
+                    select distinct on (m.index_revision_id) m.index_revision_id as revision_id, r.depth,
+                           count(*) over (partition by m.index_revision_id) as shared, r.seed_revision, r.via,
+                           r.entity_id as reached, r.path
                       from knowledge.graph_mentions m join reached r on r.entity_id = m.entity_id
                       join eligible e on e.revision_id = m.index_revision_id
                      where not (m.index_revision_id = any(cast(:seeds as uuid[])))
-                     group by m.index_revision_id
-                     order by min(r.depth), count(*) desc, m.index_revision_id limit :limit
+                     order by m.index_revision_id, r.depth, r.seed_revision, r.via, r.entity_id
+                ), targets as (
+                    select * from candidates order by depth, shared desc, revision_id limit :limit
                 )
                 select c.id, i.revision_id, i.resource_id, i.resource_type, i.version_id, i.acl_id,
                        i.policy_revision, i.version_no, i.title, (c.source_locator ->> 'page')::integer,
                        (c.source_locator ->> 'paragraph')::integer, c.text, i.vector_ready, t.depth + 1,
-                       s.title || ' → ' || v.name
+                       s.title || ' → ' || v.name,
+                       t.seed_revision, s.title, t.via, v.name, t.path,
+                       array(select gr.relation_type from unnest(t.path) with ordinality u(id, ord)
+                               join knowledge.graph_relations gr on gr.id = u.id order by u.ord),
+                       t.reached, rv.name
                   from targets t join eligible i on i.revision_id = t.revision_id
                   join eligible s on s.revision_id = t.seed_revision
                   join knowledge.graph_entities v on v.id = t.via
+                  join knowledge.graph_entities rv on rv.id = t.reached
                   cross join lateral (
                     select ch.* from knowledge.chunks ch
                      where ch.index_revision_id = i.revision_id and ch.acl_id = i.acl_id
@@ -408,7 +417,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),
                 row.getLong(7), row.getInt(8), row.getString(9), row.getObject(10, Integer.class),
                 row.getObject(11, Integer.class), row.getString(12), 0f, row.getBoolean(13), null, null,
-                row.getInt(14), row.getString(15))).list();
+                row.getInt(14), row.getString(15), new DocumentQuery.GraphPath(row.getObject(16, UUID.class),
+                        row.getString(17), row.getObject(18, UUID.class), row.getString(19),
+                        List.of((UUID[]) row.getArray(20).getArray()), List.of((String[]) row.getArray(21).getArray()),
+                        row.getObject(22, UUID.class), row.getString(23)))).list();
     }
 
     @Override
@@ -445,6 +457,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
         for (var hit : retrieved) {
             source(response.requestId(), "RETRIEVED", ++rank, hit, null, hit.rank(), hit.keywordRank(), hit.vectorRank(),
                     hit.graphHops());
+            if (hit.path() != null) path(response.requestId(), rank, hit);
         }
         rank = 0;
         for (var hit : trace.reranked()) {
@@ -468,6 +481,18 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
             jdbc.sql("insert into ops.rag_request_acls (rag_request_id, acl_id) values (:id, :acl)")
                     .param("id", response.requestId()).param("acl", acl).update();
         }
+    }
+
+    /** [S077] The evidence path of a graph hit, by id only (names are put back when someone reads the trace). */
+    private void path(UUID request, int rank, Hit hit) {
+        var path = hit.path();
+        jdbc.sql("""
+                insert into ops.rag_request_paths (request_id, rank, chunk_id, seed_revision_id, via_entity_id, relation_ids,
+                    reached_entity_id)
+                values (:id, :rank, :chunk, :seed, :via, cast(:relations as uuid[]), :reached)
+                """).param("id", request).param("rank", rank).param("chunk", hit.chunk())
+                .param("seed", path.seedRevision()).param("via", path.via())
+                .param("relations", path.relations().toArray(UUID[]::new)).param("reached", path.reached()).update();
     }
 
     private void source(UUID request, String stage, int rank, Hit hit, String key, Float score, Integer keywordRank,
