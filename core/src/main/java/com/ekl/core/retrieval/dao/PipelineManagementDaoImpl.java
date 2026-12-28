@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -178,10 +179,12 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
 
     @Override
     public Optional<String> activeTriagePrompt(UUID organization) {
+        // The latest row decides; a RULES row has no prompt (keyword rule), like having no row at all.
         return jdbc.sql("""
                 select prompt_id from ops.triage_prompt_activations where organization_id = :org
                  order by created_at desc, id desc limit 1
-                """).param("org", organization).query(String.class).optional();
+                """).param("org", organization).query((rs, i) -> Optional.ofNullable(rs.getString(1))).optional()
+                .flatMap(prompt -> prompt);
     }
 
     @Override
@@ -216,13 +219,25 @@ class PipelineManagementDaoImpl implements PipelineManagementDao {
 
     @Override
     public UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason) {
-        return jdbc.sql("""
+        var kind = prompt == null ? "RULES" : run == null ? "ROLLBACK" : "ACTIVATE";
+        var id = jdbc.sql("""
                 insert into ops.triage_prompt_activations (organization_id, prompt_id, previous_prompt_id, kind,
                     gate_eval_run_id, reason, actor_account_id)
                 values (:org, :prompt, :previous, :kind, :run, :reason, :actor) returning id
                 """).param("org", session.organizationId()).param("prompt", prompt).param("previous", previous)
-                .param("kind", run == null ? "ROLLBACK" : "ACTIVATE").param("run", run).param("reason", reason)
+                .param("kind", kind).param("run", run).param("reason", reason)
                 .param("actor", session.accountId()).query(UUID.class).single();
+        // [S075] Every change of the triage method is also an audit event (who, from what to what, why).
+        jdbc.sql("""
+                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
+                    decision, reason_code, after_meta)
+                values (:org, :actor, 'TRIAGE_METHOD_CHANGE', 'TRIAGE_PROMPT_ACTIVATION', :id, 'ALLOW', :kind,
+                    jsonb_build_object('prompt', cast(:prompt as text), 'previous', cast(:previous as text),
+                        'gate_eval_run_id', cast(:run as uuid), 'reason', cast(:reason as text)))
+                """).param("org", session.organizationId()).param("actor", session.accountId()).param("id", id)
+                .param("kind", kind).param("prompt", prompt).param("previous", previous).param("run", run)
+                .param("reason", reason).update();
+        return id;
     }
 
     @Override

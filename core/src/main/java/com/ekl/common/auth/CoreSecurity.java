@@ -105,6 +105,8 @@ class CoreSecurity {
                                 "/api/v1/pipelines/{id}/rollback", "/api/v1/org-change-events",
                                 // [S071] 2026-12-28 분류 프롬프트 활성화·롤백
                                 "/api/v1/triage-prompts/{id}/activate", "/api/v1/triage-prompts/{id}/rollback",
+                                // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기
+                                "/api/v1/triage-rules/activate",
                                 "/api/v1/org-change-events/{id}/{command}").authenticated()
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/document-folders/{id}",
                                 "/api/v1/knowledge/{id}/versions/{version}").authenticated()

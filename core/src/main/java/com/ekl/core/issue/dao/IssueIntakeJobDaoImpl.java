@@ -88,7 +88,8 @@ class IssueIntakeJobDaoImpl implements IssueIntakeJobDao {
         return jdbc.sql("""
                 select prompt_id from ops.triage_prompt_activations where organization_id = :org
                  order by created_at desc, id desc limit 1
-                """).param("org", organization).query(String.class).optional();
+                """).param("org", organization).query((rs, i) -> Optional.ofNullable(rs.getString(1))).optional()
+                .flatMap(prompt -> prompt); // [S075] a RULES row has no prompt: the keyword rule
     }
 
     @Override

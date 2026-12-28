@@ -680,6 +680,33 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(overview.get("triage_prompt").asString()).isEqualTo(prompt);
         assertThat(overview.get("triage_history").get(0).get("run").asString()).isEqualTo(gate.get("id").asString());
 
+        // [S075] Back to the keyword rule at any time, no gate, a reason required; a rollback can return to the prompt.
+        var rules = "/api/v1/triage-rules/activate";
+        assertThat(keyedRequest(client, rules, "{\"reason\":\" \",\"expected_active_prompt\":\"" + prompt + "\"}",
+                cookie, token, "rules-no-reason").statusCode()).isEqualTo(422);
+        assertThat(keyedRequest(client, rules, "{\"reason\":\"stale\",\"expected_active_prompt\":null}", cookie, token,
+                "rules-stale").statusCode()).isEqualTo(409);
+        var toRules = keyedRequest(client, rules,
+                "{\"reason\":\"Model drifts to one department\",\"expected_active_prompt\":\"" + prompt + "\"}",
+                cookie, token, "rules-on");
+        assertThat(toRules.statusCode()).as(toRules.body()).isEqualTo(200);
+        var onRules = JSON.readTree(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body());
+        assertThat(onRules.get("triage_prompt").isNull()).isTrue();
+        assertThat(onRules.get("triage_history").get(0).get("kind").asString()).isEqualTo("RULES");
+        assertThat(onRules.get("triage_history").get(0).get("previous").asString()).isEqualTo(prompt);
+        assertThat(keyedRequest(client, rules, "{\"reason\":\"again\",\"expected_active_prompt\":null}", cookie, token,
+                "rules-again").statusCode()).isEqualTo(409);
+        var audited = jdbc.queryForList("""
+                select reason_code from audit.audit_events where action = 'TRIAGE_METHOD_CHANGE' and organization_id = ?
+                 order by occurred_at, id
+                """, String.class, organization);
+        assertThat(audited).endsWith("ACTIVATE", "RULES");
+        var back = keyedRequest(client, "/api/v1/triage-prompts/" + prompt + "/rollback",
+                "{\"reason\":\"Rule check done\",\"expected_active_prompt\":null}", cookie, token, "rules-back");
+        assertThat(back.statusCode()).as(back.body()).isEqualTo(200);
+        assertThat(JSON.readTree(authRequest(client, "GET", "/api/v1/pipelines", null, cookie, null).body())
+                .get("triage_prompt").asString()).isEqualTo(prompt);
+
         // [S072] What a department does goes with it as a candidate; only the organization's own active departments.
         var duty = "결제·환불·정산 담당";
         var dutyPath = "/api/v1/triage-departments/" + main.getKey() + "/duty";

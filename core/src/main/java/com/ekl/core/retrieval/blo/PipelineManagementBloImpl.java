@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
+// [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 package com.ekl.core.retrieval.blo;
 
 import java.util.Objects;
@@ -108,6 +109,27 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                             : input.run() == null || !dao.hasTriageGate(org, prompt, input.run())) throw conflict();
                     return new CommandResult(dao.switchTriage(session, prompt, previous, input.run(), reason), null, null);
                 });
+    }
+
+    /**
+     * [S075] Back to the keyword rule at any time, with no gate: it is the more conservative method (no model, every
+     * suggestion a person confirms anyway). It goes into the same history as activations and rollbacks, so a rollback
+     * can later return to a prompt that was active before, and an audit event names who did it and why.
+     */
+    @Override
+    public CommandResult useTriageRules(RequestActor actor, String key, PipelineManagement.RulesSwitch input) {
+        var session = manager(actor);
+        var org = session.organizationId();
+        if (input == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        commands.lockOrganization(org);
+        var reason = CommandRules.required(input.reason(), 2000);
+        var hash = CommandRules.digest(reason, input.expectedActive());
+        return commands.once(session, "POST /triage-rules/activate", key, hash, 200, () -> {
+            var previous = dao.activeTriagePrompt(org).orElse(null);
+            // Already on the rule, or somebody switched since the caller looked.
+            if (previous == null || !previous.equals(input.expectedActive())) throw conflict();
+            return new CommandResult(dao.switchTriage(session, null, previous, null, reason), null, null);
+        });
     }
 
     /**

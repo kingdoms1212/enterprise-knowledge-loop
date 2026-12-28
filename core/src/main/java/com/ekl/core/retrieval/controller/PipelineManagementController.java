@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 package com.ekl.core.retrieval.controller;
 
 import java.util.Map;
@@ -47,6 +48,14 @@ class PipelineManagementController {
                                           @RequestBody PipelineManagement.TriageSwitch body) {
         var result = service.changeTriage(RequestActor.from(request, auth), prompt, key, "rollback".equals(command), body);
         return Map.of("activation_id", result.id());
+    }
+
+    // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유 필수)
+    @PostMapping("/triage-rules/activate")
+    public Map<String, UUID> useTriageRules(HttpServletRequest request, Authentication auth,
+                                            @RequestHeader(value = "Idempotency-Key", required = false) String key,
+                                            @RequestBody PipelineManagement.RulesSwitch body) {
+        return Map.of("activation_id", service.useTriageRules(RequestActor.from(request, auth), key, body).id());
     }
 
     // [S072] 2026-12-28 부서가 하는 일(분류 제안 후보 설명)

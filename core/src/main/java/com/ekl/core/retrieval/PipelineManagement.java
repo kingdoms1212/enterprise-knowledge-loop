@@ -3,6 +3,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S071] 2026-12-28 분류 프롬프트 활성화·롤백(평가 관문 R51)
+// [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 package com.ekl.core.retrieval;
 
 import java.time.OffsetDateTime;
@@ -27,11 +28,13 @@ public final class PipelineManagement {
     /** An active department as the triage prompt sees it: its name and what it does (null: the name only). */
     public record TriageDepartment(UUID id, String name, String duty) {}
     public record DutyChange(String duty, String reason) {}
-    /** One activation or rollback of the triage prompt. No row yet means the keyword rule only. */
+    /** One activation, rollback or return to the keyword rule (kind RULES, no prompt). No row yet: the keyword rule. */
     public record TriageHistory(UUID id, String prompt, String previous, String kind, UUID run, String reason,
                                 OffsetDateTime time) {}
     public record TriageSwitch(@JsonProperty("gate_eval_run_id") UUID run, String reason,
                                @JsonProperty("expected_active_prompt") String expectedActive) {}
+    /** [S075] Back to the keyword rule: the prompt expected to be active now is checked like any other switch. */
+    public record RulesSwitch(String reason, @JsonProperty("expected_active_prompt") String expectedActive) {}
     public record Switch(@JsonProperty("gate_eval_run_id") UUID run, String reason,
                          @JsonProperty("expected_active_version") UUID expectedActive) {}
 }
