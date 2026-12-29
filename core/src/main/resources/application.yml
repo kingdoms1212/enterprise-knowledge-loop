@@ -102,7 +102,7 @@ ekl:
   # At most six steps per run; a run that takes longer than `deadline` stops. Search steps use the question limit.
   assistant:
     enabled: ${EKL_ASSISTANT_ENABLED:false}
-    prompt: ${EKL_ASSISTANT_PROMPT:voc-assistant-v1}
+    prompt: ${EKL_ASSISTANT_PROMPT:voc-assistant-v2}
     deadline: ${EKL_ASSISTANT_DEADLINE:120s}
 
 server:

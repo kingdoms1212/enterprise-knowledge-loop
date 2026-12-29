@@ -75,6 +75,7 @@ function RunSteps({ run }: { run: AssistantRun }) {
       {step.results.length > 0 && <ul className="inspector-list">{step.results.map((result) =>
         <li key={result.key} className="card__meta">[{result.key}] {result.title ?? '지금은 볼 수 없는 자료'}</li>)}</ul>}
       {step.flags.includes('INJECTION_SUSPECTED') && <Chip tone="warning">지시처럼 보이는 문장 있음</Chip>}
+      {step.flags.includes('URGENT_HELD') && <Chip tone="warning">긴급 여부는 사람이 판단(도우미는 높음까지만 제안)</Chip>}
     </li>)}
   </ol>
 }

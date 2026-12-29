@@ -58,7 +58,7 @@ class AssistantBloImpl implements AssistantBlo {
     AssistantBloImpl(LoginService login, AuthorizationService authorization, AssistantDao dao,
                      IssueWorkspaceService workspace, IssueCommandService issues, IssueIntakeService intake,
                      DocumentQueryService documents, ObjectProvider<AssistantPort> model, JsonMapper json,
-                     @Value("${ekl.assistant.prompt:voc-assistant-v1}") String prompt,
+                     @Value("${ekl.assistant.prompt:voc-assistant-v2}") String prompt,
                      @Value("${ekl.assistant.deadline:120s}") Duration deadline) {
         this.login = login;
         this.authorization = authorization;

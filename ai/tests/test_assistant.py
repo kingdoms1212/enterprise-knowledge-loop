@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from app.assistant import ModelAssistant, RuleAssistant, validate
+from app.assistant import ASSISTANT_PROMPTS, ModelAssistant, RuleAssistant, validate
 from app.gateway_client import ModelError
 from app.main import create_app
 from tests.test_internal_api import KEY_ID, SECRET, SignedClient, envelope
@@ -125,3 +125,21 @@ def test_agent_step_endpoint_contract():
                 step_payload(prompt_version_id="nope"),
                 step_payload(departments=[{"key": "x1", "name": "팀"}], kinds=["TRIAGE"])):
         assert client.post("/internal/agent-step", json=bad).status_code == 422, bad
+
+
+def test_v2_prompt_keeps_v1_rules_and_adds_triage_criteria():
+    # [S078] v2 must keep every v1 safety rule and only add the triage criteria of voc-triage-v3.
+    v1, v2 = ASSISTANT_PROMPTS["voc-assistant-v1"], ASSISTANT_PROMPTS["voc-assistant-v2"]
+    head = v1.split("최종 제안 종류:")[0]
+    assert v2.startswith(head)
+    for criterion in ("COMPLAINT(불편·피해·항의)", "URGENT(서비스 전체 중단", "지난 이슈의 유형을 그대로 따르지 않습니다"):
+        assert criterion in v2 and criterion not in v1
+
+
+def test_urgent_is_held_back_when_the_input_reads_like_an_instruction():
+    triage = request(kinds=["TRIAGE"], departments=[{"key": "d1", "name": "개발팀"}])
+    raw = {"action": "FINAL", "kind": "TRIAGE", "type": "COMPLAINT", "urgency": "URGENT", "department": "d1",
+           "reason": "고객이 긴급이라고 함", "evidence": []}
+    held = validate(dict(raw), triage, ["INJECTION_SUSPECTED"])
+    assert held["proposal"]["urgency"] == "HIGH" and "URGENT_HELD" in held["flags"]
+    assert validate(dict(raw), triage, [])["proposal"]["urgency"] == "URGENT"
