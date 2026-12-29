@@ -4,6 +4,7 @@
 // [S010] 2026-11-29 문서 게시·회수 권한을 선택 발령 기준으로 판정
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S060] 2026-12-09 DAO 대신 DocumentLibraryBlo 사용 (계층 규칙)
+// [S082] 2026-12-30 문서 성격(AI 제안과 사람 확정)을 상세에 함께
 package com.ekl.core.document.service;
 
 import java.util.Optional;
@@ -18,6 +19,7 @@ import com.ekl.common.document.service.DocumentService;
 import com.ekl.core.audit.ResourceAccessAudit;
 import com.ekl.core.audit.service.AuditService;
 import com.ekl.core.document.DocumentDetail;
+import com.ekl.core.document.blo.DocumentCategoryBlo;
 import com.ekl.core.document.blo.DocumentLibraryBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -31,15 +33,18 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
     private final AclService policies;
     private final AuditService audit;
     private final DocumentLibraryBlo library;
+    private final DocumentCategoryBlo categories;
 
     DocumentAccessServiceImpl(LoginService login, AuthorizationService authorization, DocumentService documents,
-                              AclService policies, AuditService audit, DocumentLibraryBlo library) {
+                              AclService policies, AuditService audit, DocumentLibraryBlo library,
+                              DocumentCategoryBlo categories) {
         this.login = login;
         this.authorization = authorization;
         this.documents = documents;
         this.policies = policies;
         this.audit = audit;
         this.library = library;
+        this.categories = categories;
     }
 
     @Override
@@ -53,7 +58,9 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
                         documents.findReadableVersions(documentId, scope),
                         new DocumentDetail.PolicySummary(policy.origin(), policy.classificationLevel()),
                         actions(session, document, decision.emergency()),
-                        decision.emergency() ? library.emergencyUntil(session, documentId).orElse(null) : null)))
+                        decision.emergency() ? library.emergencyUntil(session, documentId).orElse(null) : null,
+                        categories.view(session, documentId, document.ownerDepartmentId(), decision.emergency())
+                                .orElse(null))))
                 : Optional.<DocumentDetail>empty();
         var action = detail.isPresent() && decision.emergency() ? "EMERGENCY_READ" : "READ";
         var reason = decision.allowed() && detail.isEmpty() ? "RESOURCE_NOT_FOUND" : decision.reasonCode();

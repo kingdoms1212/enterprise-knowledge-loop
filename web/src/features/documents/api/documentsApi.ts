@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S082] 2026-12-30 문서 성격(AI 제안과 사람 확정)
 import { apiRequest } from '../../../common/api/client'
 
 export type DocumentVersion = {
@@ -26,6 +27,12 @@ export type DocumentDetail = {
   policy: { origin: string; classificationLevel: number }
   actions: { uploadVersion: boolean; publish: boolean; retire: boolean }
   emergencyUntil?: string | null
+  category?: DocumentCategoryView | null
+}
+/** 확정된 성격(category)과 현재 버전에 대한 AI 제안. decide: 지금 사용자가 확정할 수 있음(게시할 수 있는 사람) */
+export type DocumentCategoryView = {
+  category: string | null; decidedAt: string | null; overrideReason: string | null; decide: boolean
+  suggestion: { category: string; reason: string | null; flags: string[]; mode: string; createdAt: string } | null
 }
 export type DocumentView = 'MY_DEPARTMENT' | 'UPLOADED_BY_ME' | 'SHARED' | 'RECENT'
 export type DocumentRow = { document: DocumentSummary; classificationLevel: number; policyOrigin: string; updatedAt: string }
@@ -95,6 +102,8 @@ export const documentsApi = {
     return apiRequest<DocumentUploadResult>(path + '/versions/' + encodeURIComponent(command.version) + '/' + command.type,
       { method: 'POST', body: { expected_version: revision }, idempotencyKey: command.type === 'publish' ? idempotencyKey : undefined })
   },
+  decideCategory: (id: string, body: { category: string; expected_category: string | null; reason: string | null }) =>
+    apiRequest<DocumentCategoryView>('/documents/' + encodeURIComponent(id) + '/category', { method: 'POST', body }),
   changeFolder: (command: FolderCommand, idempotencyKey: string) => {
     if (command.type === 'create') {
       return apiRequest<void>('/document-folders', {

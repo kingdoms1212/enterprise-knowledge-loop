@@ -29,14 +29,15 @@ from . import signing
 from .gateway_client import ModelBusy, ModelError, ModelTimeout
 from .generation import DummyTextGenerator, TextGenerator
 from .assistant import Assistant, RuleAssistant
-from .config import assistant_from_env, drafter_from_env, generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
+from .config import assistant_from_env, category_suggester_from_env, drafter_from_env, generator_from_env, graph_extractor_from_env, retrieval_from_env, triager_from_env
 from .graph import ONTOLOGY_VERSION, GraphExtractor, RuleGraphExtractor
 from .morph import MAX_TEXT as MAX_MORPH_TEXT, MorphUnavailable, morph_from_env
 from .parsing import MAX_INPUT
 from .schemas import (EmbedRequest, EmbedResponse, ExtractGraphRequest, ExtractGraphResponse, GenerateRequest, GenerateResponse, InternalRequest, ParseRequest,
                       ParseResponse, RerankRequest, RerankResponse, TokenizeRequest, TokenizeResponse,
                       TriageRequest, TriageResponse, KnowledgeDraftRequest, KnowledgeDraftResponse,
-                      AgentStepRequest, AgentStepResponse)
+                      AgentStepRequest, AgentStepResponse, DocumentCategoryRequest, DocumentCategoryResponse)
+from .document_category import CategorySuggester, RuleCategorySuggester
 from .triage import RuleTriager, Triager
 from .knowledge_draft import Drafter, TemplateDrafter
 from .retrieval import Embedder, Reranker
@@ -81,13 +82,14 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                retrieval_concurrency: int = 2, retrieval_queue: int = 8, embedder: Embedder | None = None,
                reranker: Reranker | None = None, graph_extractor: GraphExtractor | None = None,
                morph=None, triager: Triager | None = None, drafter: Drafter | None = None,
-               assistant: Assistant | None = None) -> FastAPI:
+               assistant: Assistant | None = None, categorizer: CategorySuggester | None = None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     generator = generator if generator is not None else DummyTextGenerator()
     graph_extractor = graph_extractor if graph_extractor is not None else RuleGraphExtractor()
     triager = triager if triager is not None else RuleTriager()
     drafter = drafter if drafter is not None else TemplateDrafter()
     assistant = assistant if assistant is not None else RuleAssistant()
+    categorizer = categorizer if categorizer is not None else RuleCategorySuggester()
     mode = getattr(generator, "mode", "DUMMY")
     nonces: dict[UUID, datetime] = {}
     nonce_lock = Lock()
@@ -331,6 +333,32 @@ def create_app(signing_keys: dict[str, bytes], generator: TextGenerator | None =
                  payload.prompt_version_id, ",".join(result["flags"]), (time.monotonic() - started) * 1000)
         return {"mode": triager.mode, "model": triager.model, "prompt_version_id": payload.prompt_version_id, **result}
 
+    # [S082] 2026-12-30 문서 성격 제안. 검색하지 않고 Core가 보낸 제목과 본문만 본다
+    @app.post("/internal/document-category", response_model=DocumentCategoryResponse)
+    def document_category(payload: DocumentCategoryRequest):
+        remaining = validate_envelope(payload)
+        started = time.monotonic()
+        if not generation_slots.acquire(timeout=min(remaining - 1, 5)):
+            raise HTTPException(503, "GENERATION_BUSY")
+        try:
+            result = categorizer.suggest(payload.prompt_version_id, payload.title, payload.text,
+                                         max(remaining - (time.monotonic() - started) - 0.5, 1))
+        except ValueError as error:
+            raise HTTPException(422, str(error) or "INVALID_REQUEST") from None
+        except ModelTimeout:
+            raise HTTPException(504, "TIMEOUT") from None
+        except ModelBusy:
+            raise HTTPException(503, "MODEL_BUSY") from None
+        except ModelError:
+            raise HTTPException(503, "MODEL_ERROR") from None
+        finally:
+            generation_slots.release()
+        log.info("categorized request=%s mode=%s prompt=%s category=%s flags=%s ms=%d", payload.request_id,
+                 categorizer.mode, payload.prompt_version_id, result["category"], ",".join(result["flags"]),
+                 (time.monotonic() - started) * 1000)
+        return {"mode": categorizer.mode, "model": categorizer.model, "prompt_version_id": payload.prompt_version_id,
+                **result}
+
     # [S073] 2026-12-28 지식 초안 원안. 검색하지 않고 Core가 보낸 이슈 기록만 정리한다
     @app.post("/internal/knowledge-draft", response_model=KnowledgeDraftResponse)
     def knowledge_draft(payload: KnowledgeDraftRequest):
@@ -412,4 +440,5 @@ def main() -> FastAPI:
                       retrieval_queue=int(os.environ.get("EKL_AI_RETRIEVAL_QUEUE", "8")),
                       embedder=embedder, reranker=reranker, graph_extractor=graph_extractor_from_env(),
                       morph=morph_from_env(), triager=triager_from_env(),
-                      drafter=drafter_from_env(), assistant=assistant_from_env())
+                      drafter=drafter_from_env(), assistant=assistant_from_env(),
+                      categorizer=category_suggester_from_env())

@@ -19,6 +19,7 @@
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S076] 2026-12-28 VOC 처리 도우미 경로
+// [S082] 2026-12-30 문서 성격 확정 경로
 package com.ekl.common.auth;
 
 import java.util.Map;
@@ -90,6 +91,7 @@ class CoreSecurity {
                                 "/api/v1/documents/{id}/versions",
                                 "/api/v1/documents/{id}/versions/{version}/publish",
                                 "/api/v1/documents/{id}/versions/{version}/unpublish", "/api/v1/documents/{id}/retire",
+                                "/api/v1/documents/{id}/category",
                                 "/api/v1/document-folders", "/api/v1/issues/intake", "/api/v1/issues/import", "/api/v1/issues/{id}/triage",
                                 "/api/v1/issues/{id}/close", "/api/v1/issues/{id}/knowledge-drafts", "/api/v1/issues/{id}/decisions", "/api/v1/issues/{id}/links", "/api/v1/issues/{id}/links/{link}/remove", "/api/v1/issues/{id}/duplicate",
                                 "/api/v1/issues/{id}/handler", "/api/v1/issues/{id}/department-tasks", "/api/v1/department-tasks/{id}/{command}",

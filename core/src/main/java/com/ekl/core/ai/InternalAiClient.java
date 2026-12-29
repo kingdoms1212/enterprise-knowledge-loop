@@ -6,6 +6,7 @@
 // [S071] 2026-12-28 VOC 분류 제안 호출
 // [S073] 2026-12-28 지식 초안 원안 호출
 // [S076] 2026-12-28 VOC 처리 도우미 한 단계 호출
+// [S082] 2026-12-30 문서 성격 제안 호출
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -54,7 +55,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
  */
 @Component
 @ConditionalOnProperty(name = "ekl.ai.enabled", havingValue = "true")
-class InternalAiClient implements DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort, AssistantPort,
+class InternalAiClient implements DocumentCategoryPort, DocumentParsingPort, GenerationPort, RetrievalModelPort, GraphExtractionPort, AssistantPort,
         TriagePort, KnowledgeDraftPort {
     public static final Duration DEADLINE = Duration.ofSeconds(20);
     public static final Duration GENERATION_DEADLINE = Duration.ofSeconds(55);
@@ -222,6 +223,22 @@ class InternalAiClient implements DocumentParsingPort, GenerationPort, Retrieval
                 || (result.primaryDepartment() != null && !departmentKeys.contains(result.primaryDepartment()))
                 || !departmentKeys.containsAll(result.relatedDepartments())
                 || !referenceKeys.containsAll(result.references())) {
+            throw new AiCallFailure("AI_INVALID_RESPONSE", false);
+        }
+        return result;
+    }
+
+    // [S082] 2026-12-30 문서 성격 제안
+    @Override
+    public DocumentCategoryPort.CategorySuggestion suggest(String promptVersionId, String title, String text) {
+        var data = envelope(UUID.randomUUID(), "1", Instant.now().plus(GENERATION_DEADLINE), UUID.randomUUID());
+        data.put("prompt_version_id", promptVersionId);
+        data.put("title", title);
+        data.put("text", text);
+        var result = send("/internal/document-category", data, DocumentCategoryPort.CategorySuggestion.class);
+        if (!promptVersionId.equals(result.promptVersionId()) || !CATEGORIES.contains(result.category())
+                || !("DUMMY".equals(result.mode()) || "MODEL".equals(result.mode())) || result.flags() == null
+                || !FLAGS.containsAll(result.flags()) || (result.reason() != null && result.reason().length() > 200)) {
             throw new AiCallFailure("AI_INVALID_RESPONSE", false);
         }
         return result;

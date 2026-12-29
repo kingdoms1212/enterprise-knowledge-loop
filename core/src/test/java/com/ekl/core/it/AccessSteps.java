@@ -93,6 +93,10 @@ final class AccessSteps extends ScenarioSteps {
                     .isEqualTo(200);
             var refused = authRequest(client, "POST", unpublish, "{\"expected_version\":4}", other, otherToken);
             assertThat(refused.statusCode()).as(refused.body()).isEqualTo(403);
+            // [S082] A reader who may not publish the document may not set its category either.
+            assertThat(authRequest(client, "POST", "/api/v1/documents/" + document + "/category",
+                    "{\"category\":\"POLICY\",\"expected_category\":\"INCIDENT\"}", other, otherToken).statusCode())
+                    .isEqualTo(403);
             assertThat(authRequest(client, "DELETE", "/api/v1/sessions/current", null, other, otherToken).statusCode())
                     .isEqualTo(204);
         } finally {

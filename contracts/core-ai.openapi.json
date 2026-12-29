@@ -417,6 +417,44 @@
           }
         }
       }
+    },
+    "/internal/document-category": {
+      "post": {
+        "summary": "Document Category",
+        "operationId": "document_category_internal_document_category_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentCategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentCategoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -802,6 +840,128 @@
           "flags"
         ],
         "title": "AgentStepResponse"
+      },
+      "DocumentCategoryRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
+          },
+          "schema_version": {
+            "type": "string",
+            "const": "1",
+            "title": "Schema Version"
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deadline"
+          },
+          "nonce": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Nonce"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Prompt Version Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255,
+            "title": "Title"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 6000,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "schema_version",
+          "deadline",
+          "nonce",
+          "prompt_version_id",
+          "title",
+          "text"
+        ],
+        "title": "DocumentCategoryRequest"
+      },
+      "DocumentCategoryResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "DUMMY",
+              "MODEL"
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_version_id": {
+            "type": "string",
+            "title": "Prompt Version Id"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "POLICY",
+              "PROCEDURE",
+              "INCIDENT",
+              "TECHNICAL",
+              "NOTICE",
+              "OTHER"
+            ],
+            "title": "Category"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "flags": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "INJECTION_SUSPECTED",
+                "OUTPUT_BLOCKED"
+              ]
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "model",
+          "prompt_version_id",
+          "category",
+          "reason",
+          "flags"
+        ],
+        "title": "DocumentCategoryResponse"
       },
       "EmbedRequest": {
         "properties": {

@@ -4,6 +4,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S026] 2026-11-29 최종 디자인 시안 기준으로 Web 재구성
+// [S082] 2026-12-30 문서 성격(AI 제안과 사람 확정)
 import { useState } from 'react'
 import { apiErrorMessage } from '../../../common/api/client'
 import { Button } from '../../../common/components/Button'
@@ -13,6 +14,7 @@ import { DocumentKnowledgeDraftDialog } from '../../knowledge/components/Documen
 import type { Session } from '../../session/api/sessionApi'
 import { useDocument } from '../model/documents'
 import { DocumentActionDialog } from './DocumentActionDialog'
+import { DocumentCategoryField } from './DocumentCategoryField'
 import type { DocumentAction } from './DocumentActionDialog'
 import type { DocumentVersion } from '../api/documentsApi'
 import { classificationLabels } from './DocumentList'
@@ -53,6 +55,8 @@ export function DocumentDetailPanel({ session, id, department, onRetired, onClos
         <dt>보안등급</dt><dd><Chip tone="security">{classificationLabels[policy.classificationLevel] ?? '미지정'}</Chip></dd>
         <dt>게시 상태</dt><dd>{current ? <PublishStatus status={current.publishState} /> : '-'}</dd>
         <dt>파싱·색인</dt><dd><ParseStatus status={document.parseStatus} /></dd>
+        <dt>문서 성격</dt><dd><DocumentCategoryField key={(query.data.category?.category ?? '') + (query.data.category?.suggestion?.category ?? '')}
+          id={document.id} value={query.data.category ?? null} onSaved={() => { setMessage('문서 성격을 확정했습니다.'); void query.refetch() }} /></dd>
         {department?.id === document.ownerDepartmentId && <><dt>소유 부서</dt><dd>{department.name}</dd></>}
       </dl>
       {(actions?.uploadVersion || actions?.retire) && <div className="row-inline">

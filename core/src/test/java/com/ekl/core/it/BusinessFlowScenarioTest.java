@@ -33,6 +33,7 @@
 // [S037] 2026-11-30 허용 범위 일괄 계산
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
+// [S082] 2026-12-30 문서 성격 제안과 사람 확정
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceSearchScope;
@@ -338,6 +339,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
                 """, String.class, version)).isEqualTo("Document contents canary");
         assertThat(jdbc.queryForObject("select state from ops.outbox where event_id = ?",
                 String.class, retry.id())).isEqualTo("SUCCEEDED");
+        exerciseDocumentCategory(client, cookie, token, document, version);
         var published = keyedRequest(client, publish, versionOne, cookie, token, "publish-1");
         assertThat(published.statusCode()).as(published.body()).isEqualTo(202);
         assertThat(keyedRequest(client, publish, versionOne, cookie, token, "publish-1").body())
@@ -407,6 +409,55 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
 
     /**
      * Runs after the scenario so it compares every resource the flows created. Batch evaluation of searchable and readable resources decides exactly like single checks (review P2-7). */
+    /**
+     * [S082] The parsed version gets a category suggestion once; the uploader confirms a category, with a reason when it
+     * differs from the suggestion, and a stale confirmation is refused.
+     */
+    private void exerciseDocumentCategory(HttpClient client, String cookie, Csrf token, UUID document, UUID version)
+            throws Exception {
+        var path = "/api/v1/documents/" + document;
+        var before = JSON.readTree(authRequest(client, "GET", path, null, cookie, null).body()).get("category");
+        assertThat(before.get("category").isNull()).isTrue();
+        assertThat(before.get("suggestion").isNull()).isTrue();
+        assertThat(before.get("decide").asBoolean()).isTrue();
+        var job = categories.next(List.of()).orElseThrow();
+        assertThat(job.version()).isEqualTo(version);
+        assertThat(job.text()).contains("Document contents canary");
+        var suggestion = categories.suggest(job);
+        assertThat(categories.store(job, suggestion)).isTrue();
+        assertThat(categories.store(job, suggestion)).isFalse();
+        assertThat(categories.next(List.of())).isEmpty();
+        var shown = JSON.readTree(authRequest(client, "GET", path, null, cookie, null).body()).get("category");
+        assertThat(shown.get("category").isNull()).isTrue();
+        assertThat(shown.get("suggestion").get("category").asString()).isEqualTo("INCIDENT");
+
+        var category = path + "/category";
+        var noReason = authRequest(client, "POST", category, "{\"category\":\"PROCEDURE\"}", cookie, token);
+        assertThat(noReason.statusCode()).as(noReason.body()).isEqualTo(422);
+        assertThat(authRequest(client, "POST", category, "{\"category\":\"SECRET\"}", cookie, token).statusCode())
+                .isEqualTo(422);
+        var changed = authRequest(client, "POST", category,
+                "{\"category\":\"PROCEDURE\",\"reason\":\"Steps for operators\"}", cookie, token);
+        assertThat(changed.statusCode()).as(changed.body()).isEqualTo(200);
+        assertThat(JSON.readTree(changed.body()).get("overrideReason").asString()).isEqualTo("Steps for operators");
+        var stale = authRequest(client, "POST", category, "{\"category\":\"INCIDENT\"}", cookie, token);
+        assertThat(stale.statusCode()).as(stale.body()).isEqualTo(409);
+        var accepted = authRequest(client, "POST", category,
+                "{\"category\":\"INCIDENT\",\"expected_category\":\"PROCEDURE\",\"reason\":\"ignored\"}", cookie, token);
+        assertThat(accepted.statusCode()).as(accepted.body()).isEqualTo(200);
+        assertThat(jdbc.queryForMap("""
+                select category, category_override_reason, category_decided_by is not null as decided
+                  from intake.documents where id = ?
+                """, document)).containsEntry("category", "INCIDENT").containsEntry("decided", true)
+                .containsEntry("category_override_reason", null);
+        assertThat(jdbc.queryForObject("""
+                select count(*) from audit.audit_events where action = 'DOCUMENT_CATEGORY_DECIDE' and target_resource_id = ?
+                """, Integer.class, document)).isEqualTo(2);
+        // Confirming a category is not a document change: the row version the next publish expects stays the same.
+        assertThat(jdbc.queryForObject("select row_version from intake.documents where id = ?", Long.class, document))
+                .isEqualTo(1L);
+    }
+
     @Test
     @Order(2)
     void batchAuthorizationMatchesSingleChecks() {

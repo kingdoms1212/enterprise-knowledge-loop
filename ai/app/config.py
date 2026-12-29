@@ -11,6 +11,7 @@ from .graph import GraphExtractor, ModelGraphExtractor, RuleGraphExtractor
 from .retrieval import Embedder, ModelEmbedder, ModelReranker, Reranker
 from .triage import ModelTriager, RuleTriager, Triager
 from .knowledge_draft import Drafter, ModelDrafter, TemplateDrafter
+from .document_category import CategorySuggester, ModelCategorySuggester, RuleCategorySuggester
 
 REGISTRY = Path(__file__).resolve().parents[2] / "llm" / "models" / "registry.json"
 
@@ -73,6 +74,16 @@ def triager_from_env() -> Triager:
     if model is None:
         raise ValueError("the registry has no generation model")
     return ModelTriager(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
+
+
+# [S082] 2026-12-30 문서 성격 제안
+def category_suggester_from_env() -> CategorySuggester:
+    if os.environ.get("EKL_AI_GENERATION_MODE", "DUMMY") != "MODEL":
+        return RuleCategorySuggester()
+    model = _pick(_registry(), "GENERATION", "EKL_LLM_GENERATION_MODEL")
+    if model is None:
+        raise ValueError("the registry has no generation model")
+    return ModelCategorySuggester(_gateway(), model["name"], context_max=int(model.get("context_max") or 8192))
 
 
 # [S073] 2026-12-28 지식 초안 원안

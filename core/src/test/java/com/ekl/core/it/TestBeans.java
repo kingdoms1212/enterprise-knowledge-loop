@@ -43,6 +43,13 @@ final class TestBeans {
             return new com.ekl.core.ai.ScriptedKnowledgeDraft();
         }
 
+        /** [S082] Document category model: a canary document reads as an incident record. */
+        @Bean
+        com.ekl.core.ai.DocumentCategoryPort dummyDocumentCategory() {
+            return (prompt, title, text) -> new com.ekl.core.ai.DocumentCategoryPort.CategorySuggestion("DUMMY", null,
+                    prompt, text.contains("canary") ? "INCIDENT" : "OTHER", "test reason", List.of());
+        }
+
         /** [S061] Graph fixture: the document and the reviewed knowledge name one symptom, one more specifically. */
         @Bean
         com.ekl.core.ai.GraphExtractionPort dummyGraphExtraction() {

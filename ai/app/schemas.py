@@ -146,6 +146,22 @@ class TriageResponse(BaseModel):
     flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED", "DROPPED_UNKNOWN_KEYS"]]
 
 
+# [S082] 2026-12-30 문서 성격 제안
+class DocumentCategoryRequest(InternalRequest):
+    prompt_version_id: str = Field(min_length=1, max_length=100)
+    title: str = Field(max_length=255)
+    text: str = Field(max_length=6000)
+
+
+class DocumentCategoryResponse(BaseModel):
+    mode: Literal["DUMMY", "MODEL"]
+    model: str | None
+    prompt_version_id: str
+    category: Literal["POLICY", "PROCEDURE", "INCIDENT", "TECHNICAL", "NOTICE", "OTHER"]
+    reason: str | None
+    flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED"]]
+
+
 # [S073] 2026-12-28 지식 초안 원안(종결된 이슈의 기록만 자료로)
 class KnowledgeDraftRequest(InternalRequest):
     prompt_version_id: str = Field(min_length=1, max_length=100)
