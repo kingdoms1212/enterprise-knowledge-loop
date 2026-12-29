@@ -122,7 +122,7 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Probe probeGeneration(String question, List<Hit> hits) {
+        public Probe probeGeneration(com.ekl.core.retrieval.DocumentQuery.Pipeline pipeline, String question, List<Hit> hits) {
             throw new UnsupportedOperationException();
         }
 

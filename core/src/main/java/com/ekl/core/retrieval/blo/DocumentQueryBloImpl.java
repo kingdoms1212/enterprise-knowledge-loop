@@ -330,11 +330,12 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question, List<Hit> hits) {
+    public com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(Pipeline pipeline, String question, List<Hit> hits) {
         var sent = new LinkedHashMap<String, Hit>();
         for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
         var id = UUID.randomUUID();
-        var prepared = new Prepared(id, System.nanoTime(), null, null, null, question, hits, sent, null, false, false,
+        // [S080] The evaluated pipeline goes along so the probe answers with that pipeline's prompt.
+        var prepared = new Prepared(id, System.nanoTime(), null, pipeline, null, question, hits, sent, null, false, false,
                 new Trace(), hits.isEmpty() ? response(id, "NO_EVIDENCE", "NO_EVIDENCE") : null);
         var generated = generate(prepared);
         var result = prepared.early() != null ? prepared.early()

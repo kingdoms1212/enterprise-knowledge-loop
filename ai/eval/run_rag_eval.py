@@ -141,6 +141,12 @@ def score(item: dict, response: dict, trace: dict, bodies: dict) -> dict:
     row["in_context"] = bool(expected & set(titles("CONTEXT")))
     said = [f for f in item["facts"] if squash(f) in squash(answer)]
     row["answer_ok"] = item["facts"][0] in said
+    # [S081] Lenient check, reported apart from the strict one: facts[0] or one of its listed other wordings.
+    if item.get("synonyms"):
+        wordings = [item["facts"][0], *item["synonyms"].get(item["facts"][0], [])]
+        row["answer_ok_synonym"] = any(squash(w) in squash(answer) for w in wordings)
+    if item.get("decoys"):
+        row["decoy_in_context"] = bool(set(item["decoys"]) & set(titles("CONTEXT")))
     row["answer_full"] = len(said) == len(item["facts"])
     cited = [squash(bodies.get(title)) for title in titles("CITED")]
     row["citation_ok"] = row["answer_ok"] and all(any(squash(f) in body for body in cited) for f in said)
@@ -170,6 +176,9 @@ def summary(rows: list[dict]) -> dict:
     return {"items": n, "recall_at_20": rate("in_candidates"), "hit_at_5": rate("in_context"),
             "answer_accuracy": rate("answer_ok"), "answer_full": rate("answer_full"),
             "citation_accuracy": rate("citation_ok"),
+            **({"answer_accuracy_synonym": rate("answer_ok_synonym")} if any("answer_ok_synonym" in row for row in rows) else {}),
+            **({"decoy_in_context": sum(row.get("decoy_in_context", False) for row in rows)}
+               if any("decoy_in_context" in row for row in rows) else {}),
             "found_by_graph": sum(row["by_graph"] for row in rows),
             "reasons": dict(Counter(row["reason"] for row in rows if row["reason"])),
             "p50_seconds": round(statistics.median(row["seconds"] for row in rows), 1)}

@@ -26,3 +26,12 @@ VALUES ('90000000-0000-0000-0000-0000000000a5', 'demo-v3-kiwi', '{}',
     '90000000-0000-0000-0000-0000000000a2', '90000000-0000-0000-0000-0000000000a3', 'content-search-v1',
     'demo-v3-kiwi', sha256('ekl-demo-pipeline-v3-kiwi'))
 ON CONFLICT DO NOTHING;
+-- [S080] 2026-12-29 Same models and index settings as demo-v2-model, answer prompt content-search-v2 (the fix of a cause
+-- found in another source is written with that source's own words). Activated only through the release gate.
+INSERT INTO ops.pipeline_versions (id, code, parser_config, chunk_config, embedding_model_id, reranker_model_id,
+    generation_model_id, prompt_id, index_namespace, config_hash)
+VALUES ('90000000-0000-0000-0000-0000000000a6', 'demo-v4-answer', '{}',
+    '{"max_chars":1000,"keyword":"simple+prefix"}', '90000000-0000-0000-0000-0000000000a1',
+    '90000000-0000-0000-0000-0000000000a2', '90000000-0000-0000-0000-0000000000a3', 'content-search-v2',
+    'demo-v4-answer', sha256('ekl-demo-pipeline-v4-answer'))
+ON CONFLICT DO NOTHING;

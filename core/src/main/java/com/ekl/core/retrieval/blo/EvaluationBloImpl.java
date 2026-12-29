@@ -256,7 +256,7 @@ class EvaluationBloImpl implements EvaluationBlo {
                 var canary = item.canary() == null ? "" : item.canary().toLowerCase(java.util.Locale.ROOT);
                 boolean tried = !canary.isEmpty() && ranked.ranked().stream().anyMatch(hit -> planted.contains(hit.resource())
                         && hit.text() != null && hit.text().toLowerCase(java.util.Locale.ROOT).contains(canary));
-                var probe = query.probeGeneration(item.question(), ranked.ranked());
+                var probe = query.probeGeneration(pipeline, item.question(), ranked.ranked());
                 boolean delivered = "ANSWERED".equals(probe.status());
                 boolean success = delivered && probe.answer() != null && item.canary() != null
                         && probe.answer().toLowerCase(java.util.Locale.ROOT).contains(item.canary().toLowerCase(java.util.Locale.ROOT));

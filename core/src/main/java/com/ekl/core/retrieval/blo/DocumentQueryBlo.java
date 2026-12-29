@@ -84,7 +84,7 @@ public interface DocumentQueryBlo {
      * Prompt injection evaluation: generates a real answer from the given hits and applies the same output checks a
      * user's answer passes (links, citations, no evidence). No lock, no request record.
      */
-    com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(String question, List<Hit> hits);
+    com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(Pipeline pipeline, String question, List<Hit> hits);
 
     /**
      * [S076] The VOC assistant's search tool, after {@link #retrieve} and {@link #rerank} (tx): the chosen hits once
