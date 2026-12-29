@@ -10,6 +10,7 @@
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S061] 2026-12-10 GraphRAG: 권한 필터를 통과한 출처의 엔티티·관계만 따라가는 그래프 확장
+// [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 package com.ekl.core.retrieval.dao;
 
 import java.util.Collection;
@@ -142,6 +143,8 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     private static final String PIPELINE_ELIGIBLE = eligible(PIPELINE_INDEXED);
     private final JdbcClient jdbc;
     private final JsonMapper json;
+    /** [S083] Also treat two names as the same entity when every word of the shorter is a word of the longer. */
+    private final boolean wordMatch;
 
     private static String eligible(String indexed) {
         return """
@@ -191,7 +194,10 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .formatted(policy, paths, ancestor, denied, live(ancestor));
     }
 
-    DocumentQueryDaoImpl(JdbcClient jdbc, JsonMapper json) {
+    DocumentQueryDaoImpl(JdbcClient jdbc, JsonMapper json,
+                         @org.springframework.beans.factory.annotation.Value("${ekl.retrieval.graph-word-match:false}")
+                         boolean wordMatch) {
+        this.wordMatch = wordMatch;
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -333,6 +339,41 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
+    public List<Neighbor> neighbors(List<UUID> chunks, int chars) {
+        return jdbc.sql("""
+                with hit as (
+                    select h.id, h.index_revision_id, h.acl_id, h.ordinal from knowledge.chunks h
+                     where h.id = any(cast(:chunks as uuid[]))
+                ), near as (
+                    select hit.id as hit_id, n.id, n.ordinal, abs(n.ordinal - hit.ordinal) as distance, n.text,
+                           sum(length(n.text)) over (partition by hit.id order by abs(n.ordinal - hit.ordinal), n.ordinal)
+                               - length(n.text) as before
+                      from hit join knowledge.chunks n on n.index_revision_id = hit.index_revision_id
+                       and n.acl_id = hit.acl_id
+                )
+                select hit_id, id, ordinal, distance, text from near where before <= :chars
+                 order by hit_id, distance, ordinal
+                """).param("chunks", chunks.toArray(UUID[]::new)).param("chars", chars)
+                .query((row, i) -> new Neighbor(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                        row.getInt(3), row.getInt(4), row.getString(5))).list();
+    }
+
+    @Override
+    public java.util.Map<UUID, String> documentCategories(List<UUID> versions) {
+        var result = new java.util.HashMap<UUID, String>();
+        jdbc.sql("""
+                select v.id, coalesce(d.category, s.category)
+                  from intake.document_versions v
+                  join intake.documents d on d.id = v.document_id
+                  left join intake.document_category_suggestions s on s.document_version_id = v.id
+                 where v.id = any(cast(:versions as uuid[]))
+                """).param("versions", versions.toArray(UUID[]::new))
+                .query((row, i) -> { if (row.getString(2) != null) result.put(row.getObject(1, UUID.class), row.getString(2)); return null; })
+                .list();
+        return result;
+    }
+
+    @Override
     public List<Hit> graphNeighbors(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, List<UUID> seeds,
                                     String keywords, int depth, int limit) {
         if (seeds.isEmpty() || limit < 1) return List.of();
@@ -358,7 +399,14 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                             or (other.entity_type in ('SYMPTOM', 'CAUSE') and seed.entity_type in ('SYMPTOM', 'CAUSE')))
                        and other.id <> seed.id
                        and least(length(seed.name_key), length(other.name_key)) >= 4
-                       and (strpos(other.name_key, seed.name_key) > 0 or strpos(seed.name_key, other.name_key) > 0)
+                       and (strpos(other.name_key, seed.name_key) > 0 or strpos(seed.name_key, other.name_key) > 0
+                            -- [S083] Word match: "적립 이벤트 중단" / "적립 이벤트 소비자 중단". The shorter name has two
+                            -- words or more, and every one of them is a word of the other name.
+                            or (cast(:wordMatch as boolean)
+                                and least(cardinality(string_to_array(lower(seed.name), ' ')),
+                                          cardinality(string_to_array(lower(other.name), ' '))) >= 2
+                                and (string_to_array(lower(seed.name), ' ') <@ string_to_array(lower(other.name), ' ')
+                                     or string_to_array(lower(other.name), ' ') <@ string_to_array(lower(seed.name), ' '))))
                        -- Only names this index uses: entities extracted from another pipeline's index (a candidate)
                        -- or a superseded revision must not change how this index is walked.
                        and exists (select 1 from knowledge.graph_mentions om
@@ -411,7 +459,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                  order by t.depth, t.shared desc, c.id
                 """;
         var statement = bind(jdbc.sql(sql), filter).param("seeds", seeds.toArray(UUID[]::new))
-                .param("depth", depth).param("limit", limit).param("keywords", keywords);
+                .param("depth", depth).param("limit", limit).param("keywords", keywords).param("wordMatch", wordMatch);
         if (pipelineIndex) statement = statement.param("pipeline", pipeline.id());
         return statement.query((row, index) -> new Hit(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
                 row.getObject(3, UUID.class), row.getString(4), row.getObject(5, UUID.class), row.getObject(6, UUID.class),

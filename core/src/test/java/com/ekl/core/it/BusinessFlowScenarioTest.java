@@ -345,6 +345,18 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
         assertThat(keyedRequest(client, publish, versionOne, cookie, token, "publish-1").body())
                 .isEqualTo(published.body());
         retrievalSteps.exerciseDocumentQuery(client, cookie, token, document, folder, version, actor);
+        // [S083] neighbour text and category lookups used by the evaluated context options
+        var chunks = jdbc.queryForList("""
+                select c.id from knowledge.chunks c join knowledge.index_revisions i on i.id = c.index_revision_id
+                 where i.document_version_id = ? and i.superseded_at is null order by c.ordinal
+                """, UUID.class, version);
+        assertThat(chunks).isNotEmpty();
+        assertThat(documentQueries.neighbors(chunks.subList(0, 1), 400)).anySatisfy(near -> {
+            assertThat(near.chunk()).isEqualTo(chunks.get(0));
+            assertThat(near.distance()).isZero();
+            assertThat(near.text()).contains("canary");
+        });
+        assertThat(documentQueries.documentCategories(List.of(version))).containsKey(version);
         knowledgeSteps.exerciseKnowledgeAndDistribution(client, cookie, token, version, department, actor);
         retrievalSteps.exercisePipelineAndPolicy(client, cookie, token, document, folder, version);
         access.exerciseEmergencyAccess(client, cookie, token, document);

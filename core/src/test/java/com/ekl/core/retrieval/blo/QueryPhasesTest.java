@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S069] 2026-12-26 짧은 트랜잭션 질의 단계: 권한 판 번호가 바뀌면 다시 검색, 권한이 빠지면 차단
+// [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 package com.ekl.core.retrieval.blo;
 
 import java.lang.reflect.Proxy;
@@ -127,6 +128,15 @@ class QueryPhasesTest {
     }
 
     private DocumentQueryBloImpl blo() {
+        return blo(false, Map.of());
+    }
+
+    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories) {
+        return blo(procedureSlot, categories, 0, List.of());
+    }
+
+    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
+                                     List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors) {
         LoginService login = stub(LoginService.class, (name, args) -> name.equals("current") ? SESSION : null);
         AuthorizationService authorization = stub(AuthorizationService.class, (name, args) -> switch (name) {
             case "searchFilter" -> new SearchFilter(ORG, Set.of(ACL), Set.of(ACL), Set.of(), Map.of(), Map.of(), 0,
@@ -146,12 +156,14 @@ class QueryPhasesTest {
             case "search" -> List.of(HIT);
             case "eligible" -> List.of(HIT.resource());
             case "isCurrent" -> true;
+            case "documentCategories" -> categories;
+            case "neighbors" -> neighbors;
             default -> null;
         });
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
         var blo = new DocumentQueryBloImpl(login, authorization, dao, commands, (ObjectProvider) none,
-                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, false, "", new com.ekl.framework.cluster.LocalCluster(),
+                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, false, "", procedureSlot, neighborChars, new com.ekl.framework.cluster.LocalCluster(),
                 org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
                         .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
         return blo;
@@ -201,5 +213,60 @@ class QueryPhasesTest {
                 "연결: '결제 오류 기록'에 나온 결제 화면 E7731 → 원인 → 조치 → PG 인증서 만료 (이 자료는 그 연결로 찾은 자료)\n"
                         + "키 보관소에서 새 인증서를 받는다.");
         assertThat(DocumentQueryBloImpl.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
+    }
+
+    private static Hit doc(String title, boolean graph) {
+        return new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT", UUID.randomUUID(),
+                UUID.randomUUID(), 1, 1, title, null, null, title, 1f, true, null, null, graph ? 1 : null, null, null);
+    }
+
+    @Test
+    void aSourceCarriesItsNeighbourChunksOnlyWhenSet() {
+        // [S083] Only the text sent to the model changes; the chunk, source and permission data stay the hit's.
+        var last = doc("충전 뒤 원래 업체로 되돌린다.", false);
+        var middle = new Hit(UUID.randomUUID(), last.revision(), last.resource(), "DOCUMENT", last.version(), last.acl(), 1, 1,
+                last.title(), null, null, "보조 업체로 바꾼다.", 1f, true, null, null, null, null, null);
+        var other = doc("다른 문서", false);
+        var first = UUID.randomUUID();
+        var neighbors = List.of(
+                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), last.chunk(), 3, 0, last.text()),
+                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), middle.chunk(), 2, 1, middle.text()),
+                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), first, 1, 2, "긴급 충전을 요청한다."),
+                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(middle.chunk(), middle.chunk(), 2, 0, middle.text()),
+                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(middle.chunk(), first, 1, 1, "긴급 충전을 요청한다."));
+        var expanded = blo(false, Map.of(), 400, neighbors).withNeighbors(List.of(last, middle, other));
+        assertThat(expanded).as("two chunks of one revision become one source").hasSize(2);
+        assertThat(expanded.get(0).text()).as("in document order, each chunk once")
+                .isEqualTo("긴급 충전을 요청한다.\n보조 업체로 바꾼다.\n충전 뒤 원래 업체로 되돌린다.");
+        assertThat(expanded.get(0).chunk()).isEqualTo(last.chunk());
+        assertThat(expanded.get(0).acl()).isEqualTo(last.acl());
+        assertThat(expanded.get(1)).isSameAs(other);
+        assertThat(blo(false, Map.of(), 0, neighbors).withNeighbors(List.of(last)).get(0))
+                .as("off by default").isSameAs(last);
+    }
+
+    @Test
+    void anActionQuestionGetsAProcedureInTheContextOnlyWhenNoneIsThere() {
+        // [S083] Category is a priority: the best procedure candidate takes the lowest place that is not the graph one.
+        var record = doc("결제 오류 기록", false);
+        var other = doc("결제 화면 안내", false);
+        var graphHit = doc("결제 연동 설명", true);
+        var procedure = doc("PG 인증서 만료 조치", false);
+        var linked = doc("키 교체 조치", true);
+        var categories = Map.of(record.version(), "INCIDENT", other.version(), "NOTICE", graphHit.version(), "TECHNICAL",
+                procedure.version(), "PROCEDURE", linked.version(), "PROCEDURE");
+        var context = List.of(record, other, graphHit);
+        var on = blo(true, categories);
+        assertThat(on.procedureSlot("결제 오류가 나면 어떻게 하나요?", List.of(record, other, procedure, graphHit), context))
+                .containsExactly(record, procedure, graphHit);
+        assertThat(on.procedureSlot("결제 오류가 나면 어떻게 하나요?", List.of(record, other, procedure, graphHit, linked),
+                context)).as("a procedure the graph tied in comes first").containsExactly(record, linked, graphHit);
+        assertThat(on.procedureSlot("결제 오류는 무엇인가요?", List.of(record, other, procedure, graphHit), context))
+                .as("not an action question").isEqualTo(context);
+        var withProcedure = List.of(record, procedure, graphHit);
+        assertThat(on.procedureSlot("어떻게 하나요?", List.of(record, procedure, linked, graphHit), withProcedure))
+                .isEqualTo(withProcedure);
+        assertThat(blo(false, categories).procedureSlot("어떻게 하나요?", List.of(record, other, procedure, graphHit),
+                context)).as("off by default").isEqualTo(context);
     }
 }

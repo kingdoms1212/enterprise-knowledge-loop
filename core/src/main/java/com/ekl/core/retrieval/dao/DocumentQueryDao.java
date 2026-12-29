@@ -6,6 +6,7 @@
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 package com.ekl.core.retrieval.dao;
 
 import java.util.List;
@@ -35,6 +36,19 @@ public interface DocumentQueryDao {
      * at most {@code depth} relations. Mentions and relations count only when their own source revision passes the
      * same filter, so the graph never leads to, or names anything from, a resource the subject cannot search.
      */
+    /** [S083] A chunk of the same index revision and ACL as a sent chunk, with its distance from it. */
+    record Neighbor(UUID hit, UUID chunk, int ordinal, int distance, String text) {
+    }
+
+    /**
+     * [S083] For each given chunk, the chunks of the same revision and ACL within {@code chars} characters of it,
+     * nearest first (the chunk itself at distance 0).
+     */
+    List<Neighbor> neighbors(List<UUID> chunks, int chars);
+
+    /** [S083] Category of each document version: the confirmed category of its document, else the AI suggestion. */
+    java.util.Map<UUID, String> documentCategories(List<UUID> versions);
+
     List<Hit> graphNeighbors(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, List<UUID> seeds,
                              String keywords, int depth, int limit);
     /** A pipeline version as the query path uses it, active or not. */
