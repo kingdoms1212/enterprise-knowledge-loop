@@ -1,5 +1,6 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S076] 2026-12-28 VOC 처리 도우미 한 단계 시험
+# [S083] 2026-12-30 관계 따라가기 도구(follow_relation) 인자 검사
 import json
 
 import pytest
@@ -50,6 +51,22 @@ def test_tool_requests_stay_inside_what_core_allowed():
     # The last step cannot ask for a tool: the run ends with no proposal.
     forced = validate({"action": "TOOL", "tool": "open_issue", "argument": "i1"}, request(remaining_steps=1), [])
     assert forced["action"] == "FINAL" and forced["proposal"]["kind"] is None and "FORCED_FINAL" in forced["flags"]
+
+
+def test_follow_relation_takes_only_a_search_result_key():
+    # [S083] Core offers the tool only when it is turned on; the key must be a search result Core gave.
+    with_tool = request(tools=["search", "similar_issues", "open_issue", "follow_relation"])
+    step = validate({"action": "TOOL", "tool": "follow_relation", "argument": "s1"}, with_tool, [])
+    assert step["tool"] == "follow_relation" and step["argument"] == "s1"
+    for bad in ("i1", "s9", None, "00000000-0000-0000-0000-000000000001"):
+        with pytest.raises(ModelError):
+            validate({"action": "TOOL", "tool": "follow_relation", "argument": bad}, with_tool, [])
+    with pytest.raises(ModelError):
+        validate({"action": "TOOL", "tool": "follow_relation", "argument": "s1"}, request(), [])
+    followed = {"step": 3, "tool": "follow_relation", "argument": "s1", "outcome": "OK", "results": []}
+    with pytest.raises(ModelError):
+        validate({"action": "TOOL", "tool": "follow_relation", "argument": "s1"},
+                 request(tools=["search", "follow_relation"], history=[SEARCHED, followed]), [])
 
 
 def test_final_proposals_name_only_known_keys_and_allowed_kinds():

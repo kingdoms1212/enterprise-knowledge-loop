@@ -15,7 +15,9 @@ import org.springframework.test.context.DynamicPropertySource;
         // [S074] The question limit stays on (Redis); the scenario empties one bucket itself to see the 429.
         "ekl.query-limit.capacity=10000",
         // [S076] The VOC assistant runs in the scenario with a scripted model (ScriptedAssistant).
-        "ekl.assistant.enabled=true" })
+        "ekl.assistant.enabled=true",
+        // [S083] The assistant's follow_relation tool is off by default; the scenario checks it.
+        "ekl.assistant.follow-relation=true" })
 @Import({TestBeans.TransactionProbeService.class, TestBeans.DummyGenerationConfiguration.class,
         TestBeans.HeldEmbeddingConfiguration.class})
 abstract class IntegrationTestBase extends FlowSupport {

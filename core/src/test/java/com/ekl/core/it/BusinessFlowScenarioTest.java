@@ -540,6 +540,16 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             }
             assertThat(new java.util.HashSet<>(documentQueries.eligible(filter)))
                     .as("indexed candidates for %s", session.assignmentId()).isEqualTo(indexedExpected);
+            // [S083] The assistant's follow_relation starts only from a resource this person can search.
+            for (var resource : indexedExpected) {
+                assertThat(documentQueries.eligibleRevisions(filter, resource)).as("readable %s", resource).isNotEmpty();
+            }
+            for (var resource : documentQueries.indexed(session.organizationId(), "DOCUMENT")) {
+                if (!indexedExpected.contains(resource)) {
+                    assertThat(documentQueries.eligibleRevisions(filter, resource)).as("unreadable %s", resource).isEmpty();
+                }
+            }
+            assertThat(documentQueries.eligibleRevisions(filter, UUID.randomUUID())).isEmpty();
         }
     }
 }

@@ -927,6 +927,28 @@ final class IssueSteps extends ScenarioSteps {
         var long_ = JSON.readTree(authRequest(client, "POST", secondRuns, "", cookie, token).body());
         assertThat(long_.get("stop_reason").asString()).as(long_.toString()).isEqualTo("MAX_STEPS");
         assertThat(long_.get("steps").asInt()).isEqualTo(6);
+        // [S083] follow_relation (on in the tests) takes a search result key only and runs as the runner.
+        var offered = new java.util.concurrent.atomic.AtomicBoolean();
+        assistantModel.script((p, material) -> {
+            offered.set(material.tools().contains("follow_relation"));
+            return switch (material.history().size()) {
+                case 0 -> com.ekl.core.ai.ScriptedAssistant.tool(p, "follow_relation", "s1");
+                case 1 -> com.ekl.core.ai.ScriptedAssistant.tool(p, "search", "Search runbook");
+                case 2 -> com.ekl.core.ai.ScriptedAssistant.tool(p, "follow_relation",
+                        material.history().get(1).results().isEmpty() ? "s2"
+                                : material.history().get(1).results().get(0).key());
+                default -> com.ekl.core.ai.ScriptedAssistant.propose(p,
+                        new com.ekl.core.ai.AssistantPort.Proposal(null, "", "", null, null, null, List.of()));
+            };
+        });
+        var related = JSON.readTree(authRequest(client, "POST", secondRuns, "", cookie, token).body());
+        assertThat(offered.get()).isTrue();
+        var relatedRun = UUID.fromString(related.get("id").asString());
+        var outcomes = jdbc.queryForList("select outcome from ops.assistant_steps where run_id = ? and tool = 'follow_relation' "
+                + "order by step_no", String.class, relatedRun);
+        assertThat(outcomes).as(related.toString()).hasSize(2);
+        assertThat(outcomes.get(0)).as("a key nobody gave").isEqualTo("INVALID_ARGUMENT");
+        assertThat(outcomes.get(1)).isIn("OK", "EMPTY", "INVALID_ARGUMENT");
         // An unreachable model fails the run.
         assistantModel.script((p, material) -> { throw com.ekl.core.ai.ScriptedTriage.unavailable(); });
         var failed = JSON.readTree(authRequest(client, "POST", secondRuns, "", cookie, token).body());
@@ -951,7 +973,7 @@ final class IssueSteps extends ScenarioSteps {
         assertThat(authRequest(client, "POST", reject, "{\"reason\":\"분류가 맞지 않음\"}", cookie, token).statusCode())
                 .isEqualTo(200);
         assertThat(jdbc.queryForObject("select count(*) from audit.audit_events where action = 'ASSISTANT_RUN' and target_resource_id = ?",
-                Integer.class, second)).isEqualTo(7);
+                Integer.class, second)).isEqualTo(8);
         assistantModel.script(null);
         triageModel.script(null);
     }

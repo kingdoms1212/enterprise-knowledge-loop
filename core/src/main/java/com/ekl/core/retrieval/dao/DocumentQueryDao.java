@@ -36,6 +36,9 @@ public interface DocumentQueryDao {
      * at most {@code depth} relations. Mentions and relations count only when their own source revision passes the
      * same filter, so the graph never leads to, or names anything from, a resource the subject cannot search.
      */
+    /** [S083] The live index revisions of one resource that pass the search filter (empty when it cannot be read). */
+    List<UUID> eligibleRevisions(SearchFilter filter, UUID resource);
+
     /** [S083] A chunk of the same index revision and ACL as a sent chunk, with its distance from it. */
     record Neighbor(UUID hit, UUID chunk, int ordinal, int distance, String text) {
     }

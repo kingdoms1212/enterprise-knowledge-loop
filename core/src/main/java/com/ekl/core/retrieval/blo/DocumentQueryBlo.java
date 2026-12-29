@@ -4,6 +4,7 @@
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S069] 2026-12-26 임베딩·형태소·재정렬 호출도 조직 잠금·DB 트랜잭션 밖으로, 권한 판 번호가 바뀌면 한 번 다시 검색
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 생성 없이 고른 결과만
+// [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
 package com.ekl.core.retrieval.blo;
 
 import java.util.List;
@@ -92,6 +93,14 @@ public interface DocumentQueryBlo {
      * when the runner's session or a hit's permission changed since the search, so the assistant stops.
      */
     List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow);
+
+    /**
+     * [S083] The VOC assistant's follow_relation tool (tx): resources the knowledge graph links to one the runner can
+     * read, under the same search filter, each with the walk that reached it. Empty when there is none; null when the
+     * runner's session or a result's permission changed, so the assistant stops.
+     */
+    List<com.ekl.core.retrieval.DocumentQuery.Found> related(RequestActor actor, java.util.UUID resource, String title,
+                                                             int limit);
 
     /** Retrieval and ordering only, for the release gate (no lock, no generation, no request record). */
     com.ekl.core.retrieval.DocumentQuery.Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline,

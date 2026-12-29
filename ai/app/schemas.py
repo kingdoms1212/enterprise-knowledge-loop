@@ -193,6 +193,7 @@ class KnowledgeDraftResponse(BaseModel):
 
 
 # [S076] 2026-12-28 VOC 처리 도우미 한 단계
+# [S083] 2026-12-30 도우미 도구에 follow_relation 추가
 class AgentResult(BaseModel):
     key: str = Field(pattern=r"^[si]\d{1,2}$")
     kind: Literal["DOCUMENT", "KNOWLEDGE_VERSION", "ISSUE"]
@@ -202,7 +203,7 @@ class AgentResult(BaseModel):
 
 class AgentDone(BaseModel):
     step: int = Field(ge=1, le=6)
-    tool: Literal["search", "similar_issues", "open_issue"]
+    tool: Literal["search", "similar_issues", "open_issue", "follow_relation"]
     argument: str | None = Field(default=None, max_length=200)
     outcome: Literal["OK", "EMPTY", "NOT_FOUND", "INVALID_ARGUMENT"] = "OK"
     results: list[AgentResult] = Field(default_factory=list, max_length=10)
@@ -212,7 +213,7 @@ class AgentStepRequest(InternalRequest):
     prompt_version_id: str = Field(min_length=1, max_length=100)
     voc_title: str = Field(max_length=300)
     voc: str = Field(min_length=1, max_length=8000)
-    tools: list[Literal["search", "similar_issues", "open_issue"]] = Field(max_length=3)
+    tools: list[Literal["search", "similar_issues", "open_issue", "follow_relation"]] = Field(max_length=4)
     kinds: list[Literal["DECISION", "KNOWLEDGE", "TRIAGE"]] = Field(max_length=3)
     departments: list[TriageCandidate] = Field(default_factory=list, max_length=80)
     history: list[AgentDone] = Field(default_factory=list, max_length=6)
@@ -234,7 +235,7 @@ class AgentStepResponse(BaseModel):
     model: str | None
     prompt_version_id: str
     action: Literal["TOOL", "FINAL"]
-    tool: Literal["search", "similar_issues", "open_issue"] | None
+    tool: Literal["search", "similar_issues", "open_issue", "follow_relation"] | None
     argument: str | None
     proposal: AgentProposal | None
     flags: list[Literal["INJECTION_SUSPECTED", "OUTPUT_BLOCKED", "DROPPED_UNKNOWN_KEYS", "FORCED_FINAL"]]

@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미 패널: 단계 기록, 제안 전·후 값, 승인·거절
+// [S083] 2026-12-30 관계 따라가기 도구 이름 표시
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { apiErrorMessage } from '../../../common/api/client'
@@ -10,7 +11,7 @@ import { assistantApi } from '../api/assistantApi'
 import type { AssistantProposal, AssistantRun, AssistantStep } from '../api/assistantApi'
 import { issueKey, useRefreshIssues } from '../model/issue'
 
-const toolLabel: Record<string, string> = { search: '문서·지식 검색', similar_issues: '비슷한 지난 VOC', open_issue: '지난 VOC 처리 기록' }
+const toolLabel: Record<string, string> = { search: '문서·지식 검색', similar_issues: '비슷한 지난 VOC', open_issue: '지난 VOC 처리 기록', follow_relation: '관계 따라가기' }
 const kindLabel: Record<string, string> = { DECISION: '처리 방향 초안', KNOWLEDGE: '지식으로 남기기', TRIAGE: '분류' }
 const stateLabel: Record<string, string> = {
   PROPOSED: '제안 있음', NO_PROPOSAL: '제안 없음', STOPPED: '멈춤', FAILED: '실패', RUNNING: '실행 중',

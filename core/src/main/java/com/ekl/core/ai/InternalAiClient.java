@@ -7,6 +7,7 @@
 // [S073] 2026-12-28 지식 초안 원안 호출
 // [S076] 2026-12-28 VOC 처리 도우미 한 단계 호출
 // [S082] 2026-12-30 문서 성격 제안 호출
+// [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
 package com.ekl.core.ai;
 
 import java.io.IOException;
@@ -270,7 +271,8 @@ class InternalAiClient implements DocumentCategoryPort, DocumentParsingPort, Gen
     }
 
     // [S076] 2026-12-28 VOC 처리 도우미 한 단계. AI 서비스가 이미 거른 답을 여기서 한 번 더 본다
-    private static final java.util.Set<String> TOOLS = java.util.Set.of("search", "similar_issues", "open_issue");
+    private static final java.util.Set<String> TOOLS = java.util.Set.of("search", "similar_issues", "open_issue",
+            "follow_relation");
 
     @Override
     public Step step(String promptVersionId, AssistantPort.Material material) {

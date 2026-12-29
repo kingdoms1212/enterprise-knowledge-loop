@@ -135,6 +135,12 @@ class QueryTransactionsTest {
         public List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> related(RequestActor actor, java.util.UUID resource,
+                                                                        String title, int limit) {
+            throw new UnsupportedOperationException();
+        }
     }
 
     /** A transaction manager with no database: only the "transaction active" mark that real ones set. */

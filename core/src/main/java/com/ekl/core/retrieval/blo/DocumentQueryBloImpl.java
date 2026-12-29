@@ -85,6 +85,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final String answerPrompt;
     private final boolean procedureSlot;
     private final int neighborChars;
+    private final boolean slotFromContext;
     private final com.ekl.framework.cluster.ClusterPermits permits;
     private final com.ekl.framework.cluster.ClusterSettings cluster;
 
@@ -96,7 +97,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                          @Value("${ekl.retrieval.graph-path-in-context:true}") boolean graphPathInContext,
                          @Value("${ekl.retrieval.answer-prompt:}") String answerPrompt,
                          @Value("${ekl.retrieval.procedure-slot:false}") boolean procedureSlot,
-                         @Value("${ekl.retrieval.neighbor-chars:0}") int neighborChars,
+                         @Value("${ekl.retrieval.neighbor-chars:400}") int neighborChars,
+                         @Value("${ekl.retrieval.graph-slot-from-context:true}") boolean slotFromContext,
                          com.ekl.framework.cluster.ClusterPermits permits,
                          com.ekl.framework.cluster.ClusterSettings cluster) {
         this.permits = permits;
@@ -109,6 +111,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         this.procedureSlot = procedureSlot;
         if (neighborChars < 0 || neighborChars > 2000) throw new IllegalArgumentException("ekl.retrieval.neighbor-chars must be 0..2000");
         this.neighborChars = neighborChars;
+        this.slotFromContext = slotFromContext;
         // [S080] Evaluation only: answers every question with this prompt instead of the active pipeline's. A prompt
         // reaches users through a pipeline version that passed the release gate; this setting is for comparing a new
         // prompt on the same index before registering one, and the server says so when it starts.
@@ -321,6 +324,23 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
+    public List<com.ekl.core.retrieval.DocumentQuery.Found> related(RequestActor actor, UUID resource, String title,
+                                                                    int limit) {
+        var session = login.current(actor);
+        commands.lockOrganizationForQuery(session.organizationId());
+        var pipeline = dao.pipeline(session.organizationId()).orElse(null);
+        var filter = authorization.searchFilter(session);
+        if (pipeline == null || graphDepth < 0 || filter.isEmpty()) return List.of();
+        var seeds = dao.eligibleRevisions(filter, resource);
+        if (seeds.isEmpty()) return List.of();
+        var keywords = KeywordQuery.of(title == null ? "" : title);
+        var hits = withNeighbors(dao.graphNeighbors(false, filter, pipeline, seeds, keywords, graphDepth, limit));
+        if (!stillAllowed(actor, session, hits)) return null;
+        return hits.stream().map(hit -> new com.ekl.core.retrieval.DocumentQuery.Found(hit.resource(), hit.type(),
+                hit.version(), hit.title(), contextText(hit, true))).toList();
+    }
+
+    @Override
     public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
         var filter = authorization.searchFilter(subject);
         if (filter.isEmpty()) return new Ranked(List.of(), List.of(), "NONE", true);
@@ -451,9 +471,10 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
      * context, the graph neighbour of the top hit takes the last place. Only a candidate already in {@code retrieved}
      * is used, so it went through the same filter and is checked again with the rest before any text is sent.
      */
-    private List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
+    List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
                                 List<Hit> retrieved, List<Hit> hits) {
         if (!graphSlot || graphDepth < 0 || hits.isEmpty() || hits.stream().anyMatch(Hit::fromGraph)) return hits;
+        if (slotFromContext) return slotFromContext(pipelineIndex, filter, pipeline, keywords, retrieved, hits);
         var neighbor = dao.graphNeighbors(pipelineIndex, filter, pipeline, List.of(hits.get(0).revision()), keywords,
                 graphDepth, 1);
         if (neighbor.isEmpty()) return hits;
@@ -539,6 +560,38 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         if (slotted.get(place).fromGraph()) place--;
         slotted.set(place, chosen);
         return List.copyOf(slotted);
+    }
+
+    /**
+     * [S083] The words of a question often match look-alike documents better than the record that names the cause, so
+     * the top hit is a look-alike and its graph neighbour is not the runbook. Here every context hit is a seed, and the
+     * neighbour of the highest-ranked seed that has one takes the last place. As before, only a neighbour that is also
+     * a search candidate (same filter) is used, and it is checked again with the rest before any text is sent.
+     */
+    private List<Hit> slotFromContext(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
+                                      List<Hit> retrieved, List<Hit> hits) {
+        var seeds = hits.stream().map(Hit::revision).distinct().toList();
+        var inContext = hits.stream().map(Hit::revision).collect(java.util.stream.Collectors.toSet());
+        var candidates = retrieved.stream().map(Hit::revision).collect(java.util.stream.Collectors.toSet());
+        var neighbors = dao.graphNeighbors(pipelineIndex, filter, pipeline, seeds, keywords, graphDepth, 10).stream()
+                .filter(hit -> hit.path() != null && !inContext.contains(hit.revision())
+                        && candidates.contains(hit.revision()))
+                .toList();
+        for (var seed : seeds) {
+            var chosen = neighbors.stream().filter(hit -> seed.equals(hit.path().seedRevision())).findFirst();
+            if (chosen.isEmpty()) continue;
+            var slotted = new ArrayList<>(hits);
+            if (hits.size() < 2) {
+                slotted.add(chosen.get());
+                return List.copyOf(slotted);
+            }
+            // The lowest place that is not the seed itself, so the walk shown with the source starts in the context.
+            int place = slotted.size() - 1;
+            if (slotted.get(place).revision().equals(seed)) place--;
+            slotted.set(place, chosen.get());
+            return List.copyOf(slotted);
+        }
+        return hits;
     }
 
     /**

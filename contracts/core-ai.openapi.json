@@ -472,7 +472,8 @@
             "enum": [
               "search",
               "similar_issues",
-              "open_issue"
+              "open_issue",
+              "follow_relation"
             ],
             "title": "Tool"
           },
@@ -686,11 +687,12 @@
               "enum": [
                 "search",
                 "similar_issues",
-                "open_issue"
+                "open_issue",
+                "follow_relation"
               ]
             },
             "type": "array",
-            "maxItems": 3,
+            "maxItems": 4,
             "title": "Tools"
           },
           "kinds": {
@@ -784,7 +786,8 @@
                 "enum": [
                   "search",
                   "similar_issues",
-                  "open_issue"
+                  "open_issue",
+                  "follow_relation"
                 ]
               },
               {

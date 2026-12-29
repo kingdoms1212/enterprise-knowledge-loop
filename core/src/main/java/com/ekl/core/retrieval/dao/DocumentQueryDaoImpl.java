@@ -339,6 +339,12 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
+    public List<UUID> eligibleRevisions(SearchFilter filter, UUID resource) {
+        var sql = "select e.revision_id from (" + ELIGIBLE + ") e where e.resource_id = :resource";
+        return bind(jdbc.sql(sql), filter).param("resource", resource).query(UUID.class).list();
+    }
+
+    @Override
     public List<Neighbor> neighbors(List<UUID> chunks, int chars) {
         return jdbc.sql("""
                 with hit as (

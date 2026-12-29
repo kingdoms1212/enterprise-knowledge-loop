@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미: 도구는 실행자 본인 세션 권한으로, 제안은 승인 후 기존 업무 API로
+// [S083] 2026-12-30 관계 따라가기 도구(follow_relation, 설정값): 검색 결과에서 지식그래프로 이어진 자료를 담당자 권한으로
 package com.ekl.core.assistant.blo;
 
 import java.time.Duration;
@@ -41,6 +42,7 @@ class AssistantBloImpl implements AssistantBlo {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssistantBloImpl.class);
     private static final int RESULT_TEXT = 600;
     private static final int SEARCH_LIMIT = 5;
+    private static final int RELATED_LIMIT = 3;
     private static final int RUNS_SHOWN = 5;
 
     private final LoginService login;
@@ -54,12 +56,15 @@ class AssistantBloImpl implements AssistantBlo {
     private final JsonMapper json;
     private final String prompt;
     private final Duration deadline;
+    private final boolean followRelation;
 
     AssistantBloImpl(LoginService login, AuthorizationService authorization, AssistantDao dao,
                      IssueWorkspaceService workspace, IssueCommandService issues, IssueIntakeService intake,
                      DocumentQueryService documents, ObjectProvider<AssistantPort> model, JsonMapper json,
                      @Value("${ekl.assistant.prompt:voc-assistant-v2}") String prompt,
-                     @Value("${ekl.assistant.deadline:120s}") Duration deadline) {
+                     @Value("${ekl.assistant.deadline:120s}") Duration deadline,
+                     @Value("${ekl.assistant.follow-relation:false}") boolean followRelation) {
+        this.followRelation = followRelation;
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -98,6 +103,8 @@ class AssistantBloImpl implements AssistantBlo {
         run.text = cut(text, 8000);
         run.prompt = prompt;
         run.tools.addAll(List.of("search", "similar_issues", "open_issue"));
+        // [S083] Following the knowledge graph from a search result, offered only when turned on (measured first).
+        if (followRelation) run.tools.add("follow_relation");
         if (run.kinds.contains("TRIAGE")) {
             var departments = dao.departments(session.organizationId(), 80);
             for (int i = 0; i < departments.size(); i++) {
@@ -175,6 +182,33 @@ class AssistantBloImpl implements AssistantBlo {
                 List<com.ekl.core.retrieval.DocumentQuery.Found> hits;
                 try {
                     hits = documents.searchForAssistant(run.actor, argument, SEARCH_LIMIT);
+                } catch (RateLimitedException limited) {
+                    outcome = "RATE_LIMITED";
+                    stop = "RATE_LIMITED";
+                    break;
+                }
+                if (hits == null) {
+                    outcome = "PERMISSION_CHANGED";
+                    stop = "POLICY_CHANGED";
+                    break;
+                }
+                for (var hit : hits) {
+                    var key = next(run, "s");
+                    var result = new Assistant.Result(key, hit.type(), hit.resource(), cut(hit.title(), 300));
+                    run.keys.put(key, result);
+                    shown.add(result);
+                    found.add(new AssistantPort.Result(key, hit.type(), result.title(), cut(hit.text(), RESULT_TEXT)));
+                }
+            }
+            case "follow_relation" -> {
+                var known = argument == null ? null : run.keys.get(argument);
+                if (known == null || "ISSUE".equals(known.kind())) {
+                    outcome = "INVALID_ARGUMENT";
+                    break;
+                }
+                List<com.ekl.core.retrieval.DocumentQuery.Found> hits;
+                try {
+                    hits = documents.relatedForAssistant(run.actor, known.id(), known.title(), RELATED_LIMIT);
                 } catch (RateLimitedException limited) {
                     outcome = "RATE_LIMITED";
                     stop = "RATE_LIMITED";

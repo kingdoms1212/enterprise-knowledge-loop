@@ -1,5 +1,6 @@
 # 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 # [S076] 2026-12-28 VOC 처리 도우미: 다음 한 단계(도구 요청 또는 최종 제안)만 답한다
+# [S083] 2026-12-30 관계 따라가기 도구(follow_relation): 검색 결과 key 하나를 받아 Core가 지식그래프로 이어진 자료를 돌려줌
 """VOC assistant step.
 
 Core runs the loop and every tool; this service only answers "what next" for one step. Core sends the cleaned VOC,
@@ -24,6 +25,8 @@ TOOLS = {
     "search": "사내 문서·게시 지식 검색. argument: 검색어(200자 이내)",
     "similar_issues": "이 VOC와 비슷한 지난 이슈 목록. argument: 없음(null)",
     "open_issue": "목록에서 받은 지난 이슈 하나의 처리 기록 보기. argument: 그 이슈의 key(예: i1)",
+    # [S083] 지식그래프 관계 따라가기: 검색 결과 하나에 나온 원인·증상으로 이어진 다른 자료(조치 문서 등)
+    "follow_relation": "검색 결과 하나에 나온 원인·증상과 지식그래프로 이어진 다른 자료 보기(예: 원인 → 조치 문서). argument: 그 검색 결과의 key(예: s1)",
 }
 KINDS = ("DECISION", "KNOWLEDGE", "TRIAGE")
 TYPES = ("COMPLAINT", "PROPOSAL", "REQUEST", "INQUIRY")
@@ -45,6 +48,7 @@ CORRECTIONS = {
     "tool not allowed": "<tools>에 없는 도구입니다. <tools>의 도구만 쓰거나 최종 제안(FINAL)을 내세요.",
     "open_issue needs a key from the history": "open_issue의 argument는 <history>에 나온 i로 시작하는 key여야 합니다.",
     "search needs a phrase": "search에는 검색어가 필요합니다.",
+    "follow_relation needs a key from the history": "follow_relation의 argument는 <history>에 나온 s로 시작하는 key여야 합니다.",
     "kind not allowed": "<kinds>에 있는 제안 종류만 쓸 수 있습니다.",
     "triage values outside the candidates": "TRIAGE는 type·urgency를 정해진 값으로, department를 <departments>의 key로 씁니다.",
     "a decision needs text and a reason": "DECISION에는 decision과 reason이 모두 필요합니다.",
@@ -171,6 +175,9 @@ def validate(raw, request: dict, flags: list[str]) -> dict:
         elif tool == "open_issue":
             if not isinstance(argument, str) or not argument.startswith("i") or argument not in known:
                 raise ModelError("open_issue needs a key from the history")
+        elif tool == "follow_relation":
+            if not isinstance(argument, str) or not argument.startswith("s") or argument not in known:
+                raise ModelError("follow_relation needs a key from the history")
         else:
             argument = None
         for step in history:

@@ -137,6 +137,12 @@ class QueryPhasesTest {
 
     private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
                                      List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors) {
+        return blo(procedureSlot, categories, neighborChars, neighbors, false, List.of());
+    }
+
+    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
+                                     List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors,
+                                     boolean slotFromContext, List<Hit> graphNeighbors) {
         LoginService login = stub(LoginService.class, (name, args) -> name.equals("current") ? SESSION : null);
         AuthorizationService authorization = stub(AuthorizationService.class, (name, args) -> switch (name) {
             case "searchFilter" -> new SearchFilter(ORG, Set.of(ACL), Set.of(ACL), Set.of(), Map.of(), Map.of(), 0,
@@ -158,12 +164,14 @@ class QueryPhasesTest {
             case "isCurrent" -> true;
             case "documentCategories" -> categories;
             case "neighbors" -> neighbors;
+            case "graphNeighbors" -> graphNeighbors;
             default -> null;
         });
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
         var blo = new DocumentQueryBloImpl(login, authorization, dao, commands, (ObjectProvider) none,
-                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, false, "", procedureSlot, neighborChars, new com.ekl.framework.cluster.LocalCluster(),
+                (ObjectProvider) none, embedding((ObjectProvider) none), slotFromContext ? 1 : -1, false, slotFromContext, false, "", procedureSlot,
+                neighborChars, slotFromContext, new com.ekl.framework.cluster.LocalCluster(),
                 org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
                         .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
         return blo;
@@ -243,6 +251,32 @@ class QueryPhasesTest {
         assertThat(expanded.get(1)).isSameAs(other);
         assertThat(blo(false, Map.of(), 0, neighbors).withNeighbors(List.of(last)).get(0))
                 .as("off by default").isSameAs(last);
+    }
+
+    private static Hit linked(Hit seed, String title) {
+        var path = new com.ekl.core.retrieval.DocumentQuery.GraphPath(seed.revision(), seed.title(), UUID.randomUUID(),
+                "원인", List.of(), List.of(), UUID.randomUUID(), "원인");
+        return new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT", UUID.randomUUID(),
+                UUID.randomUUID(), 1, 1, title, null, null, title, 0f, true, null, null, 1, null, path);
+    }
+
+    @Test
+    void theGraphPlaceFollowsTheBestContextHitThatHasANeighbour() {
+        // [S083] The top hit is a look-alike with no linked runbook; the record lower down names the cause.
+        var lookAlike = doc("하얀 페이지 표시 브라우저 조치", false);
+        var record = doc("급여 명세서 열람 오류 기록", false);
+        var other = doc("페이지 접근 권한 요청 조치", false);
+        var runbook = linked(record, "PDF 엔진 버전 불일치 조치");
+        var notCandidate = linked(lookAlike, "검색 후보가 아닌 조치");
+        var retrieved = List.of(lookAlike, record, other, new Hit(UUID.randomUUID(), runbook.revision(), runbook.resource(),
+                "DOCUMENT", runbook.version(), runbook.acl(), 1, 1, runbook.title(), null, null, "본문", 0f, true, null, null,
+                1, null, null));
+        var context = List.of(lookAlike, record, other);
+        var on = blo(false, Map.of(), 0, List.of(), true, List.of(notCandidate, runbook));
+        assertThat(on.graphSlot(false, null, null, "", retrieved, context))
+                .as("only a search candidate, from the best seed that has one").containsExactly(lookAlike, record, runbook);
+        assertThat(on.graphSlot(false, null, null, "", retrieved, List.of(lookAlike, other, record)))
+                .as("the seed itself keeps its place").containsExactly(lookAlike, runbook, record);
     }
 
     @Test
