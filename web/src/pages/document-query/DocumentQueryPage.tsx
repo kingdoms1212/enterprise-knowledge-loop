@@ -17,6 +17,7 @@ import { queryDocuments } from '../../features/retrieval/api/documentQueryApi'
 import type { DocumentQueryResponse } from '../../features/retrieval/api/documentQueryApi'
 import type { Session } from '../../features/session/api/sessionApi'
 import { useAssignments, useSession } from '../../features/session/model/session'
+import { evidencePathText } from '../../features/retrieval/evidencePath'
 
 const CITATION = /\[\s*(s\d{1,3}(?:\s*,\s*s\d{1,3})*)\s*\]/g
 
@@ -131,6 +132,9 @@ function Query({ session }: { session: Session }) {
                 : <Chip tone="neutral">문서 · v{source.version_number}{source.page != null ? ' · ' + source.page + '쪽' : ''}</Chip>}
             </div>
             {source.paragraph != null && <span className="inspector-item__meta">문단 {source.paragraph}</span>}
+            {source.evidence_path && <span className="inspector-item__meta">연결: {evidencePathText({
+              seedTitle: source.evidence_path.seed_title, via: source.evidence_path.via,
+              relations: source.evidence_path.relations, reached: source.evidence_path.reached })}</span>}
           </li>)}</ul>
         </div>}
         <FeedbackStrip key={result.request_id} target="ANSWER" subject={{ rag_request_id: result.request_id }}

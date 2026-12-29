@@ -34,6 +34,9 @@ export type RagSource = {
   title: string | null; versionNumber: number | null; snippet: string | null
   /** GraphRAG로 찾은 후보의 거리(1 = 검색 결과와 같은 대상을 언급). 검색으로 찾았으면 null */
   graphHops?: number | null
+  /** [S077] 근거 경로. complete가 false면 보는 사람이 못 읽는 자료가 섞여 이름 없이 관계 수만 */
+  path?: { complete: boolean; seedTitle: string | null; via: string | null; relations: string[] | null
+    reached: string | null; hops: number } | null
 }
 export type RagTrace = {
   summary: RagSummary; pipeline: string; policyEpoch: number; filterAclCount: number | null

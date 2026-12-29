@@ -11,7 +11,9 @@ export type DocumentQueryResponse = {
   generation_mode: string | null
   answer: string | null
   degraded?: boolean
-  sources: { citation_key: string; document_id: string | null; knowledge_version_id?: string | null; title: string; version_number: number; page: number | null; paragraph: number | null }[]
+  sources: { citation_key: string; document_id: string | null; knowledge_version_id?: string | null; title: string; version_number: number; page: number | null; paragraph: number | null
+    /** [S077] 지식그래프로 찾은 자료가 질문과 이어진 길(질문한 사람이 읽을 수 있는 자료의 이름만) */
+    evidence_path?: { seed_title: string; via: string; relations: string[]; reached: string | null } | null }[]
 }
 
 export function queryDocuments(question: string) {
