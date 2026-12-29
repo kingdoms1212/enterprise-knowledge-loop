@@ -141,7 +141,7 @@ class QueryPhasesTest {
             case "pipeline" -> {
                 int read = pipelineReads.getAndIncrement();
                 yield Optional.of(new Pipeline(PIPELINE, epochs[Math.min(read, epochs.length - 1)],
-                        models[Math.min(read, models.length - 1)], null, null));
+                        models[Math.min(read, models.length - 1)], null, null, null));
             }
             case "search" -> List.of(HIT);
             case "eligible" -> List.of(HIT.resource());
@@ -151,7 +151,7 @@ class QueryPhasesTest {
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
         var blo = new DocumentQueryBloImpl(login, authorization, dao, commands, (ObjectProvider) none,
-                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, new com.ekl.framework.cluster.LocalCluster(),
+                (ObjectProvider) none, embedding((ObjectProvider) none), -1, false, false, false, "", new com.ekl.framework.cluster.LocalCluster(),
                 org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
                         .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
         return blo;
@@ -187,5 +187,19 @@ class QueryPhasesTest {
             if (value == null && method.getReturnType() == boolean.class) return false;
             return value;
         });
+    }
+
+    @Test
+    void aGraphSourceStartsWithTheWalkThatBroughtItOnlyWhenAsked() {
+        var path = new com.ekl.core.retrieval.DocumentQuery.GraphPath(UUID.randomUUID(), "결제 오류 기록", UUID.randomUUID(),
+                "결제 화면 E7731", List.of(UUID.randomUUID(), UUID.randomUUID()), List.of("CAUSED_BY", "RESOLVED_BY"),
+                UUID.randomUUID(), "PG 인증서 만료");
+        var graphHit = new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT", UUID.randomUUID(),
+                UUID.randomUUID(), 1, 1, "PG 인증서 만료 조치", null, null, "키 보관소에서 새 인증서를 받는다.", 1f, true,
+                null, null, 1, null, path);
+        assertThat(DocumentQueryBloImpl.contextText(graphHit, true)).isEqualTo(
+                "연결: '결제 오류 기록'에 나온 결제 화면 E7731 → 원인 → 조치 → PG 인증서 만료 (이 자료는 그 연결로 찾은 자료)\n"
+                        + "키 보관소에서 새 인증서를 받는다.");
+        assertThat(DocumentQueryBloImpl.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
     }
 }

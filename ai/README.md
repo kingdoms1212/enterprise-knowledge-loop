@@ -12,7 +12,7 @@
 | `main.py` | FastAPI 앱: 서명·nonce·deadline 검사 미들웨어, 파싱·생성·임베딩·재정렬 엔드포인트, 생성 동시 처리 제한 |
 | `schemas.py` | Core–AI 계약의 요청·응답 형식 ([contracts/core-ai.openapi.json](../contracts/core-ai.openapi.json)과 시험으로 대조) |
 | `config.py` | 환경 변수와 모델 목록(`llm/models/registry.json`)으로 생성·임베딩·재정렬 구현 선택 |
-| `generation.py` | 프롬프트 조립, 보안 전제, 출력 검사, 의심 답변 재판정 |
+| `generation.py` | 프롬프트 조립, 보안 전제, 출력 검사, 의심 답변 재판정. 답변 프롬프트 `content-search-v1`과 `content-search-v2`(v1 규칙 그대로 + 원인과 조치가 다른 자료에 있으면 조치 자료의 구체 조치를 그 낱말대로 옮기기, 2026-12-29) |
 | `retrieval.py` | 임베딩·재정렬 호출과 응답 검증 |
 | `gateway_client.py`, `signing.py` | 게이트웨이 HTTPS 호출과 HMAC 서명 |
 | `parsing.py` | PDF·DOCX·TXT 파싱 |

@@ -65,6 +65,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 class DocumentQueryBloImpl implements DocumentQueryBlo {
     private static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
     private static final Set<String> MODES = Set.of("DUMMY", "MODEL");
+    /** The answer prompt when a pipeline version names none. */
     private static final String PROMPT_VERSION = "content-search-v1";
     private static final int TOKEN_BUDGET = 512;
     /** Graph candidates added to the 20 search candidates before rerank. */
@@ -79,6 +80,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final int graphDepth;
     private final boolean graphLink;
     private final boolean graphSlot;
+    private final boolean graphPathInContext;
+    private final String answerPrompt;
     private final com.ekl.framework.cluster.ClusterPermits permits;
     private final com.ekl.framework.cluster.ClusterSettings cluster;
 
@@ -87,6 +90,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
                          TextEmbedding embedding, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth,
                          @Value("${ekl.retrieval.graph-link:false}") boolean graphLink,
                          @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot,
+                         @Value("${ekl.retrieval.graph-path-in-context:true}") boolean graphPathInContext,
+                         @Value("${ekl.retrieval.answer-prompt:}") String answerPrompt,
                          com.ekl.framework.cluster.ClusterPermits permits,
                          com.ekl.framework.cluster.ClusterSettings cluster) {
         this.permits = permits;
@@ -95,6 +100,16 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         this.graphDepth = graphDepth;
         this.graphLink = graphLink;
         this.graphSlot = graphSlot;
+        this.graphPathInContext = graphPathInContext;
+        // [S080] Evaluation only: answers every question with this prompt instead of the active pipeline's. A prompt
+        // reaches users through a pipeline version that passed the release gate; this setting is for comparing a new
+        // prompt on the same index before registering one, and the server says so when it starts.
+        this.answerPrompt = answerPrompt == null ? "" : answerPrompt.strip();
+        if (!this.answerPrompt.isEmpty()) {
+            org.slf4j.LoggerFactory.getLogger(DocumentQueryBloImpl.class)
+                    .warn("ekl.retrieval.answer-prompt={} overrides the pipeline's answer prompt (evaluation only)",
+                            this.answerPrompt);
+        }
         this.login = login;
         this.authorization = authorization;
         this.dao = dao;
@@ -241,8 +256,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
             return new Generation(null, "AI_UNAVAILABLE");
         }
         try (permit) {
-            var result = adapter.generate(prepared.question(), prepared.sent().values().stream().map(Hit::text).toList(),
-                    sourceMap, TOKEN_BUDGET, PROMPT_VERSION);
+            var result = adapter.generate(prepared.question(), prepared.sent().values().stream().map(hit -> contextText(hit, graphPathInContext)).toList(),
+                    sourceMap, TOKEN_BUDGET, promptFor(prepared.pipeline()));
             prepared.trace().generated(result.mode(), result.flags(), result.usage(), result.securityPolicy());
             return new Generation(result, null);
         } catch (AiCallFailure failure) {
@@ -470,6 +485,33 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private String rerankText(Hit hit) {
         return graphLink && hit.graphLink() != null ? "연결: " + hit.graphLink() + "\n" + hit.text() : hit.text();
     }
+
+    /**
+     * [S080] The text the model writes from. With graph-path-in-context on, a source found through the graph starts
+     * with the walk that brought it ("연결: '결제 오류 기록'에 나온 결제 화면 E7731 → 원인 → PG 인증서 만료"), so the model
+     * can tell that this runbook is the fix for the cause another source names. Every name in the line comes from
+     * resources that passed the asker's search filter for this question (the same names the answer's evidence path
+     * shows); the line goes inside the source, so the model reads it as data like the rest of the chunk.
+     */
+    private String promptFor(Pipeline pipeline) {
+        if (!answerPrompt.isEmpty()) return answerPrompt;
+        return pipeline == null || pipeline.prompt() == null || pipeline.prompt().isBlank() ? PROMPT_VERSION
+                : pipeline.prompt();
+    }
+
+    static String contextText(Hit hit, boolean withPath) {
+        var path = hit.path();
+        if (!withPath || path == null) return hit.text();
+        var line = new StringBuilder("연결: '").append(path.seedTitle()).append("'에 나온 ").append(path.viaName());
+        for (var type : path.relationTypes()) line.append(" → ").append(RELATION_WORDS.getOrDefault(type, type));
+        if (path.reachedName() != null && !path.reachedName().equals(path.viaName())) {
+            line.append(" → ").append(path.reachedName());
+        }
+        return line.append(" (이 자료는 그 연결로 찾은 자료)\n").append(hit.text()).toString();
+    }
+
+    private static final Map<String, String> RELATION_WORDS =
+            Map.of("CAUSED_BY", "원인", "RESOLVED_BY", "조치", "AFFECTS", "영향");
 
     /** Development fallback: how many question words a chunk contains. */
     private List<Hit> rerank(String question, List<Hit> candidates, int limit) {

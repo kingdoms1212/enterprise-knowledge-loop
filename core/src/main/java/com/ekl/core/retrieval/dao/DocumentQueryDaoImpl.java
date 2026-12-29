@@ -209,7 +209,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   + " join ops.pipeline_versions version on version.id = p.pipeline_version_id";
         return jdbc.sql("""
                 select p.pipeline_version_id, coalesce(e.revision, 0), m.id, m.embedding_dim, m.name, m.runtime, r.name,
-                       version.chunk_config ->> 'keyword'
+                       version.chunk_config ->> 'keyword', version.prompt_id
                 """ + " from " + source + "\n" + """
                   left join iam.policy_epoch e on e.organization_id = p.organization_id
                   left join ops.model_versions r on r.id = version.reranker_model_id and r.role = 'RERANKER'
@@ -226,7 +226,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                     var model = row.getObject(3, UUID.class);
                     return new Pipeline(row.getObject(1, UUID.class), row.getLong(2), model == null ? null
                             : new EmbeddingModel(model, row.getString(5), row.getString(6), row.getInt(4)), row.getString(7),
-                            row.getString(8));
+                            row.getString(8), row.getString(9));
                 }).optional();
     }
 

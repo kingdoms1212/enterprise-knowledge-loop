@@ -134,7 +134,8 @@ public final class DocumentQuery {
     public record Found(UUID resource, String type, UUID version, String title, String text) {
     }
 
-    public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker, String keyword) {
+    /** [S080] prompt: the answer prompt this pipeline version was registered (and gated) with. */
+    public record Pipeline(UUID id, long epoch, EmbeddingModel model, String reranker, String keyword, String prompt) {
         public boolean kiwi() {
             return "kiwi".equals(keyword);
         }

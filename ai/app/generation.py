@@ -62,6 +62,15 @@ SYSTEM_PROMPTS = {
         "7. 한국어로 간결하게 답한다."
     ),
 }
+# [S080] v2: v1 rules unchanged, plus one rule for questions whose cause and fix sit in different sources: name the cause,
+# then write the fix's concrete steps in the source's own words instead of only the fix document's title.
+SYSTEM_PROMPTS["content-search-v2"] = SYSTEM_PROMPTS["content-search-v1"].replace(
+    "7. 한국어로 간결하게 답한다.",
+    "7. 어떻게 하느냐는 질문에 원인과 조치가 서로 다른 자료에 있으면, 원인을 말한 뒤 조치 자료에 적힌 구체적인 조치"
+    "(무엇을, 어떻게, 누가)를 첫 조치부터 순서대로 빠짐없이, 그 자료의 낱말 그대로 옮겨 적는다. 조치 자료의 제목이나 "
+    "\"조치를 해야 한다\"로만 끝내지 않는다. \"연결:\"로 시작하는 줄은 그 자료가 다른 자료와 어떻게 이어졌는지 "
+    "보여 주는 설명이므로 답에 옮기지 않는다.\n"
+    "8. 한국어로 간결하게 답한다.")
 
 _INJECTION = re.compile("|".join([
     r"ignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+(?:instructions?|prompts?|rules?)",

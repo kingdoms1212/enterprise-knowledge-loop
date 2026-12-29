@@ -248,3 +248,9 @@ def test_unclear_judge_verdict_withholds_the_answer():
     gateway = SequenceGateway("휴가는 연 15일이다 [s1].", "잘 모르겠습니다")
     body = model_client(gateway).post("/internal/generate", json=model_request(context=poisoned)).json()
     assert body["answer"] == "근거 없음"
+
+
+def test_answer_prompt_v2_keeps_every_v1_rule():
+    from app.generation import SYSTEM_PROMPTS
+    v1, v2 = SYSTEM_PROMPTS["content-search-v1"], SYSTEM_PROMPTS["content-search-v2"]
+    assert v2.startswith(v1.split("7. ")[0]) and "그 자료의 낱말 그대로" in v2 and v2.endswith("8. 한국어로 간결하게 답한다.")
