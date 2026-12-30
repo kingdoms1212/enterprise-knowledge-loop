@@ -18,12 +18,6 @@ blo-service: core.assistant.blo.AssistantBloImpl -> core.issue.service.IssueComm
 blo-service: core.assistant.blo.AssistantBloImpl -> core.issue.service.IssueIntakeService
 blo-service: core.assistant.blo.AssistantBloImpl -> core.issue.service.IssueWorkspaceService
 blo-service: core.assistant.blo.AssistantBloImpl -> core.retrieval.service.DocumentQueryService
-blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.auth.service.LoginService
-blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.support.service.CommandService
-blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.support.service.CommandService
-blo-service: core.distribution.blo.DistributionInboxBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.auth.service.LoginService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.support.service.CommandService
@@ -42,14 +36,7 @@ dao-base: com.ekl.common.auth.dao.LoginDaoImpl
 dao-base: com.ekl.common.organization.dao.DepartmentSuccessionDaoImpl
 dao-base: com.ekl.common.support.dao.CommandDaoImpl
 dao-base: com.ekl.core.assistant.dao.AssistantDaoImpl
-dao-base: com.ekl.core.distribution.dao.DistributionCommandDaoImpl
-dao-base: com.ekl.core.distribution.dao.DistributionDeliveryDaoImpl
-dao-base: com.ekl.core.distribution.dao.DistributionInboxDaoImpl
 dao-base: com.ekl.core.retrieval.dao.EvaluationDaoImpl
 dao-base: com.ekl.core.retrieval.dao.PipelineManagementDaoImpl
 dao-base: com.ekl.core.retrieval.dao.RagTraceDaoImpl
 service-service: common.organization.service.DepartmentSuccessionServiceImpl -> common.auth.service.LoginService
-service-service: core.distribution.service.DistributionInboxServiceImpl -> common.auth.service.LoginService
-service-service: core.distribution.service.DistributionInboxServiceImpl -> common.support.service.CommandService
-transaction: core.distribution.blo.DistributionDeliveryBloImpl -> PlatformTransactionManager
-transaction: core.distribution.blo.DistributionDeliveryBloImpl -> TransactionTemplate

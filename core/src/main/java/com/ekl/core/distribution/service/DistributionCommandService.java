@@ -22,9 +22,4 @@ public interface DistributionCommandService {
     CommandResult redeliver(RequestActor actor, UUID id, String key);
 
     OffsetDateTime acknowledge(RequestActor actor, UUID id);
-
-    void planAutomatic(SessionContext session, UUID version, UUID department, String reason);
-    UUID queueAutomatic(SessionContext session, UUID version);
-
-    void withdrawVersion(SessionContext session, UUID version);
 }

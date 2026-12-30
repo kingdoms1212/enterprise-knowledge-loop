@@ -48,15 +48,6 @@ public final class AuthorizedPage {
     private AuthorizedPage() {
     }
 
-    /** Until the distribution inbox takes AuthorizationBlo (removed with it). */
-    public static <T> CursorPage<T> read(SessionContext session, String resourceType, String cursor, int limit,
-                                        com.ekl.common.acl.service.AuthorizationService authorization,
-                                        BiFunction<UUID, Integer, List<UUID>> candidates,
-                                        Function<ResourceReadScope, Optional<T>> load) {
-        return read(session, resourceType, cursor, limit, authorization::hasRole, authorization::readableScopes,
-                candidates, load);
-    }
-
     /**
      * A list page whose rows need more than the READ filter (for example readable sources or an open approval step):
      * READ is decided per batch, the rest per row in {@code load}.

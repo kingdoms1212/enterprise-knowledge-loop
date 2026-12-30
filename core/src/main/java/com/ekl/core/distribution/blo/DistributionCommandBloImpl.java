@@ -4,6 +4,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S022] 2026-11-29 배포 대상 미리보기
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.distribution.blo;
 
 import java.time.OffsetDateTime;
@@ -13,13 +14,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.distribution.DistributionPlan;
 import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.dao.DistributionCommandDao;
@@ -30,22 +29,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class DistributionCommandBloImpl implements DistributionCommandBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final DistributionCommandDao dao;
 
-    DistributionCommandBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+    DistributionCommandBloImpl(AuthorizationBlo auth, CommandBlo commands,
                                DistributionCommandDao dao) {
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
     }
 
     @Override
-    public CommandResult create(RequestActor actor, String key, DistributionPlan input) {
-        var session = login.current(actor);
+    public CommandResult create(SessionContext session, String key, DistributionPlan input) {
         if (!auth.hasRole(session, "DISTRIBUTE", null)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -72,7 +68,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
                 }
             }
             var id = UUID.randomUUID();
-            dao.create(id, input.version(), actor.accountId(), reason, input.ackRequired());
+            dao.create(id, input.version(), session.accountId(), reason, input.ackRequired());
             try {
                 departments.forEach(department -> dao.addTarget(id, input.version(), department,
                         input.descendants(), false));
@@ -80,23 +76,21 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
             } catch (DuplicateKeyException exception) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
-            dao.enqueuePlan(id, actor.accountId());
-            var job = commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", actor.accountId(), input.version());
+            dao.enqueuePlan(id, session.accountId());
+            var job = commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", session.accountId(), input.version());
             return new CommandResult(id, job, 1L);
         });
     }
 
     @Override
-    public java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(RequestActor actor) {
-        var session = login.current(actor);
+    public java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(SessionContext session) {
         if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return dao.departments(session.organizationId());
     }
 
     /** Counts only (3.8.4): readable, outside the sharing scope, or below the classification. Grants nothing. */
     @Override
-    public DistributionPreview.Result preview(RequestActor actor, DistributionPreview.Request input) {
-        var session = login.current(actor);
+    public DistributionPreview.Result preview(SessionContext session, DistributionPreview.Request input) {
         if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         if (input == null || input.version() == null || input.departments() == null || input.departments().isEmpty()
                 || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)
@@ -149,8 +143,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     }
 
     @Override
-    public CommandResult redeliver(RequestActor actor, UUID id, String key) {
-        var session = login.current(actor);
+    public CommandResult redeliver(SessionContext session, UUID id, String key) {
         commands.lockWork(session.organizationId());
         var distribution = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -166,14 +159,13 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
                     dao.bumpRevision(id, distribution.revision());
                     var revision = distribution.revision() + 1;
                     var job = commands.enqueue("DISTRIBUTION", id, revision, "DistributionRedeliveryRequested",
-                            actor.accountId(), distribution.version());
+                            session.accountId(), distribution.version());
                     return new CommandResult(id, job, revision);
                 });
     }
 
     @Override
-    public OffsetDateTime acknowledge(RequestActor actor, UUID id) {
-        var session = login.current(actor);
+    public OffsetDateTime acknowledge(SessionContext session, UUID id) {
         if (session.assignmentId() == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
@@ -185,7 +177,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
                 || !auth.check(session, version, "KNOWLEDGE_VERSION", "ACKNOWLEDGE").allowed()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return dao.acknowledge(id, actor.accountId());
+        return dao.acknowledge(id, session.accountId());
     }
 
     @Override

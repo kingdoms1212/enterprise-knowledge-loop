@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S012] 2026-11-29 배포 작업자 실패 격리와 재시도
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.distribution.dao;
 
 import java.util.List;
@@ -10,11 +11,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.distribution.DistributionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
+class DistributionDeliveryDaoImpl extends BaseDao<DistributionSummary> implements DistributionDeliveryDao {
     private static final String READY = """
             from ops.outbox o
             join distribution.distributions d on d.id = o.aggregate_id and d.row_version = o.aggregate_revision
@@ -35,6 +39,7 @@ class DistributionDeliveryDaoImpl implements DistributionDeliveryDao {
     private final JdbcClient jdbc;
 
     DistributionDeliveryDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("distribution.distributions", DistributionSummary.class).secured("version_id"));
         this.jdbc = jdbc;
     }
 

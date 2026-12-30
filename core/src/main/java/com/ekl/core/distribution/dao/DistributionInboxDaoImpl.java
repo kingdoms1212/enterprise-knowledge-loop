@@ -1,20 +1,24 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S090] 2026-12-30 Base 구조(BaseDao), 받은 배포 목록을 권한 조건 SQL 한 번으로
 package com.ekl.core.distribution.dao;
 
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.distribution.DistributionInbox;
+import com.ekl.core.knowledge.KnowledgeVersionSummary;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.ReadAccess;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DistributionInboxDaoImpl implements DistributionInboxDao {
+class DistributionInboxDaoImpl extends BaseDao<KnowledgeVersionSummary> implements DistributionInboxDao {
     private static final String RECEIPTS = """
             from distribution.receipts r
             join distribution.receipt_bases b on b.distribution_id = r.distribution_id and b.user_id = r.user_id
@@ -34,30 +38,25 @@ class DistributionInboxDaoImpl implements DistributionInboxDao {
     private final JdbcClient jdbc;
 
     DistributionInboxDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
         this.jdbc = jdbc;
     }
 
     @Override
-    public List<UUID> candidates(SessionContext session, UUID after, int limit) {
-        return query("select r.version_id " + RECEIPTS + """
+    public List<DistributionInbox.Item> page(SessionContext session, ReadAccess read, UUID after, int limit) {
+        var readable = readableBy("v", read);
+        var parameters = new HashMap<String, Object>(readable.parameters());
+        parameters.put("account", session.accountId());
+        parameters.put("assignment", session.assignmentId());
+        parameters.put("org", session.organizationId());
+        parameters.put("after", after);
+        parameters.put("limit", limit);
+        return queryList("select d.id, v.id, k.title, v.version_no, r.delivered_at, r.acknowledged_at " + RECEIPTS + """
                 and (cast(:after as uuid) is null or r.version_id > :after)
+                and""" + readable.sql() + """
                 order by r.version_id limit :limit
-                """, session).param("after", after).param("limit", limit).query(UUID.class).list();
-    }
-
-    @Override
-    public Optional<DistributionInbox.Item> item(SessionContext session, ResourceReadScope scope) {
-        return query("select d.id, v.id, k.title, v.version_no, r.delivered_at, r.acknowledged_at " + RECEIPTS + """
-                and r.version_id = :version and p.acl_id = :acl and p.policy_revision = :revision
-                """, session).param("version", scope.resourceId()).param("acl", scope.aclId())
-                .param("revision", scope.policyRevision())
-                .query((row, index) -> new DistributionInbox.Item(row.getObject(1, UUID.class),
-                        row.getObject(2, UUID.class), row.getString(3), row.getInt(4),
-                        row.getObject(5, OffsetDateTime.class), row.getObject(6, OffsetDateTime.class))).optional();
-    }
-
-    private JdbcClient.StatementSpec query(String sql, SessionContext session) {
-        return jdbc.sql(sql).param("account", session.accountId()).param("assignment", session.assignmentId())
-                .param("org", session.organizationId());
+                """, parameters, (row, index) -> new DistributionInbox.Item(row.getObject(1, UUID.class),
+                row.getObject(2, UUID.class), row.getString(3), row.getInt(4),
+                row.getObject(5, OffsetDateTime.class), row.getObject(6, OffsetDateTime.class)));
     }
 }

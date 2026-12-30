@@ -4,6 +4,7 @@
 // [S022] 2026-11-29 배포 대상 미리보기
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.distribution.dao;
 
 import com.ekl.core.distribution.TargetDepartmentNode;
@@ -13,14 +14,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.distribution.DistributionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DistributionCommandDaoImpl implements DistributionCommandDao {
+class DistributionCommandDaoImpl extends BaseDao<DistributionSummary> implements DistributionCommandDao {
     private final JdbcClient jdbc;
 
     DistributionCommandDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("distribution.distributions", DistributionSummary.class).secured("version_id"));
         this.jdbc = jdbc;
     }
 
