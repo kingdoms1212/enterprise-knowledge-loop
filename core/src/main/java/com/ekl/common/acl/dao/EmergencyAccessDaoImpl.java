@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.acl.dao;
 
 import java.sql.ResultSet;
@@ -10,12 +11,17 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.blo.CommandRules;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
-class EmergencyAccessDaoImpl implements EmergencyAccessDao {
+class EmergencyAccessDaoImpl extends BaseDao<EmergencyAccessDaoImpl.GrantRow> implements EmergencyAccessDao {
+    /** An emergency access grant; who may see it is decided by the requester and approver rules, not by READ. */
+    record GrantRow(UUID id, UUID organizationId, UUID resourceId, UUID requesterId, String state, int rowVersion) {
+    }
     private static final String GRANT = """
             select g.id, g.resource_id, r.resource_type, d.name, p.owner_department_id, p.classification_level,
                    g.requester_id, u.display_name, g.reason, g.requested_minutes, g.state, g.created_at, g.expires_at,
@@ -31,6 +37,7 @@ class EmergencyAccessDaoImpl implements EmergencyAccessDao {
     private final JsonMapper json;
 
     EmergencyAccessDaoImpl(JdbcClient jdbc, JsonMapper json) {
+        super(jdbc, Table.of("iam.emergency_access_grants", GrantRow.class).open());
         this.jdbc = jdbc;
         this.json = json;
     }

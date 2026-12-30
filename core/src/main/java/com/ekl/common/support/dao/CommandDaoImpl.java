@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.support.dao;
 
 import java.sql.SQLException;
@@ -13,16 +14,20 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import com.ekl.core.job.JobSummary;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-class CommandDaoImpl implements CommandDao {
+class CommandDaoImpl extends BaseDao<JobSummary> implements CommandDao {
     private final JdbcClient jdbc;
     private final String lockTimeout;
 
     CommandDaoImpl(JdbcClient jdbc, @Value("${ekl.gate.lock-timeout:5s}") String lockTimeout) {
+        super(jdbc, Table.of("ops.outbox", JobSummary.class).open().organization(null).id("event_id").version(null));
         this.jdbc = jdbc;
         this.lockTimeout = lockTimeout;
     }

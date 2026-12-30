@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -23,12 +24,11 @@ import com.ekl.common.acl.PolicyChange.Rule;
 import com.ekl.common.acl.dao.PolicyChangeDao;
 import com.ekl.common.acl.dao.PolicyChangeDao.Resource;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -43,20 +43,18 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
             .thenComparing(Rule::effect).thenComparing(Rule::validFrom)
             .thenComparing(Rule::expiresAt, Comparator.nullsLast(Comparator.naturalOrder()));
     private static final OffsetDateTime START = OffsetDateTime.parse("1970-01-01T00:00:00Z");
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final PolicyChangeDao dao;
     private final PolicyRegistrationDao registration;
     private final JsonMapper json;
     private final NoReaderBlo noReaders;
     private final PolicyGraphDao graph;
 
-    PolicyChangeBloImpl(LoginService login, AuthorizationService auth, CommandService commands, PolicyChangeDao dao,
+    PolicyChangeBloImpl(AuthorizationBlo auth, CommandBlo commands, PolicyChangeDao dao,
                         PolicyRegistrationDao registration, JsonMapper json, NoReaderBlo noReaders,
                         PolicyGraphDao graph) {
         this.graph = graph;
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -66,8 +64,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     }
 
     @Override
-    public PolicyChange.View view(RequestActor actor, String kind, UUID id) {
-        var session = login.current(actor);
+    public PolicyChange.View view(SessionContext session, String kind, UUID id) {
         var resource = resource(session, kind, id);
         boolean edit = canEdit(session, resource);
         boolean move = canMove(session, resource);
@@ -83,16 +80,14 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     }
 
     @Override
-    public PolicyChange.Preview preview(RequestActor actor, String kind, UUID id, PolicyChange.Edit edit) {
-        var session = login.current(actor);
+    public PolicyChange.Preview preview(SessionContext session, String kind, UUID id, PolicyChange.Edit edit) {
         var resource = resource(session, kind, id);
         requireEdit(session, resource);
         return preview(editPlan(resource, edit));
     }
 
     @Override
-    public PolicyChange.Result apply(RequestActor actor, String kind, UUID id, PolicyChange.Apply request) {
-        var session = login.current(actor);
+    public PolicyChange.Result apply(SessionContext session, String kind, UUID id, PolicyChange.Apply request) {
         commands.lockOrganization(session.organizationId());
         var resource = resource(session, kind, id);
         requireEdit(session, resource);
@@ -109,8 +104,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     }
 
     @Override
-    public PolicyChange.Result move(RequestActor actor, String kind, UUID id, PolicyChange.Move request) {
-        var session = login.current(actor);
+    public PolicyChange.Result move(SessionContext session, String kind, UUID id, PolicyChange.Move request) {
         commands.lockOrganization(session.organizationId());
         var resource = resource(session, kind, id);
         if (!canMove(session, resource)) throw missing();
@@ -126,13 +120,13 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     }
 
     @Override
-    public List<PolicyChange.Pending> pending(RequestActor actor) {
-        return dao.pending(policyManager(actor).organizationId());
+    public List<PolicyChange.Pending> pending(SessionContext session) {
+        return dao.pending(policyManager(session).organizationId());
     }
 
     @Override
-    public PolicyChange.Pending decide(RequestActor actor, UUID id, PolicyChange.Decision input) {
-        var session = policyManager(actor);
+    public PolicyChange.Pending decide(SessionContext session, UUID id, PolicyChange.Decision input) {
+        policyManager(session);
         commands.lockOrganization(session.organizationId());
         var proposal = dao.lockProposal(session.organizationId(), id).orElseThrow(this::missing);
         CommandRules.requireVersion(proposal.version(), input.version());
@@ -328,8 +322,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
         return auth.hasRole(session, "MANAGE_POLICY", null) || allowed(session, resource, "MANAGE_ACL");
     }
 
-    private SessionContext policyManager(RequestActor actor) {
-        var session = login.current(actor);
+    private SessionContext policyManager(SessionContext session) {
         if (!auth.hasRole(session, "MANAGE_POLICY", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return session;
     }

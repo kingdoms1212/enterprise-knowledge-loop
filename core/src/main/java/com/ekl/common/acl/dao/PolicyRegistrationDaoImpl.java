@@ -3,6 +3,7 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S007] 2026-11-29 교차 부서 VOC 분류·Case 연결 시 정책 재계산
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.acl.dao;
 
 import java.util.List;
@@ -10,14 +11,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourcePolicyRegistration;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.common.acl.AclPolicy;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class PolicyRegistrationDaoImpl implements PolicyRegistrationDao {
+class PolicyRegistrationDaoImpl extends BaseDao<AclPolicy> implements PolicyRegistrationDao {
     private final JdbcClient jdbc;
 
     PolicyRegistrationDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("iam.resource_policies", AclPolicy.class).secured("resource_id").id("resource_id"));
         this.jdbc = jdbc;
     }
 

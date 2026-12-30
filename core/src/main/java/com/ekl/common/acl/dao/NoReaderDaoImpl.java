@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.acl.dao;
 
 import java.sql.ResultSet;
@@ -10,11 +11,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.common.acl.AclPolicy;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class NoReaderDaoImpl implements NoReaderDao {
+class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
     private static final String ROW = """
             select n.id, n.resource_id, r.resource_type, p.owner_department_id, d.parent_id, d.name,
                    p.classification_level, n.detected_by, n.detected_at
@@ -27,6 +31,7 @@ class NoReaderDaoImpl implements NoReaderDao {
     private final JdbcClient jdbc;
 
     NoReaderDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("iam.resource_policies", AclPolicy.class).secured("resource_id").id("resource_id"));
         this.jdbc = jdbc;
     }
 

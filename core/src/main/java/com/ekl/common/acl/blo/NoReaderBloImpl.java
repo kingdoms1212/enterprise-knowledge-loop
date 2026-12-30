@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.acl.blo;
 
 import java.util.HashMap;
@@ -11,13 +12,11 @@ import java.util.UUID;
 import com.ekl.common.acl.NoReader;
 import com.ekl.common.acl.dao.NoReaderDao;
 import com.ekl.common.acl.dao.PolicyChangeDao;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -30,15 +29,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class NoReaderBloImpl implements NoReaderBlo {
     private static final Set<String> RESOLUTIONS = Set.of("SUCCESSION", "POLICY_CHANGE", "RETIRED");
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final NoReaderDao dao;
     private final PolicyChangeDao policies;
 
-    NoReaderBloImpl(LoginService login, AuthorizationService auth, CommandService commands, NoReaderDao dao,
+    NoReaderBloImpl(AuthorizationBlo auth, CommandBlo commands, NoReaderDao dao,
                     PolicyChangeDao policies) {
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -85,8 +82,7 @@ class NoReaderBloImpl implements NoReaderBlo {
     }
 
     @Override
-    public List<NoReader.Item> list(RequestActor actor) {
-        var session = login.current(actor);
+    public List<NoReader.Item> list(SessionContext session) {
         boolean emergency = auth.hasRole(session, "EMERGENCY_ACCESS_REQUEST", null);
         return dao.openAlerts(session.organizationId()).stream().filter(row -> manages(session, row)).map(row -> {
             var access = auth.checkRead(session, row.resourceId(), row.resourceType());
@@ -97,8 +93,7 @@ class NoReaderBloImpl implements NoReaderBlo {
     }
 
     @Override
-    public CommandResult resolve(RequestActor actor, UUID id, NoReader.Resolve input) {
-        var session = login.current(actor);
+    public CommandResult resolve(SessionContext session, UUID id, NoReader.Resolve input) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id).orElseThrow(this::missing);
         if (!manages(session, row)) throw missing();

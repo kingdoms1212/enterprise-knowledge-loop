@@ -1,17 +1,4 @@
 # rule: violation, one per line. Being removed by the core refactor (2026-12-30); empty means every rule is strict.
-blo-service: common.acl.blo.EmergencyAccessBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.acl.blo.EmergencyAccessBloImpl -> common.auth.service.LoginService
-blo-service: common.acl.blo.EmergencyAccessBloImpl -> common.support.service.CommandService
-blo-service: common.acl.blo.NoReaderBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.acl.blo.NoReaderBloImpl -> common.auth.service.LoginService
-blo-service: common.acl.blo.NoReaderBloImpl -> common.support.service.CommandService
-blo-service: common.acl.blo.PolicyChangeBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.acl.blo.PolicyChangeBloImpl -> common.auth.service.LoginService
-blo-service: common.acl.blo.PolicyChangeBloImpl -> common.support.service.CommandService
-blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.acl.service.AccessHandOverService
-blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.auth.service.LoginService
-blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.support.service.CommandService
 blo-service: core.assistant.blo.AssistantBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.assistant.blo.AssistantBloImpl -> common.auth.service.LoginService
 blo-service: core.assistant.blo.AssistantBloImpl -> core.issue.service.IssueCommandService
@@ -28,15 +15,7 @@ blo-service: core.retrieval.blo.PipelineManagementBloImpl -> common.auth.service
 blo-service: core.retrieval.blo.PipelineManagementBloImpl -> common.support.service.CommandService
 blo-service: core.retrieval.blo.RagTraceBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.retrieval.blo.RagTraceBloImpl -> common.auth.service.LoginService
-dao-base: com.ekl.common.acl.dao.EmergencyAccessDaoImpl
-dao-base: com.ekl.common.acl.dao.NoReaderDaoImpl
-dao-base: com.ekl.common.acl.dao.PolicyChangeDaoImpl
-dao-base: com.ekl.common.acl.dao.PolicyRegistrationDaoImpl
-dao-base: com.ekl.common.auth.dao.LoginDaoImpl
-dao-base: com.ekl.common.organization.dao.DepartmentSuccessionDaoImpl
-dao-base: com.ekl.common.support.dao.CommandDaoImpl
 dao-base: com.ekl.core.assistant.dao.AssistantDaoImpl
 dao-base: com.ekl.core.retrieval.dao.EvaluationDaoImpl
 dao-base: com.ekl.core.retrieval.dao.PipelineManagementDaoImpl
 dao-base: com.ekl.core.retrieval.dao.RagTraceDaoImpl
-service-service: common.organization.service.DepartmentSuccessionServiceImpl -> common.auth.service.LoginService

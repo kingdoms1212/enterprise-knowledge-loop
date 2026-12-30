@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -19,13 +20,11 @@ import com.ekl.common.acl.dao.EmergencyAccessDao.Entry;
 import com.ekl.common.acl.dao.EmergencyAccessDao.Grant;
 import com.ekl.common.acl.dao.PolicyChangeDao;
 import com.ekl.common.acl.dao.PolicyChangeDao.Resource;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -45,16 +44,14 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
             .thenComparing(Entry::action).thenComparing(Entry::effect).thenComparing(Entry::validFrom)
             .thenComparing(Entry::expiresAt, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(Entry::grant, Comparator.nullsFirst(UUID_ORDER));
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final EmergencyAccessDao dao;
     private final PolicyChangeDao policies;
     private final PolicyGraphDao graph;
 
-    EmergencyAccessBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+    EmergencyAccessBloImpl(AuthorizationBlo auth, CommandBlo commands,
                            EmergencyAccessDao dao, PolicyChangeDao policies, PolicyGraphDao graph) {
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -63,8 +60,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     }
 
     @Override
-    public CommandResult request(RequestActor actor, EmergencyAccess.Request input) {
-        var session = login.current(actor);
+    public CommandResult request(SessionContext session, EmergencyAccess.Request input) {
         if (!auth.hasRole(session, REQUEST, null)) throw forbidden();
         commands.lockWork(session.organizationId());
         if (input == null || input.resourceId() == null) throw invalid();
@@ -90,8 +86,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     }
 
     @Override
-    public List<EmergencyAccess.Item> list(RequestActor actor, String state) {
-        var session = login.current(actor);
+    public List<EmergencyAccess.Item> list(SessionContext session, String state) {
         boolean approver = auth.hasRole(session, APPROVE, null);
         var person = policies.person(session.organizationId(), session.accountId()).orElse(null);
         var now = OffsetDateTime.now();
@@ -109,8 +104,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     }
 
     @Override
-    public CommandResult decide(RequestActor actor, UUID id, EmergencyAccess.Decision input) {
-        var session = login.current(actor);
+    public CommandResult decide(SessionContext session, UUID id, EmergencyAccess.Decision input) {
         if (!auth.hasRole(session, APPROVE, null)) throw forbidden();
         commands.lockOrganization(session.organizationId());
         var grant = open(session, id, input == null ? null : input.expectedVersion(), "REQUESTED");
@@ -143,8 +137,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     }
 
     @Override
-    public CommandResult revoke(RequestActor actor, UUID id, EmergencyAccess.Close input) {
-        var session = login.current(actor);
+    public CommandResult revoke(SessionContext session, UUID id, EmergencyAccess.Close input) {
         commands.lockOrganization(session.organizationId());
         var grant = open(session, id, input == null ? null : input.expectedVersion(), "APPROVED");
         if (!grant.requester().equals(session.accountId()) && !auth.hasRole(session, APPROVE, null)) throw forbidden();
@@ -169,8 +162,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     }
 
     @Override
-    public CommandResult cancel(RequestActor actor, UUID id, EmergencyAccess.Close input) {
-        var session = login.current(actor);
+    public CommandResult cancel(SessionContext session, UUID id, EmergencyAccess.Close input) {
         commands.lockWork(session.organizationId());
         var grant = open(session, id, input == null ? null : input.expectedVersion(), "REQUESTED");
         if (!grant.requester().equals(session.accountId())) throw forbidden();

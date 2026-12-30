@@ -5,22 +5,21 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S060] 2026-12-09 acl DAO·BLO 직접 호출을 AccessHandOverService로 바꿈 (모듈 경계)
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.organization.blo;
 
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AccessHandOverService;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AccessHandOverBlo;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.common.organization.dao.DepartmentSuccessionDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -28,15 +27,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final DepartmentSuccessionDao dao;
-    private final AccessHandOverService access;
+    private final AccessHandOverBlo access;
 
-    DepartmentSuccessionBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                                DepartmentSuccessionDao dao, AccessHandOverService access) {
-        this.login = login;
+    DepartmentSuccessionBloImpl(AuthorizationBlo auth, CommandBlo commands,
+                                DepartmentSuccessionDao dao, AccessHandOverBlo access) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -44,8 +41,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public DepartmentSuccession.Dashboard list(RequestActor actor) {
-        var session = login.current(actor);
+    public DepartmentSuccession.Dashboard list(SessionContext session) {
         boolean identity = manages(session);
         boolean controlsPolicy = policyManager(session);
         if (!identity && !controlsPolicy && !auth.hasRole(session, "DOCUMENT_MANAGE", null)) throw forbidden();
@@ -61,8 +57,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public CommandResult create(RequestActor actor, String key, DepartmentSuccession.Create input) {
-        var session = login.current(actor);
+    public CommandResult create(SessionContext session, String key, DepartmentSuccession.Create input) {
         if (!manages(session)) throw forbidden();
         if (input.source() == null || input.successor() == null || input.effectiveAt() == null
                 || input.source().equals(input.successor())) throw invalid();
@@ -81,8 +76,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public DepartmentSuccession.Event preview(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
-        var session = login.current(actor);
+    public DepartmentSuccession.Event preview(SessionContext session, UUID id, DepartmentSuccession.Change input) {
         if (!manages(session)) throw forbidden();
         var event = locked(session, id, input.version());
         if (!"DRAFT".equals(event.state())) throw conflict();
@@ -94,8 +88,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public DepartmentSuccession.Event approve(RequestActor actor, UUID id, DepartmentSuccession.Approval input) {
-        var session = login.current(actor);
+    public DepartmentSuccession.Event approve(SessionContext session, UUID id, DepartmentSuccession.Approval input) {
         var event = locked(session, id, input.version());
         if (!"PREVIEWED".equals(event.state())) throw conflict();
         var person = access.person(session.organizationId(), session.accountId()).orElseThrow(this::forbidden);
@@ -120,8 +113,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public DepartmentSuccession.Event apply(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
-        var session = login.current(actor);
+    public DepartmentSuccession.Event apply(SessionContext session, UUID id, DepartmentSuccession.Change input) {
         if (!manages(session)) throw forbidden();
         var event = locked(session, id, input.version());
         commands.lockOrganization(session.organizationId());
@@ -134,7 +126,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         dao.transition(session, id, "APPLIED", null, null, null);
         commands.bumpPolicyEpoch(session.organizationId());
         var transferred = dao.transferred(id);
-        // Design 7.8.3: rules naming the abolished department now name the successor (see AccessHandOverService).
+        // Design 7.8.3: rules naming the abolished department now name the successor (see AccessHandOverBlo).
         var from = transferred.isEmpty() ? null : dao.departmentPrincipal(session.organizationId(), event.source()).orElse(null);
         var to = from == null ? null : dao.ensureDepartmentPrincipal(session.organizationId(), event.successor());
         access.handOver(session, id, from, to, transferred);
@@ -143,8 +135,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public DepartmentSuccession.Event cancel(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
-        var session = login.current(actor);
+    public DepartmentSuccession.Event cancel(SessionContext session, UUID id, DepartmentSuccession.Change input) {
         if (!manages(session)) throw forbidden();
         var event = locked(session, id, input.version());
         if ("APPLIED".equals(event.state()) || "CANCELLED".equals(event.state())) throw conflict();
@@ -155,8 +146,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     @Override
-    public List<DepartmentSuccession.Item> items(RequestActor actor, UUID id) {
-        var session = login.current(actor);
+    public List<DepartmentSuccession.Item> items(SessionContext session, UUID id) {
         var event = find(session, id);
         if (!policyManager(session) && !auth.hasRole(session, "DOCUMENT_MANAGE", event.successor())) throw missing();
         return dao.items(session.organizationId(), id);

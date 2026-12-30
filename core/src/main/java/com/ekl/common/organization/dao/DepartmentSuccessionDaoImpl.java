@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S019] 2026-11-29 조직 승계 시 폐지 부서 규칙을 승계 부서로 이관
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.organization.dao;
 
 import java.sql.ResultSet;
@@ -12,11 +13,15 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.organization.DepartmentSuccession;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DepartmentSuccessionDaoImpl implements DepartmentSuccessionDao {
+class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.ItemRow> implements DepartmentSuccessionDao {
+    record ItemRow(UUID eventId, UUID organizationId, UUID resourceId, String resourceType, String state) {
+    }
     private static final String EVENTS = """
             select e.id, e.department_id, s.to_department_id, e.requested_by, e.status, e.row_version,
                    e.effective_at, (e.impact_json ->> 'resources')::integer,
@@ -28,6 +33,7 @@ class DepartmentSuccessionDaoImpl implements DepartmentSuccessionDao {
     private final JdbcClient jdbc;
 
     DepartmentSuccessionDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("iam.succession_items", ItemRow.class).open().id(null).version(null));
         this.jdbc = jdbc;
     }
 

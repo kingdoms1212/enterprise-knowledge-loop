@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.auth.dao;
 
 import java.util.Optional;
@@ -9,11 +10,16 @@ import java.util.UUID;
 
 import com.ekl.common.auth.LoginIdentity;
 import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class LoginDaoImpl implements LoginDao {
+class LoginDaoImpl extends BaseDao<LoginDaoImpl.AttemptRow> implements LoginDao {
+    /** Failed sign-ins per subject (no id or row version: one row per organization and subject hash). */
+    record AttemptRow(UUID organizationId, int failures, java.time.OffsetDateTime lockedUntil) {
+    }
     private static final String VALID_IDENTITY = """
             join iam.persons p on p.id = u.person_id and p.status = 'ACTIVE'
             join iam.organizations o on o.id = u.organization_id and o.active
@@ -31,6 +37,7 @@ class LoginDaoImpl implements LoginDao {
     private final JdbcClient jdbc;
 
     LoginDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("iam.login_attempts", AttemptRow.class).open().id(null).version(null));
         this.jdbc = jdbc;
     }
 
