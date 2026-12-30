@@ -2,6 +2,7 @@
 // [S090] 2026-12-30 AssistantBloImpl에서 도구 한 단계 실행을 옮김(동작 같음)
 package com.ekl.core.assistant.blo;
 
+import com.ekl.core.assistant.AssistantUsed;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -17,7 +18,7 @@ final class AssistantToolStep {
     private AssistantToolStep() {
     }
 
-    static AssistantBlo.Used use(AssistantBlo.Run run, AssistantPort.Step step, AssistantBlo.Tools tools) {
+    static AssistantUsed use(AssistantRunProgress run, AssistantPort.Step step, AssistantTools tools) {
         long started = System.nanoTime();
         var argument = step.argument() == null ? null : cut(step.argument().strip(), 200);
         var found = new ArrayList<AssistantPort.Result>();
@@ -118,7 +119,7 @@ final class AssistantToolStep {
                 "OK".equals(outcome) || "EMPTY".equals(outcome) || "NOT_FOUND".equals(outcome)
                         || "INVALID_ARGUMENT".equals(outcome) ? outcome : "NOT_FOUND", found);
         if (stop == null) run.history.add(done);
-        return new AssistantBlo.Used(done, shown, stop, millis(started));
+        return new AssistantUsed(done, shown, stop, millis(started));
     }
 
     /** A closed issue's own record for the model: what was decided and how it ended, cut to a short text. */

@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
@@ -30,10 +32,12 @@ class RagTraceBloImpl implements RagTraceBlo {
     private static final Set<String> STATUSES = Set.of("ANSWERED", "NO_EVIDENCE", "AI_UNAVAILABLE", "CITATION_FAILED",
             "DENIED", "TIMEOUT", "FAILED");
     private static final int SNIPPET = 280;
+    private final AuditDao auditEvents;
     private final AuthorizationBlo authorization;
     private final RagTraceDao dao;
 
-    RagTraceBloImpl(AuthorizationBlo authorization, RagTraceDao dao) {
+    RagTraceBloImpl(AuthorizationBlo authorization, RagTraceDao dao, AuditDao auditEvents) {
+        this.auditEvents = auditEvents;
         this.authorization = authorization;
         this.dao = dao;
     }
@@ -65,7 +69,7 @@ class RagTraceBloImpl implements RagTraceBlo {
                     visible ? stored.title() : null, visible ? stored.versionNumber() : null,
                     visible ? snippet(stored.text()) : null, stored.graphHops(), path);
         }).toList();
-        dao.audit(session.organizationId(), session.accountId(), id);
+        audit(session.organizationId(), session.accountId(), id);
         return new RagTrace.Detail(detail.summary(), detail.pipeline(), detail.policyEpoch(), detail.filterAclCount(),
                 detail.stageMs(), detail.generationMode(), detail.flags(), detail.inputTokens(), detail.outputTokens(),
                 sources);
@@ -104,5 +108,10 @@ class RagTraceBloImpl implements RagTraceBlo {
     private SessionContext manager(SessionContext session) {
         if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return session;
+    }
+
+    private void audit(UUID organization, UUID actor, UUID request) {
+        auditEvents.record(AuditEvent.allow(organization, actor, "RAG_TRACE_VIEW", "RAG_REQUEST", request)
+                .request(request));
     }
 }

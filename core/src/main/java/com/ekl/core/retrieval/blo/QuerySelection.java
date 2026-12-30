@@ -20,6 +20,7 @@
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentNeighbor;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -34,7 +35,6 @@ import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
-import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
 import com.ekl.framework.session.SessionCheck;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -70,7 +70,7 @@ class QuerySelection {
         this.slotFromContext = slotFromContext;
     }
 
-    Prepared select(Flow flow, boolean retry, SessionCheck recheck) {
+    Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck) {
         if (flow.early == null) {
             commands.lockOrganizationForQuery(flow.session.organizationId());
             // The policy epoch moves with every permission, publication and organization change. A move since the
@@ -96,7 +96,7 @@ class QuerySelection {
         return prepared(flow, sent, degraded, null);
     }
 
-    Prepared prepared(Flow flow, Map<String, Hit> sent, boolean degraded, Response early) {
+    Prepared prepared(DocumentQueryFlow flow, Map<String, Hit> sent, boolean degraded, Response early) {
         return new Prepared(flow.id, flow.started, flow.session, flow.pipeline, flow.issueId, flow.question,
                 flow.retrieved, sent, flow.config, degraded, flow.allFiltered, flow.trace, early);
     }
@@ -132,7 +132,7 @@ class QuerySelection {
      */
     List<Hit> withNeighbors(List<Hit> hits) {
         if (neighborChars <= 0 || hits.isEmpty()) return hits;
-        var byHit = new HashMap<UUID, List<DocumentQueryDao.Neighbor>>();
+        var byHit = new HashMap<UUID, List<DocumentNeighbor>>();
         for (var near : dao.neighbors(hits.stream().map(Hit::chunk).toList(), neighborChars)) {
             byHit.computeIfAbsent(near.hit(), key -> new ArrayList<>()).add(near);
         }

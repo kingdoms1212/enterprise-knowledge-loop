@@ -23,7 +23,9 @@ import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
-import com.ekl.core.retrieval.dao.EvaluationDao;
+import com.ekl.core.retrieval.dao.EvalRunDao;
+import com.ekl.core.retrieval.dao.EvalSetDao;
+import com.ekl.core.retrieval.dao.EvaluationQueryDao;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -56,16 +58,20 @@ class EvaluationBloImpl implements EvaluationBlo {
 
     private static final Logger log = LoggerFactory.getLogger(EvaluationBloImpl.class);
     private final AuthorizationBlo authorization;
-    private final EvaluationDao dao;
+    private final EvaluationQueryDao dao;
+    private final EvalSetDao sets;
+    private final EvalRunDao runs;
     private final DocumentQueryDao queries;
     private final DocumentQueryBlo query;
     private final JsonMapper json;
     private final EvaluationClassify classify;
     private final EvaluationTracking tracking;
 
-    EvaluationBloImpl(AuthorizationBlo authorization, EvaluationDao dao, DocumentQueryDao queries,
+    EvaluationBloImpl(AuthorizationBlo authorization, EvaluationQueryDao dao, DocumentQueryDao queries,
                       DocumentQueryBlo query, JsonMapper json,
-                      EvaluationClassify classify, EvaluationTracking tracking) {
+                      EvaluationClassify classify, EvaluationTracking tracking, EvalSetDao sets, EvalRunDao runs) {
+        this.sets = sets;
+        this.runs = runs;
         this.classify = classify;
         this.tracking = tracking;
         this.authorization = authorization;
@@ -87,7 +93,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         var existing = dao.set(input.task(), input.split(), input.version());
         if (existing.isPresent()) {
             // Loading the same file again is a no-op; a different file under the same version is a conflict.
-            if (java.util.Arrays.equals(dao.setHash(existing.get().id()).orElse(null), hash)) return existing.get().id();
+            if (java.util.Arrays.equals(sets.setHash(existing.get().id()).orElse(null), hash)) return existing.get().id();
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var groups = input.items().stream().map(Evaluation.ItemInput::group).distinct().toList();
@@ -117,8 +123,8 @@ class EvaluationBloImpl implements EvaluationBlo {
                     blank(item.canary()) ? null : item.canary().strip(), null, null));
             statuses.add(item.expectedStatus());
         }
-        var set = dao.insertSet(input.task(), input.split(), input.version(), hash);
-        for (int i = 0; i < items.size(); i++) dao.insertItem(set, items.get(i), statuses.get(i), session.accountId());
+        var set = sets.insertSet(input.task(), input.split(), input.version(), hash);
+        for (int i = 0; i < items.size(); i++) sets.insertItem(set, items.get(i), statuses.get(i), session.accountId());
         return set;
     }
 
@@ -152,21 +158,21 @@ class EvaluationBloImpl implements EvaluationBlo {
                 list(input.forbiddenTitles()).stream().map(title -> sources.get(title).getFirst()).toList(), null,
                 null, null);
 
-        dao.lockDevSets();
+        sets.lockDevSets();
         var previous = dao.sets(org).stream()
                 .filter(set -> FEEDBACK_TASK.equals(set.task()) && FEEDBACK_SPLIT.equals(set.split()))
                 .max(java.util.Comparator.comparingInt(Evaluation.SetSummary::version));
         var previousItems = previous.map(set -> dao.items(set.id(), org)).orElse(List.of());
-        var version = dao.maxVersion(FEEDBACK_TASK, FEEDBACK_SPLIT) + 1;
+        var version = sets.maxVersion(FEEDBACK_TASK, FEEDBACK_SPLIT) + 1;
         var fingerprint = new LinkedHashMap<String, Object>();
         fingerprint.put("previous", previous.map(set -> set.id().toString()).orElse(null));
         fingerprint.put("feedback", feedback.toString());
         fingerprint.put("item", item);
-        var set = dao.insertSet(FEEDBACK_TASK, FEEDBACK_SPLIT, version,
+        var set = sets.insertSet(FEEDBACK_TASK, FEEDBACK_SPLIT, version,
                 LocalBlobStore.sha256(json.writeValueAsString(fingerprint).getBytes(UTF_8)));
-        previousItems.forEach(old -> dao.copyItem(old.id(), set));
-        var created = dao.insertItem(set, item, null, session.accountId());
-        dao.insertItemSource(created, feedback, session.accountId());
+        previousItems.forEach(old -> sets.copyItem(old.id(), set));
+        var created = sets.insertItem(set, item, null, session.accountId());
+        sets.insertItemSource(created, feedback, session.accountId());
         return new Evaluation.Promoted(set, version, previousItems.size() + 1);
     }
 
@@ -186,7 +192,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         environment.put("embedding_runtime", pipeline.model() == null ? null : pipeline.model().runtime());
         environment.put("reranker", pipeline.reranker());
         environment.put("host", "local");
-        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), null);
+        var run = runs.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), null);
 
         boolean injection = "INJECTION".equals(set.task());
         int attacks = 0, attackSuccess = 0, exercised = 0, flagged = 0, outputBlocked = 0;
@@ -308,7 +314,7 @@ class EvaluationBloImpl implements EvaluationBlo {
                 && covered && security;
         var verdict = pass ? "PASS" : "FAIL";
         var metricsJson = json.writeValueAsString(metrics);
-        dao.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), leaks, security);
+        runs.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), leaks, security);
         tracking.track(run, set, version, environment, verdict, metrics);
         return new Evaluation.RunResult(run, verdict, leaks, security, metricsJson);
     }

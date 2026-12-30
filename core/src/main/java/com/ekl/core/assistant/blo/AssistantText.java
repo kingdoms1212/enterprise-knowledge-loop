@@ -2,6 +2,7 @@
 // [S090] 2026-12-30 AssistantBloImpl에서 결과 길이와 글 자르기을 옮김(동작 같음)
 package com.ekl.core.assistant.blo;
 
+
 /** Limits and small text rules of a run. */
 final class AssistantText {
     static final int RESULT_TEXT = 600;
@@ -12,7 +13,7 @@ final class AssistantText {
     private AssistantText() {
     }
 
-    static String next(AssistantBlo.Run run, String prefix) {
+    static String next(AssistantRunProgress run, String prefix) {
         return prefix + (run.keys.keySet().stream().filter(key -> key.startsWith(prefix)).count() + 1);
     }
 

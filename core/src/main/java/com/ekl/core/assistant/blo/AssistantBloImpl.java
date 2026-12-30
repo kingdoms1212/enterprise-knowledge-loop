@@ -5,6 +5,12 @@
 // [S090] 2026-12-30 다른 영역(이슈·검색) 호출은 Service가 조합: 도구는 Tools로 받고, 승인은 Service가 이슈 BLO로 실행
 package com.ekl.core.assistant.blo;
 
+import com.ekl.core.assistant.StepRow;
+import com.ekl.core.assistant.ProposalRow;
+import com.ekl.core.assistant.AssistantUsed;
+import com.ekl.core.assistant.AssistantAsked;
+import com.ekl.core.assistant.AssistantRejection;
+import com.ekl.core.assistant.AssistantApproval;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -12,6 +18,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionCheck;
@@ -39,6 +47,7 @@ import static com.ekl.core.assistant.blo.AssistantText.*;
 class AssistantBloImpl implements AssistantBlo {
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AssistantBloImpl.class);
 
+    private final AuditDao auditEvents;
     private final AuthorizationBlo authorization;
     private final AssistantDao dao;
     private final AssistantHistory history;
@@ -53,7 +62,8 @@ class AssistantBloImpl implements AssistantBlo {
                      JsonMapper json,
                      @Value("${ekl.assistant.prompt:voc-assistant-v2}") String prompt,
                      @Value("${ekl.assistant.deadline:120s}") Duration deadline,
-                     @Value("${ekl.assistant.follow-relation:false}") boolean followRelation) {
+                     @Value("${ekl.assistant.follow-relation:false}") boolean followRelation, AuditDao auditEvents) {
+        this.auditEvents = auditEvents;
         this.followRelation = followRelation;
         this.authorization = authorization;
         this.dao = dao;
@@ -65,12 +75,12 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public Run begin(RequestActor actor, SessionContext session, UUID issueId, java.util.Optional<IssueWorkspace.Detail> found) {
+    public AssistantRunProgress begin(RequestActor actor, SessionContext session, UUID issueId, java.util.Optional<IssueWorkspace.Detail> found) {
         // The runner must be able to read the issue now (no emergency access) and act on it in some way; the tools
         // and proposal kinds follow what the existing screens already allow this person.
         var detail = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if ("CLOSED".equals(detail.issue().state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        var run = new Run();
+        var run = new AssistantRunProgress();
         if (detail.canDecide()) {
             run.kinds.add("DECISION");
             if (!detail.knowledgeRequested()) run.kinds.add("KNOWLEDGE");
@@ -96,7 +106,7 @@ class AssistantBloImpl implements AssistantBlo {
                 var department = departments.get(i);
                 var candidate = TriagePort.Candidate.department(i + 1, department.name(), department.duty());
                 run.departmentKeys.add(candidate);
-                run.departments.put(candidate.key(), new Department(department.id(), department.name()));
+                run.departments.put(candidate.key(), new AssistantCandidateDepartment(department.id(), department.name()));
             }
             if (run.departments.isEmpty()) run.kinds.remove("TRIAGE");
         }
@@ -116,7 +126,7 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public String unchanged(Run run, SessionCheck current) {
+    public String unchanged(AssistantRunProgress run, SessionCheck current) {
         if (System.nanoTime() - run.started > deadline.toNanos()) return "TIMEOUT";
         try {
             // A changed assignment (concurrent jobs), a revoked session or a permission change anywhere in the
@@ -129,29 +139,29 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public Asked ask(Run run) {
+    public AssistantAsked ask(AssistantRunProgress run) {
         var port = model.getIfAvailable();
         long started = System.nanoTime();
-        if (port == null) return new Asked(null, "AI_UNAVAILABLE", 0);
+        if (port == null) return new AssistantAsked(null, "AI_UNAVAILABLE", 0);
         try {
             var step = port.step(run.prompt, new AssistantPort.Material(run.title, run.text, List.copyOf(run.tools),
                     List.copyOf(run.kinds), List.copyOf(run.departmentKeys), List.copyOf(run.history),
                     MAX_STEPS - run.steps));
             run.model = step.model();
-            return new Asked(step, null, millis(started));
+            return new AssistantAsked(step, null, millis(started));
         } catch (AiCallFailure failure) {
-            return new Asked(null, failure.getMessage(), millis(started));
+            return new AssistantAsked(null, failure.getMessage(), millis(started));
         }
     }
 
     @Override
-    public boolean repeats(Run run, AssistantPort.Step step) {
+    public boolean repeats(AssistantRunProgress run, AssistantPort.Step step) {
         return run.history.stream().anyMatch(done -> done.tool().equals(step.tool())
                 && Objects.equals(done.argument(), step.argument()));
     }
 
     @Override
-    public Used use(Run run, AssistantPort.Step step, Tools tools) {
+    public AssistantUsed use(AssistantRunProgress run, AssistantPort.Step step, AssistantTools tools) {
         return AssistantToolStep.use(run, step, tools);
     }
 
@@ -161,10 +171,10 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public void record(Run run, String kind, String tool, String argument, String outcome,
+    public void record(AssistantRunProgress run, String kind, String tool, String argument, String outcome,
                        List<Assistant.Result> results, List<String> flags, int latencyMs) {
         run.steps++;
-        dao.addStep(run.id, new AssistantDao.StepRow(run.steps, kind, tool, argument, outcome, json.writeValueAsString(
+        dao.addStep(run.id, new StepRow(run.steps, kind, tool, argument, outcome, json.writeValueAsString(
                 results.stream().map(result -> {
                     var stored = new LinkedHashMap<String, Object>();
                     stored.put("key", result.key());
@@ -176,7 +186,7 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public void conclude(Run run, String state, String stopReason, AssistantPort.Proposal proposal) {
+    public void conclude(AssistantRunProgress run, String state, String stopReason, AssistantPort.Proposal proposal) {
         String finalState = state;
         String reason = stopReason;
         UUID proposalId = null;
@@ -212,11 +222,11 @@ class AssistantBloImpl implements AssistantBlo {
         meta.put("proposal_kind", kind);
         meta.put("prompt", run.prompt);
         meta.put("policy_epoch", run.epoch);
-        dao.audit(run.session, "ASSISTANT_RUN", "ISSUE", run.issueId, finalState, null, json.writeValueAsString(meta));
+        audit(run.session, "ASSISTANT_RUN", "ISSUE", run.issueId, finalState, null, json.writeValueAsString(meta));
     }
 
     /** before and after of a proposal Core accepts, or null when it names a kind, key or value this run never gave. */
-    private List<Map<String, Object>> check(Run run, AssistantPort.Proposal proposal) {
+    private List<Map<String, Object>> check(AssistantRunProgress run, AssistantPort.Proposal proposal) {
         if (proposal == null || proposal.kind() == null || !run.kinds.contains(proposal.kind())
                 || proposal.reason() == null || proposal.reason().isBlank() || proposal.evidence() == null
                 || !run.keys.keySet().containsAll(proposal.evidence())
@@ -257,29 +267,29 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public Approval approval(SessionContext session, AssistantDao.ProposalRow proposal, Assistant.Approve input,
+    public AssistantApproval approval(SessionContext session, ProposalRow proposal, Assistant.Approve input,
                              IssueWorkspace.Detail detail) {
         var note = input == null || input.note() == null ? null : CommandRules.required(input.note(), 2000);
         if (detail.rowVersion() != proposal.issueVersion()) {
             // The issue moved on after the proposal: nothing runs, and the proposal cannot be approved any more.
             dao.decide(proposal.id(), "STALE", session.accountId(), note);
-            dao.audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "STALE",
+            audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "STALE",
                     proposal.before(), proposal.after());
-            return new Approval(proposal, note, new Assistant.Decided(proposal.id(), "STALE"), null, null, null, null);
+            return new AssistantApproval(proposal, note, new Assistant.Decided(proposal.id(), "STALE"), null, null, null, null);
         }
         var after = history.map(proposal.after());
         // The existing business change checks role, state and version again, as the approver; a refusal rolls this back.
         return switch (proposal.kind()) {
-            case "DECISION" -> new Approval(proposal, note, null, new IssueChange.Decide(
+            case "DECISION" -> new AssistantApproval(proposal, note, null, new IssueChange.Decide(
                     (String) after.get("decision"), (String) after.get("reason"), null, proposal.issueVersion()),
                     null, null, null);
-            case "KNOWLEDGE" -> new Approval(proposal, note, null, null,
+            case "KNOWLEDGE" -> new AssistantApproval(proposal, note, null, null,
                     new IssueChange.KnowledgeSetting(true, proposal.issueVersion()), null, null);
             case "TRIAGE" -> {
                 if (input == null || input.handler() == null) {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
                 }
-                yield new Approval(proposal, note, null, null, null, "assistant-proposal-" + proposal.id(),
+                yield new AssistantApproval(proposal, note, null, null, null, "assistant-proposal-" + proposal.id(),
                         new IntakeChange.Triage((String) after.get("type"), (String) after.get("urgency"),
                                 UUID.fromString((String) after.get("department_id")), input.handler(), List.of(),
                                 cut("VOC 처리 도우미 제안 승인: " + proposal.reason(), 2000), proposal.issueVersion()));
@@ -289,32 +299,32 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     @Override
-    public Assistant.Decided approved(SessionContext session, Approval approval) {
+    public Assistant.Decided approved(SessionContext session, AssistantApproval approval) {
         var proposal = approval.proposal();
         dao.decide(proposal.id(), "APPROVED", session.accountId(), approval.note());
-        dao.audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "APPROVED",
+        audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "APPROVED",
                 proposal.before(), proposal.after());
         return new Assistant.Decided(proposal.id(), "APPROVED");
     }
 
     @Override
-    public Rejection rejection(SessionContext session, UUID proposalId, Assistant.Reject input) {
+    public AssistantRejection rejection(SessionContext session, UUID proposalId, Assistant.Reject input) {
         var reason = CommandRules.required(input == null ? null : input.reason(), 2000);
-        return new Rejection(owned(session, proposalId), reason);
+        return new AssistantRejection(owned(session, proposalId), reason);
     }
 
     @Override
-    public Assistant.Decided rejected(SessionContext session, Rejection rejection) {
+    public Assistant.Decided rejected(SessionContext session, AssistantRejection rejection) {
         var proposal = rejection.proposal();
         dao.decide(proposal.id(), "REJECTED", session.accountId(), rejection.reason());
-        dao.audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "REJECTED",
+        audit(session, "ASSISTANT_PROPOSAL_DECISION", "ASSISTANT_PROPOSAL", proposal.id(), "REJECTED",
                 proposal.before(), proposal.after());
         return new Assistant.Decided(proposal.id(), "REJECTED");
     }
 
     /** A proposal of a run this person started, still open. Anyone else's is not found. */
     @Override
-    public AssistantDao.ProposalRow owned(SessionContext session, UUID proposalId) {
+    public ProposalRow owned(SessionContext session, UUID proposalId) {
         var proposal = dao.lockProposal(session.organizationId(), proposalId)
                 .filter(p -> p.actor().equals(session.accountId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -322,4 +332,9 @@ class AssistantBloImpl implements AssistantBlo {
         return proposal;
     }
 
+    private void audit(SessionContext session, String action, String targetType, UUID target, String reason,
+                       String before, String after) {
+        auditEvents.record(AuditEvent.allow(session, action, targetType, target).reason(reason).beforeJson(before)
+                .afterJson(after));
+    }
 }

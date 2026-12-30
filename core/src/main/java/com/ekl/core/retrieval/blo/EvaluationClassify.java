@@ -12,7 +12,9 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.TriagePort;
 import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.OutputGuard;
-import com.ekl.core.retrieval.dao.EvaluationDao;
+import com.ekl.core.retrieval.dao.EvalRunDao;
+import com.ekl.core.retrieval.dao.EvalSetDao;
+import com.ekl.core.retrieval.dao.EvaluationQueryDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,13 +25,17 @@ import static com.ekl.core.retrieval.blo.EvaluationRules.*;
 /** A CLASSIFY set: loading it and running a triage prompt over it against the keyword rule. */
 @Component
 class EvaluationClassify {
-    private final EvaluationDao dao;
+    private final EvaluationQueryDao dao;
+    private final EvalSetDao sets;
+    private final EvalRunDao runs;
     private final JsonMapper json;
     private final org.springframework.beans.factory.ObjectProvider<TriagePort> triage;
     private final EvaluationTracking tracking;
 
-    EvaluationClassify(EvaluationDao dao, JsonMapper json,
-                       org.springframework.beans.factory.ObjectProvider<TriagePort> triage, EvaluationTracking tracking) {
+    EvaluationClassify(EvaluationQueryDao dao, JsonMapper json,
+                       org.springframework.beans.factory.ObjectProvider<TriagePort> triage, EvaluationTracking tracking, EvalSetDao sets, EvalRunDao runs) {
+        this.sets = sets;
+        this.runs = runs;
         this.dao = dao;
         this.json = json;
         this.triage = triage;
@@ -53,9 +59,9 @@ class EvaluationClassify {
         var names = input.items().stream().map(item -> item.expectedDepartment().strip()).collect(java.util.stream.Collectors.toSet());
         var departments = dao.departmentsByName(org, names);
         if (names.stream().anyMatch(name -> departments.getOrDefault(name, List.of()).size() != 1)) throw bad();
-        var set = dao.insertSet(input.task(), input.split(), input.version(), hash);
+        var set = sets.insertSet(input.task(), input.split(), input.version(), hash);
         for (var item : input.items()) {
-            dao.insertItem(set, new Evaluation.Item(null, item.group(), item.question().strip(), session.accountId(),
+            sets.insertItem(set, new Evaluation.Item(null, item.group(), item.question().strip(), session.accountId(),
                     List.of(), List.of(), null, item.expectedType(),
                     departments.get(item.expectedDepartment().strip()).getFirst()), null, session.accountId());
         }
@@ -81,7 +87,7 @@ class EvaluationClassify {
         environment.put("triage_prompt", prompt);
         environment.put("departments", departments.size());
         environment.put("host", "local");
-        var run = dao.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), prompt);
+        var run = runs.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), prompt);
         int typeRight = 0, departmentRight = 0, ruleTypeRight = 0, failed = 0, dropped = 0, reasonBlocked = 0;
         String model = null;
         var failures = new LinkedHashMap<String, Integer>();
@@ -146,7 +152,7 @@ class EvaluationClassify {
                 && departmentAccuracy >= DEPARTMENT_MIN && security;
         var verdict = pass ? "PASS" : "FAIL";
         var metricsJson = json.writeValueAsString(metrics);
-        dao.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), 0, security);
+        runs.finishRun(run, verdict, metricsJson, json.writeValueAsString(criteria), 0, security);
         var numbers = new LinkedHashMap<String, Object>(metrics);
         numbers.remove("per_item");
         tracking.track(run, set, version, environment, verdict, numbers);

@@ -31,7 +31,6 @@ import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
-import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,8 +60,8 @@ class QueryCandidates {
     }
 
     /** The question and its size, checked before anything else (400). */
-    Flow open(Request request) {
-        var flow = new Flow();
+    DocumentQueryFlow open(Request request) {
+        var flow = new DocumentQueryFlow();
         String question = request.question() == null ? "" : request.question().strip();
         int topK = request.topK() == null ? 5 : request.topK();
         if (question.isBlank() || question.length() > 1000 || question.indexOf(0) >= 0 || topK < 1 || topK > 8) {
@@ -75,7 +74,7 @@ class QueryCandidates {
     }
 
     /** The linked issue must be readable; reads the active pipeline. The Service took the lock and the session. */
-    void start(Flow flow, SessionContext session) {
+    void start(DocumentQueryFlow flow, SessionContext session) {
         flow.session = session;
         if (flow.issueId != null) {
             var read = authorization.checkRead(flow.session, flow.issueId, "ISSUE");
@@ -87,7 +86,7 @@ class QueryCandidates {
         if (flow.pipeline == null) flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
     }
 
-    void retrieve(Flow flow, SessionCheck recheck) {
+    void retrieve(DocumentQueryFlow flow, SessionCheck recheck) {
         if (flow.early != null) return;
         commands.lockOrganizationForQuery(flow.session.organizationId());
         var pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);

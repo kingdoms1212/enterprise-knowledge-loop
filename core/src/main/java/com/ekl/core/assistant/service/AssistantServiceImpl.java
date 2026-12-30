@@ -3,6 +3,8 @@
 // [S090] 2026-12-30 도우미가 다른 영역(이슈·검색)을 BLO로 조합: 도구는 각자 짧은 트랜잭션, 승인은 같은 트랜잭션
 package com.ekl.core.assistant.service;
 
+import com.ekl.core.assistant.blo.AssistantRunProgress;
+import com.ekl.core.assistant.blo.AssistantTools;
 import java.util.List;
 import java.util.UUID;
 
@@ -109,14 +111,14 @@ class AssistantServiceImpl implements AssistantService {
         }
     }
 
-    private Assistant.Run stop(AssistantBlo.Run run, String state, String reason, String tool) {
+    private Assistant.Run stop(AssistantRunProgress run, String state, String reason, String tool) {
         if (run.steps() < AssistantBlo.MAX_STEPS) {
             transaction.executeWithoutResult(status -> blo.record(run, "STOP", tool, null, reason, List.of(), List.of(), 0));
         }
         return conclude(run, state, reason, null);
     }
 
-    private Assistant.Run conclude(AssistantBlo.Run run, String state, String reason,
+    private Assistant.Run conclude(AssistantRunProgress run, String state, String reason,
                                    com.ekl.core.ai.AssistantPort.Proposal proposal) {
         return transaction.execute(status -> {
             blo.conclude(run, state, reason, proposal);
@@ -135,9 +137,9 @@ class AssistantServiceImpl implements AssistantService {
      * The read-only tools, run as the runner: each its own short transaction that checks permissions again, and the
      * search keeps every model call (embedding, rerank) outside a transaction, like a question on the search screen.
      */
-    private AssistantBlo.Tools tools(RequestActor actor) {
+    private AssistantTools tools(RequestActor actor) {
         SessionCheck recheck = () -> sessions.current(actor.sessionId(), actor.accountId());
-        return new AssistantBlo.Tools() {
+        return new AssistantTools() {
             @Override
             public List<DocumentQuery.Found> search(String question, int size) {
                 take(actor);

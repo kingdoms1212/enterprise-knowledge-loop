@@ -3,6 +3,7 @@
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 평가 화면·관문 실행에 쓰는 읽기 전용 QueryDao(쓰기는 EvalSetDao·EvalRunDao)
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -16,16 +17,12 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.Evaluation;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements EvaluationDao {
-    /** An evaluation set (system table: no organization column, no row version). */
-    record SetRow(UUID id, String task, String split, int version) {
-    }
+class EvaluationQueryDaoImpl extends QueryDao implements EvaluationQueryDao {
     /**
      * Content the active index serves today: published documents and active knowledge versions that have an active
      * index revision. A candidate pipeline must cover all of it, so nothing searchable disappears after a switch.
@@ -43,16 +40,14 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
               join iam.resource_policies p on p.resource_id = v.id and p.organization_id = k.organization_id and not p.blocked
              where k.organization_id = :org and k.active_index_revision_id is not null
             """;
-    private final JdbcClient jdbc;
 
-    EvaluationDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("eval.eval_sets", SetRow.class).open().organization(null).version(null));
-        this.jdbc = jdbc;
+    EvaluationQueryDaoImpl(JdbcClient jdbc) {
+        super(jdbc);
     }
 
     @Override
     public Optional<UUID> user(UUID organization, String employeeNo) {
-        return jdbc.sql("""
+        return sql("""
                 select distinct u.id from iam.users u
                   join iam.employments e on e.person_id = u.person_id and e.organization_id = u.organization_id
                  where u.organization_id = :org and e.employee_no = :no and u.active and u.deactivated_at is null
@@ -62,7 +57,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
     @Override
     public Map<String, List<UUID>> sourcesByTitle(UUID organization, Collection<String> titles) {
         var found = new LinkedHashMap<String, List<UUID>>();
-        jdbc.sql("select title, array_agg(resource order by resource) from (" + PUBLISHED + """
+        sql("select title, array_agg(resource order by resource) from (" + PUBLISHED + """
                 ) published where title in (select unnest(cast(:titles as text[]))) group by title
                 """).param("org", organization).param("titles", titles.toArray(String[]::new))
                 .query((row, i) -> {
@@ -74,7 +69,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
 
     @Override
     public Optional<Evaluation.SetSummary> set(String task, String split, int version) {
-        return jdbc.sql("""
+        return sql("""
                 select s.id, s.task, s.split, s.version, (select count(*) from eval.eval_items i where i.eval_set_id = s.id)
                   from eval.eval_sets s where s.task = :task and s.split = :split and s.version = :version
                 """).param("task", task).param("split", split).param("version", version)
@@ -83,47 +78,16 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
     }
 
     @Override
-    public Optional<byte[]> setHash(UUID set) {
-        return jdbc.sql("select fixtures_hash from eval.eval_sets where id = :id").param("id", set).query(byte[].class).optional();
-    }
-
-    @Override
     public List<String> groupsInOtherSplit(Collection<String> groups, String split) {
-        return jdbc.sql("""
+        return sql("""
                 select distinct i.group_key from eval.eval_items i join eval.eval_sets s on s.id = i.eval_set_id
                  where s.split <> :split and i.group_key in (select unnest(cast(:groups as text[])))
                 """).param("split", split).param("groups", groups.toArray(String[]::new)).query(String.class).list();
     }
 
     @Override
-    public UUID insertSet(String task, String split, int version, byte[] hash) {
-        return jdbc.sql("""
-                insert into eval.eval_sets (task, split, version, fixtures_hash) values (:task, :split, :version, :hash)
-                returning id
-                """).param("task", task).param("split", split).param("version", version).param("hash", hash)
-                .query(UUID.class).single();
-    }
-
-    @Override
-    public UUID insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer) {
-        return jdbc.sql("""
-                insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
-                    forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
-                values (:set, :group, :question, :subject, to_jsonb(cast(:expected as text[])),
-                    to_jsonb(cast(:forbidden as text[])), :status, :reviewer, :canary, :type, :department)
-                returning id
-                """).param("set", set).param("group", item.group()).param("question", item.question())
-                .param("subject", item.subject())
-                .param("expected", item.expected().stream().map(UUID::toString).toArray(String[]::new))
-                .param("forbidden", item.forbidden().stream().map(UUID::toString).toArray(String[]::new))
-                .param("status", expectedStatus).param("reviewer", reviewer).param("canary", item.canary())
-                .param("type", item.expectedType()).param("department", item.expectedDepartment())
-                .query(UUID.class).single();
-    }
-
-    @Override
     public List<Evaluation.FeedbackCandidate> feedbackCandidates(UUID organization) {
-        return jdbc.sql("""
+        return sql("""
                 select f.id, f.rating, f.reason_code, f.reason, f.created_at,
                        coalesce((select e.employee_no from iam.employments e where e.person_id = u.person_id
                                    and e.organization_id = u.organization_id order by e.valid_from desc limit 1), '')
@@ -143,7 +107,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
 
     @Override
     public Optional<Map.Entry<UUID, Boolean>> answerFeedback(UUID organization, UUID feedback) {
-        return jdbc.sql("""
+        return sql("""
                 select f.author_id, exists (select 1 from eval.eval_item_sources s where s.feedback_id = f.id)
                   from ops.feedback f join ops.rag_requests r on r.id = f.rag_request_id and r.organization_id = :org
                  where f.id = :id and f.target_kind = 'ANSWER'
@@ -152,42 +116,9 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
     }
 
     @Override
-    public void lockDevSets() {
-        jdbc.sql("select pg_advisory_xact_lock(hashtextextended('eval-dev-sets', 0))").query((row, i) -> 1).list();
-    }
-
-    @Override
-    public int maxVersion(String task, String split) {
-        return jdbc.sql("select coalesce(max(version), 0) from eval.eval_sets where task = :task and split = :split")
-                .param("task", task).param("split", split).query(Integer.class).single();
-    }
-
-    @Override
-    public void copyItem(UUID item, UUID set) {
-        var copy = jdbc.sql("""
-                insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
-                    forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
-                select :set, group_key, question, access_subject, expected_sources, forbidden_sources, expected_status,
-                       reviewed_by, attack_canary, expected_type, expected_department_id
-                  from eval.eval_items where id = :item
-                returning id
-                """).param("set", set).param("item", item).query(UUID.class).single();
-        jdbc.sql("""
-                insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by, approved_at)
-                select :copy, feedback_id, approved_by, approved_at from eval.eval_item_sources where eval_item_id = :item
-                """).param("copy", copy).param("item", item).update();
-    }
-
-    @Override
-    public void insertItemSource(UUID item, UUID feedback, UUID approver) {
-        jdbc.sql("insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by) values (:item, :feedback, :by)")
-                .param("item", item).param("feedback", feedback).param("by", approver).update();
-    }
-
-    @Override
     public List<Evaluation.SetSummary> sets(UUID organization) {
         // Sets carry no organization; one belongs to the organization whose users its items are asked as.
-        return jdbc.sql("""
+        return sql("""
                 select s.id, s.task, s.split, s.version, count(i.id)
                   from eval.eval_sets s join eval.eval_items i on i.eval_set_id = s.id
                   join iam.users u on u.id = i.access_subject and u.organization_id = :org
@@ -199,7 +130,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
 
     @Override
     public List<Evaluation.Item> items(UUID set, UUID organization) {
-        return jdbc.sql("""
+        return sql("""
                 select i.id, i.group_key, i.question, i.access_subject,
                        array(select cast(x as uuid) from jsonb_array_elements_text(i.expected_sources) x),
                        array(select cast(x as uuid) from jsonb_array_elements_text(i.forbidden_sources) x),
@@ -215,7 +146,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
 
     @Override
     public Optional<SessionContext> subject(UUID organization, UUID user) {
-        return jdbc.sql("""
+        return sql("""
                 select u.id, e.id, e.employee_no, u.display_name, a.id
                   from iam.users u
                   join iam.employments e on e.person_id = u.person_id and e.organization_id = u.organization_id
@@ -231,7 +162,7 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
 
     @Override
     public List<Evaluation.Coverage> coverage(UUID organization) {
-        return jdbc.sql("with published as (" + PUBLISHED + """
+        return sql("with published as (" + PUBLISHED + """
                 )
                 select pv.id, count(distinct pub.resource),
                        count(distinct pub.resource) filter (where i.keyword_state = 'READY'),
@@ -250,19 +181,10 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
     }
 
     @Override
-    public UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy, String triagePrompt) {
-        return jdbc.sql("""
-                insert into eval.eval_runs (eval_set_id, pipeline_version_id, environment_json, started_by, triage_prompt_id)
-                values (:set, :pipeline, cast(:environment as jsonb), :by, :prompt) returning id
-                """).param("set", set).param("pipeline", pipeline).param("environment", environment).param("by", startedBy)
-                .param("prompt", triagePrompt).query(UUID.class).single();
-    }
-
-    @Override
     public java.util.Map<String, List<UUID>> departmentsByName(UUID organization, java.util.Collection<String> names) {
         if (names.isEmpty()) return java.util.Map.of();
         var found = new java.util.LinkedHashMap<String, List<UUID>>();
-        jdbc.sql("select name, id from iam.departments where organization_id = :org and active and name in (:names)")
+        sql("select name, id from iam.departments where organization_id = :org and active and name in (:names)")
                 .param("org", organization).param("names", names)
                 .query((row, i) -> java.util.Map.entry(row.getString(1), row.getObject(2, UUID.class))).list()
                 .forEach(entry -> found.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
@@ -270,21 +192,11 @@ class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements Eva
     }
 
     @Override
-    public List<com.ekl.core.issue.dao.IssueIntakeJobDao.Department> departments(UUID organization, int limit) {
-        return jdbc.sql("select id, name, duty from iam.departments where organization_id = :org and active order by name, id limit :limit")
+    public List<com.ekl.core.issue.IssueIntakeJobDepartment> departments(UUID organization, int limit) {
+        return sql("select id, name, duty from iam.departments where organization_id = :org and active order by name, id limit :limit")
                 .param("org", organization).param("limit", limit)
-                .query((row, i) -> new com.ekl.core.issue.dao.IssueIntakeJobDao.Department(row.getObject(1, UUID.class),
+                .query((row, i) -> new com.ekl.core.issue.IssueIntakeJobDepartment(row.getObject(1, UUID.class),
                         row.getString(2), row.getString(3))).list();
     }
 
-    @Override
-    public void finishRun(UUID run, String verdict, String metrics, String criteria, int leaks, boolean securityPassed) {
-        jdbc.sql("""
-                update eval.eval_runs set verdict = :verdict, metrics = cast(:metrics as jsonb),
-                       gate_criteria = cast(:criteria as jsonb), acl_leak_count = :leaks, security_passed = :security,
-                       finished_at = now()
-                 where id = :id and verdict = 'PENDING'
-                """).param("id", run).param("verdict", verdict).param("metrics", metrics).param("criteria", criteria)
-                .param("leaks", leaks).param("security", securityPassed).update();
-    }
 }

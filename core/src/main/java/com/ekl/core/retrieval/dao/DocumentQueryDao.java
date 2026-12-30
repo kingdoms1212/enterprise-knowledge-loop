@@ -9,6 +9,7 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 package com.ekl.core.retrieval.dao;
 
+import com.ekl.core.retrieval.DocumentNeighbor;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -39,15 +40,12 @@ public interface DocumentQueryDao {
     /** [S083] The live index revisions of one resource that pass the search filter (empty when it cannot be read). */
     List<UUID> eligibleRevisions(SearchFilter filter, UUID resource);
 
-    /** [S083] A chunk of the same index revision and ACL as a sent chunk, with its distance from it. */
-    record Neighbor(UUID hit, UUID chunk, int ordinal, int distance, String text) {
-    }
 
     /**
      * [S083] For each given chunk, the chunks of the same revision and ACL within {@code chars} characters of it,
      * nearest first (the chunk itself at distance 0).
      */
-    List<Neighbor> neighbors(List<UUID> chunks, int chars);
+    List<DocumentNeighbor> neighbors(List<UUID> chunks, int chars);
 
     /** [S083] Category of each document version: the confirmed category of its document, else the AI suggestion. */
     java.util.Map<UUID, String> documentCategories(List<UUID> versions);

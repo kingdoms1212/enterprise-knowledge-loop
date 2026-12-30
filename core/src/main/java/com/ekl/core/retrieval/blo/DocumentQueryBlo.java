@@ -27,59 +27,34 @@ import com.ekl.core.retrieval.DocumentQuery.Trace;
  * lock and a connection only for its own SQL, never while a model answers.
  */
 public interface DocumentQueryBlo {
-    /**
-     * The state of one question between its phases. Only this package reads it; a phase does nothing once an early
-     * response (no pipeline, no evidence, permission changed) is set.
-     */
-    final class Flow {
-        final UUID id = UUID.randomUUID();
-        final long started = System.nanoTime();
-        final Trace trace = new Trace();
-        SessionContext session;
-        Pipeline pipeline;
-        UUID issueId;
-        String question;
-        int topK;
-        String vector;
-        String keywords;
-        SearchFilter filter;
-        List<Hit> retrieved = List.of();
-        List<Hit> reranked;
-        boolean allFiltered;
-        String config;
-        Response early;
-
-        public Flow() {
-        }
-    }
 
     /** Checks the question (400) before the session or any lock. */
-    Flow open(Request request);
+    DocumentQueryFlow open(Request request);
 
     /**
      * The linked issue and the active pipeline (tx). The Service takes the organization's query lock and the session
      * first, in that order.
      */
-    void start(Flow flow, SessionContext session);
+    void start(DocumentQueryFlow flow, SessionContext session);
 
     /** Question vector and keywords from the embedding and morpheme models (no tx, lock or connection). */
-    void understand(Flow flow);
+    void understand(DocumentQueryFlow flow);
 
     /**
      * Permission filter, search and graph candidates, then the per-hit check before any text goes to the reranker (tx).
      * Run again after {@link #select} reports a policy change.
      */
-    void retrieve(Flow flow, SessionCheck recheck);
+    void retrieve(DocumentQueryFlow flow, SessionCheck recheck);
 
     /** Orders the candidates with the rerank model (no tx, lock or connection). */
-    void rerank(Flow flow);
+    void rerank(DocumentQueryFlow flow);
 
     /**
      * Picks the context and checks permissions again (tx). Returns null, without an answer, when the organization's
      * policy epoch moved since {@link #retrieve} and {@code retry} is true: the caller searches once more with the new
      * permissions. Without a retry the per-hit check decides alone.
      */
-    com.ekl.core.retrieval.DocumentQuery.Prepared select(Flow flow, boolean retry, SessionCheck recheck);
+    com.ekl.core.retrieval.DocumentQuery.Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck);
 
     /** Generation phase: calls the model with no transaction, lock or connection held. Null when nothing is sent. */
     com.ekl.core.retrieval.DocumentQuery.Generation generate(com.ekl.core.retrieval.DocumentQuery.Prepared prepared);
@@ -99,7 +74,7 @@ public interface DocumentQueryBlo {
      * permissions are checked again, with no generation and no request record. Empty when nothing was found; null
      * when the runner's session or a hit's permission changed since the search, so the assistant stops.
      */
-    List<com.ekl.core.retrieval.DocumentQuery.Found> found(Flow flow, SessionCheck recheck);
+    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck);
 
     /**
      * [S083] The VOC assistant's follow_relation tool (tx): resources the knowledge graph links to one the runner can

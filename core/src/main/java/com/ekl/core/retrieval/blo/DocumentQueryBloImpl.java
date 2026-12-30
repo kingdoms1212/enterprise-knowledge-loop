@@ -66,32 +66,32 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public Flow open(Request request) {
+    public DocumentQueryFlow open(Request request) {
         return candidates.open(request);
     }
 
     @Override
-    public void start(Flow flow, SessionContext session) {
+    public void start(DocumentQueryFlow flow, SessionContext session) {
         candidates.start(flow, session);
     }
 
     @Override
-    public void understand(Flow flow) {
+    public void understand(DocumentQueryFlow flow) {
         models.understand(flow);
     }
 
     @Override
-    public void retrieve(Flow flow, SessionCheck recheck) {
+    public void retrieve(DocumentQueryFlow flow, SessionCheck recheck) {
         candidates.retrieve(flow, recheck);
     }
 
     @Override
-    public void rerank(Flow flow) {
+    public void rerank(DocumentQueryFlow flow) {
         models.rerank(flow);
     }
 
     @Override
-    public Prepared select(Flow flow, boolean retry, SessionCheck recheck) {
+    public Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck) {
         return selection.select(flow, retry, recheck);
     }
 
@@ -106,7 +106,7 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(Flow flow, SessionCheck recheck) {
+    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck) {
         return finish.found(flow, recheck);
     }
 

@@ -11,8 +11,10 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S061] 2026-12-10 GraphRAG: 권한 필터를 통과한 출처의 엔티티·관계만 따라가는 그래프 확장
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
+// [S091] 2026-12-30 표 소유: Base 밖 예외(권한 조건 검색), 검색 기록 표 4개의 소유를 @OwnsTables로 밝힘
 package com.ekl.core.retrieval.dao;
 
+import com.ekl.core.retrieval.DocumentNeighbor;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -32,12 +34,14 @@ import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import com.ekl.framework.dao.OwnsTables;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 @Repository
+@OwnsTables({"ops.rag_requests", "ops.rag_request_acls", "ops.rag_request_paths", "ops.rag_request_sources"})
 class DocumentQueryDaoImpl implements DocumentQueryDao {
     /** Retrieval configurations recorded per request (hashes of these labels go to ops.rag_requests). */
     private static final Map<String, byte[]> CONFIGS = Map.of(
@@ -274,7 +278,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
     }
 
     @Override
-    public List<Neighbor> neighbors(List<UUID> chunks, int chars) {
+    public List<DocumentNeighbor> neighbors(List<UUID> chunks, int chars) {
         return jdbc.sql("""
                 with hit as (
                     select h.id, h.index_revision_id, h.acl_id, h.ordinal from knowledge.chunks h
@@ -289,7 +293,7 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 select hit_id, id, ordinal, distance, text from near where before <= :chars
                  order by hit_id, distance, ordinal
                 """).param("chunks", chunks.toArray(UUID[]::new)).param("chars", chars)
-                .query((row, i) -> new Neighbor(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
+                .query((row, i) -> new DocumentNeighbor(row.getObject(1, UUID.class), row.getObject(2, UUID.class),
                         row.getInt(3), row.getInt(4), row.getString(5))).list();
     }
 

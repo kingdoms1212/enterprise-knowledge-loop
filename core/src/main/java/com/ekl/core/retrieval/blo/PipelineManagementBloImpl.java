@@ -9,13 +9,19 @@ package com.ekl.core.retrieval.blo;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.common.support.dao.OutboxDao;
+import com.ekl.common.organization.dao.DirectoryDao;
+import com.ekl.common.document.dao.DocumentDao;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.PipelineManagement;
-import com.ekl.core.retrieval.dao.EvaluationDao;
+import com.ekl.core.retrieval.dao.EvaluationQueryDao;
 import com.ekl.core.retrieval.dao.PipelineManagementDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -26,10 +32,21 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
     private final PipelineManagementDao dao;
-    private final EvaluationDao evaluation;
+    private final EvaluationQueryDao evaluation;
+    private final OutboxDao jobs;
+    private final DocumentDao documents;
+    private final KnowledgeDao knowledge;
+    private final DirectoryDao directory;
+    private final AuditDao audit;
 
     PipelineManagementBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                              PipelineManagementDao dao, EvaluationDao evaluation) {
+                              PipelineManagementDao dao, EvaluationQueryDao evaluation, OutboxDao jobs, DocumentDao documents,
+                              KnowledgeDao knowledge, DirectoryDao directory, AuditDao audit) {
+        this.jobs = jobs;
+        this.documents = documents;
+        this.knowledge = knowledge;
+        this.directory = directory;
+        this.audit = audit;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -61,8 +78,9 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
             var transition = dao.switchTo(session, version, previous, input.run(), reason);
             // An index the new pipeline already built (and was evaluated on) becomes active at once; only content
             // it does not cover yet, or that changed since, is reindexed.
-            dao.adoptPipelineIndex(org, version);
-            dao.enqueueReindex(session);
+            documents.adoptPipelineIndex(org, version);
+            knowledge.adoptPipelineIndex(org, version);
+            jobs.enqueuePipelineReindex(session);
             return new CommandResult(transition, null, null);
         });
     }
@@ -76,7 +94,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                 CommandRules.digest(version), 202, () -> {
                     if (version.equals(dao.active(org).orElse(null)) || dao.versions().stream().noneMatch(v -> v.id().equals(version)
                             && "PGVECTOR_FTS".equals(v.backend()))) throw conflict();
-                    dao.enqueueCandidateIndex(session, version);
+                    jobs.enqueueCandidateIndex(session, version);
                     return new CommandResult(version, null, null);
                 });
     }
@@ -104,7 +122,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                     if (!Objects.equals(previous, input.expectedActive()) || prompt.equals(previous)) throw conflict();
                     if (rollback ? input.run() != null || !dao.wasTriageActivated(org, prompt)
                             : input.run() == null || !dao.hasTriageGate(org, prompt, input.run())) throw conflict();
-                    return new CommandResult(dao.switchTriage(session, prompt, previous, input.run(), reason), null, null);
+                    return new CommandResult(switchTriage(session, prompt, previous, input.run(), reason), null, null);
                 });
     }
 
@@ -125,7 +143,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
             var previous = dao.activeTriagePrompt(org).orElse(null);
             // Already on the rule, or somebody switched since the caller looked.
             if (previous == null || !previous.equals(input.expectedActive())) throw conflict();
-            return new CommandResult(dao.switchTriage(session, null, previous, null, reason), null, null);
+            return new CommandResult(switchTriage(session, null, previous, null, reason), null, null);
         });
     }
 
@@ -144,7 +162,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
         commands.lockOrganization(org);
         return commands.once(session, "PUT /triage-departments/" + department + "/duty", key,
                 CommandRules.digest(duty, reason), 200, () -> {
-                    if (!dao.setDuty(org, department, duty)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    if (!directory.setDuty(org, department, duty)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
                     return new CommandResult(department, null, null);
                 });
     }
@@ -156,5 +174,15 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
 
     private ResponseStatusException conflict() {
         return new ResponseStatusException(HttpStatus.CONFLICT);
+    }
+
+    /** [S075] Every change of the triage method is also an audit event (who, from what to what, why). */
+    private UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason) {
+        var kind = prompt == null ? "RULES" : run == null ? "ROLLBACK" : "ACTIVATE";
+        var id = dao.switchTriage(session, prompt, previous, run, reason);
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "TRIAGE_METHOD_CHANGE",
+                "TRIAGE_PROMPT_ACTIVATION", id).reason(kind).after("prompt", prompt, "previous", previous,
+                "gate_eval_run_id", run, "reason", reason));
+        return id;
     }
 }

@@ -39,7 +39,6 @@ import com.ekl.core.retrieval.InternalLinks;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
-import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.beans.factory.annotation.Value;
@@ -126,7 +125,7 @@ class QueryFinish {
     }
 
     /** [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). */
-    List<com.ekl.core.retrieval.DocumentQuery.Found> found(Flow flow, SessionCheck recheck) {
+    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck) {
         if (flow.early != null) return "DENIED".equals(flow.early.status()) ? null : List.of();
         commands.lockOrganizationForQuery(flow.session.organizationId());
         var hits = flow.reranked != null ? flow.reranked : flow.vector == null

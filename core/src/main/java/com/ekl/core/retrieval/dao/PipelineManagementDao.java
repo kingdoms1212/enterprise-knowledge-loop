@@ -18,11 +18,6 @@ public interface PipelineManagementDao {
     boolean hasGate(UUID organization, UUID version, UUID run);
     boolean wasActivated(UUID organization, UUID version);
     UUID switchTo(SessionContext session, UUID version, UUID previous, UUID run, String reason);
-    void enqueueReindex(SessionContext session);
-    /** Index jobs that build revisions with a candidate pipeline next to the active index (never published). */
-    void enqueueCandidateIndex(SessionContext session, UUID version);
-    /** Makes ready revisions of the now active pipeline the active index of every resource they still match. */
-    void adoptPipelineIndex(UUID organization, UUID version);
     // [S071] 2026-12-28 분류 프롬프트 활성화·롤백
     Optional<String> activeTriagePrompt(UUID organization);
     List<PipelineManagement.TriageHistory> triageHistory(UUID organization);
@@ -30,6 +25,4 @@ public interface PipelineManagementDao {
     boolean wasTriageActivated(UUID organization, String prompt);
     UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason);
     List<PipelineManagement.TriageDepartment> triageDepartments(UUID organization);
-    /** Sets what an active department of the organization does; false when there is no such department. */
-    boolean setDuty(UUID organization, UUID department, String duty);
 }

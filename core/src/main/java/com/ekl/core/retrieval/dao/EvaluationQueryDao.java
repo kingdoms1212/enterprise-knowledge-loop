@@ -12,36 +12,24 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.Evaluation;
 
-public interface EvaluationDao {
+public interface EvaluationQueryDao {
     Optional<UUID> user(UUID organization, String employeeNo);
     /** Published documents and active knowledge versions of the organization with exactly this title. */
     Map<String, List<UUID>> sourcesByTitle(UUID organization, Collection<String> titles);
     Optional<Evaluation.SetSummary> set(String task, String split, int version);
-    Optional<byte[]> setHash(UUID set);
     /** Group keys already used by a set of the other split (DEV and HOLDOUT must never share a group). */
     List<String> groupsInOtherSplit(Collection<String> groups, String split);
-    UUID insertSet(String task, String split, int version, byte[] hash);
-    UUID insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer);
     /** Answer feedback of the organization, newest first, with whether it already became an evaluation item. */
     List<Evaluation.FeedbackCandidate> feedbackCandidates(UUID organization);
     /** Author of answer feedback in the organization, and whether it was promoted already. */
     Optional<Map.Entry<UUID, Boolean>> answerFeedback(UUID organization, UUID feedback);
-    /** Serializes promotions: each one writes the next DEV version. */
-    void lockDevSets();
-    int maxVersion(String task, String split);
-    /** Copies one item into another set with the feedback it was promoted from, keeping the original approver. */
-    void copyItem(UUID item, UUID set);
-    void insertItemSource(UUID item, UUID feedback, UUID approver);
     List<Evaluation.SetSummary> sets(UUID organization);
     List<Evaluation.Item> items(UUID set, UUID organization);
     /** The evaluation subject as a session: the user's first active assignment, like a login would pick it. */
     Optional<SessionContext> subject(UUID organization, UUID user);
     List<Evaluation.Coverage> coverage(UUID organization);
-    /** triagePrompt: the triage prompt a CLASSIFY run measures, null for other runs. */
-    UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy, String triagePrompt);
     /** Active departments of the organization by name; a name may match several. */
     java.util.Map<String, List<UUID>> departmentsByName(UUID organization, java.util.Collection<String> names);
     /** The candidate list triage sends to the model, in the same order as the intake job. */
-    List<com.ekl.core.issue.dao.IssueIntakeJobDao.Department> departments(UUID organization, int limit);
-    void finishRun(UUID run, String verdict, String metrics, String criteria, int leaks, boolean securityPassed);
+    List<com.ekl.core.issue.IssueIntakeJobDepartment> departments(UUID organization, int limit);
 }

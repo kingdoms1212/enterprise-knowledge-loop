@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속
+// [S091] 2026-12-30 표 소유: 검색 조각 읽기만 하는 QueryDao(조각 쓰기는 DocumentIndexDao)
 package com.ekl.core.retrieval.dao;
 
 import java.util.Map;
@@ -9,16 +10,12 @@ import java.util.UUID;
 import com.ekl.common.acl.ResourceSearchScope;
 
 import com.ekl.core.retrieval.KeywordHit;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class RetrievalDaoImpl extends BaseDao<RetrievalDaoImpl.ChunkRow> implements RetrievalDao {
-    /** Index rows derived from a published resource; permission is checked through the resource's policy. */
-    record ChunkRow(UUID id, UUID indexRevisionId, int ordinal, String text, UUID aclId) {
-    }
+class RetrievalDaoImpl extends QueryDao implements RetrievalDao {
 
     private static final String SQL = """
             select s.chunk_id, coalesce(s.document_version_id, s.knowledge_version_id) as version_id,
@@ -36,7 +33,7 @@ class RetrievalDaoImpl extends BaseDao<RetrievalDaoImpl.ChunkRow> implements Ret
             """;
 
     RetrievalDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.chunks", ChunkRow.class).open().organization(null).version(null));
+        super(jdbc);
     }
 
     @Override

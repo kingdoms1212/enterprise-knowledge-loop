@@ -37,7 +37,6 @@ import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.TextEmbedding;
-import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -93,7 +92,7 @@ class QueryModelCalls {
      * search, shown to the user as degraded. The embedding call alone can take up to 20 seconds, which is why it no
      * longer runs inside the search transaction.
      */
-    void understand(Flow flow) {
+    void understand(DocumentQueryFlow flow) {
         if (flow.early != null) return;
         flow.trace.stage("start");
         flow.vector = vector(flow.pipeline, flow.question);
@@ -101,7 +100,7 @@ class QueryModelCalls {
         flow.trace.stage("embed");
     }
 
-    void rerank(Flow flow) {
+    void rerank(DocumentQueryFlow flow) {
         if (flow.early != null) return;
         flow.reranked = flow.vector == null ? null
                 : modelRerank(flow.pipeline.reranker(), flow.question, flow.retrieved, flow.topK, flow.trace);

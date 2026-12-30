@@ -12,7 +12,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionCheck;
-import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
+import com.ekl.core.retrieval.blo.DocumentQueryFlow;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -76,7 +76,7 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
      * The question is checked first (400), then the organization's query lock is taken with the session the request
      * carried (or the stored one), and the session is read again under the lock, as before the split.
      */
-    private Flow start(RequestActor actor, Request request) {
+    private DocumentQueryFlow start(RequestActor actor, Request request) {
         var flow = blo.open(request);
         var entry = actor.context() != null ? actor.context() : sessions.current(actor);
         commands.lockOrganizationForQuery(entry.organizationId());

@@ -4,12 +4,14 @@
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 사용 중 파이프라인·전환 이력·분류 방식 이력의 소유 DAO(대기열은 OutboxDao, 현재 색인은 DocumentDao·KnowledgeDao, 부서 담당은 DirectoryDao, 감사는 AuditDao)
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.core.retrieval.ActivePipeline;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.PipelineManagement;
@@ -19,14 +21,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class PipelineManagementDaoImpl extends BaseDao<PipelineManagementDaoImpl.ActiveRow> implements PipelineManagementDao {
-    /** The organization's active pipeline (one row per organization). */
-    record ActiveRow(UUID organizationId, UUID pipelineVersionId, UUID activationId) {
-    }
+class PipelineManagementDaoImpl extends BaseDao<ActivePipeline> implements PipelineManagementDao {
     private final JdbcClient jdbc;
 
     PipelineManagementDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("ops.active_pipeline", ActiveRow.class).open().id(null).version(null));
+        super(jdbc, Table.of("ops.active_pipeline", ActivePipeline.class).open().id(null).version(null)
+                .owns("ops.pipeline_activations", "ops.triage_prompt_activations"));
         this.jdbc = jdbc;
     }
 
@@ -105,84 +105,6 @@ class PipelineManagementDaoImpl extends BaseDao<PipelineManagementDaoImpl.Active
         return event;
     }
 
-    @Override
-    public void enqueueReindex(SessionContext session) {
-        // Content whose active revision already comes from the active pipeline and still matches (adopted from a
-        // candidate index) needs no reindex.
-        jdbc.sql("""
-                with published as (
-                    select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'PipelineDocumentReindex' as event
-                      from iam.secured_resources r join intake.documents d on d.id = r.id
-                     where r.organization_id = :org and d.disposed_at is null and d.published_version_id is not null
-                       and not exists (select 1 from knowledge.index_revisions i
-                                         join iam.resource_policies p on p.resource_id = d.id
-                                         join ops.active_pipeline a on a.organization_id = r.organization_id
-                                        where i.id = d.active_index_revision_id and i.pipeline_version_id = a.pipeline_version_id
-                                          and i.document_version_id = d.published_version_id
-                                          and i.policy_revision = p.policy_revision)
-                    union all
-                    select 'KNOWLEDGE_VERSION', r.id, r.id, 'PipelineKnowledgeReindex'
-                      from iam.secured_resources r join knowledge.knowledge_versions v on v.id = r.id
-                     where r.organization_id = :org and v.state = 'PUBLISHED'
-                       and not exists (select 1 from knowledge.knowledge k
-                                         join knowledge.index_revisions i on i.id = k.active_index_revision_id
-                                         join iam.resource_policies p on p.resource_id = v.id
-                                         join ops.active_pipeline a on a.organization_id = r.organization_id
-                                        where k.active_version_id = v.id and i.version_id = v.id
-                                          and i.pipeline_version_id = a.pipeline_version_id
-                                          and i.policy_revision = p.policy_revision)
-                )
-                insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
-                select p.kind, p.resource, coalesce((select max(o.aggregate_revision) from ops.outbox o
-                  where o.aggregate_type = p.kind and o.aggregate_id = p.resource and o.event_type = p.event), -1) + 1,
-                  p.event, jsonb_build_object('version_id', p.version, 'actor_id', cast(:actor as uuid))
-                from published p on conflict do nothing
-                """).param("org", session.organizationId()).param("actor", session.accountId()).update();
-    }
-
-    @Override
-    public void enqueueCandidateIndex(SessionContext session, UUID version) {
-        // What the active index serves today; the candidate must cover the same content (see EvaluationDao.coverage).
-        jdbc.sql("""
-                with published as (
-                    select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'CandidateDocumentIndex' as event
-                      from iam.secured_resources r join intake.documents d on d.id = r.id
-                     where r.organization_id = :org and d.disposed_at is null and d.published_version_id is not null
-                       and d.active_index_revision_id is not null
-                    union all
-                    select 'KNOWLEDGE_VERSION', r.id, r.id, 'CandidateKnowledgeIndex'
-                      from iam.secured_resources r join knowledge.knowledge_versions v on v.id = r.id
-                      join knowledge.knowledge k on k.active_version_id = v.id
-                     where r.organization_id = :org and v.state = 'PUBLISHED' and k.active_index_revision_id is not null
-                )
-                insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
-                select p.kind, p.resource, coalesce((select max(o.aggregate_revision) from ops.outbox o
-                  where o.aggregate_type = p.kind and o.aggregate_id = p.resource and o.event_type = p.event), -1) + 1,
-                  p.event, jsonb_build_object('version_id', p.version, 'pipeline_id', cast(:pipeline as uuid),
-                                              'actor_id', cast(:actor as uuid))
-                from published p on conflict do nothing
-                """).param("org", session.organizationId()).param("actor", session.accountId()).param("pipeline", version)
-                .update();
-    }
-
-    @Override
-    public void adoptPipelineIndex(UUID organization, UUID version) {
-        jdbc.sql("""
-                update intake.documents d set active_index_revision_id = i.id
-                  from iam.secured_resources r, iam.resource_policies p, knowledge.index_revisions i
-                 where r.id = d.id and r.organization_id = :org and p.resource_id = d.id and d.disposed_at is null
-                   and i.document_id = d.id and i.document_version_id = d.published_version_id
-                   and i.pipeline_version_id = :version and i.superseded_at is null and i.keyword_state = 'READY'
-                   and i.policy_revision = p.policy_revision
-                """).param("org", organization).param("version", version).update();
-        jdbc.sql("""
-                update knowledge.knowledge k set active_index_revision_id = i.id
-                  from iam.resource_policies p, knowledge.index_revisions i
-                 where k.organization_id = :org and p.resource_id = k.active_version_id
-                   and i.version_id = k.active_version_id and i.pipeline_version_id = :version
-                   and i.superseded_at is null and i.keyword_state = 'READY' and i.policy_revision = p.policy_revision
-                """).param("org", organization).param("version", version).update();
-    }
 
     @Override
     public Optional<String> activeTriagePrompt(UUID organization) {
@@ -234,16 +156,6 @@ class PipelineManagementDaoImpl extends BaseDao<PipelineManagementDaoImpl.Active
                 """).param("org", session.organizationId()).param("prompt", prompt).param("previous", previous)
                 .param("kind", kind).param("run", run).param("reason", reason)
                 .param("actor", session.accountId()).query(UUID.class).single();
-        // [S075] Every change of the triage method is also an audit event (who, from what to what, why).
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
-                    decision, reason_code, after_meta)
-                values (:org, :actor, 'TRIAGE_METHOD_CHANGE', 'TRIAGE_PROMPT_ACTIVATION', :id, 'ALLOW', :kind,
-                    jsonb_build_object('prompt', cast(:prompt as text), 'previous', cast(:previous as text),
-                        'gate_eval_run_id', cast(:run as uuid), 'reason', cast(:reason as text)))
-                """).param("org", session.organizationId()).param("actor", session.accountId()).param("id", id)
-                .param("kind", kind).param("prompt", prompt).param("previous", previous).param("run", run)
-                .param("reason", reason).update();
         return id;
     }
 
@@ -255,9 +167,4 @@ class PipelineManagementDaoImpl extends BaseDao<PipelineManagementDaoImpl.Active
                         r.getObject(1, UUID.class), r.getString(2), r.getString(3))).list();
     }
 
-    @Override
-    public boolean setDuty(UUID organization, UUID department, String duty) {
-        return jdbc.sql("update iam.departments set duty = :duty where id = :id and organization_id = :org and active")
-                .param("duty", duty).param("id", department).param("org", organization).update() == 1;
-    }
 }

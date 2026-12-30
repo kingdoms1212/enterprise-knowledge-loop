@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 검색 기록 화면 조회만 하는 QueryDao(기록 쓰기는 DocumentQueryDao, 감사는 AuditDao)
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -12,18 +13,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.retrieval.RagTrace;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
-class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements RagTraceDao {
-    /** One recorded question; the trace screen is for pipeline managers, not filtered by READ. */
-    record RequestRow(UUID id, UUID organizationId, UUID actorId, String status) {
-    }
+class RagTraceDaoImpl extends QueryDao implements RagTraceDao {
     private static final String SUMMARY = """
             select r.id, r.created_at, u.display_name, r.status, r.outcome_reason, r.retrieval_config, r.latency_ms,
                    (select count(*) from ops.rag_request_sources s where s.request_id = r.id and s.stage = 'RETRIEVED'),
@@ -32,12 +29,10 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
                    (select count(*) from ops.rag_request_sources s where s.request_id = r.id and s.stage = 'CITED')
               from ops.rag_requests r join iam.users u on u.id = r.actor_id
             """;
-    private final JdbcClient jdbc;
     private final JsonMapper json;
 
     RagTraceDaoImpl(JdbcClient jdbc, JsonMapper json) {
-        super(jdbc, Table.of("ops.rag_requests", RequestRow.class).open().version(null));
-        this.jdbc = jdbc;
+        super(jdbc);
         this.json = json;
     }
 
@@ -49,7 +44,7 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
 
     @Override
     public List<RagTrace.Summary> recent(UUID organization, String status, int limit) {
-        return jdbc.sql(SUMMARY + """
+        return sql(SUMMARY + """
                  where r.organization_id = :org and (cast(:status as text) is null or r.status = :status)
                  order by r.created_at desc, r.id limit :limit
                 """).param("org", organization).param("status", status).param("limit", limit)
@@ -58,7 +53,7 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
 
     @Override
     public Optional<RagTrace.Detail> find(UUID organization, UUID id) {
-        return jdbc.sql("""
+        return sql("""
                 select s.*, p.code, r.policy_epoch, r.filter_acl_count, r.stage_ms::text, r.generation_mode, r.flags,
                        (r.token_usage ->> 'input_tokens')::integer, (r.token_usage ->> 'output_tokens')::integer
                   from (""" + SUMMARY + """
@@ -79,7 +74,7 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
     @Override
     public List<RagTrace.StoredSource> sources(UUID request) {
         // The resource of a chunk is the document or the knowledge version its index revision was built from.
-        return jdbc.sql("""
+        return sql("""
                 select s.stage, s.rank, s.score, s.keyword_rank, s.vector_rank, s.citation_key, c.id,
                        coalesce(i.document_id, i.version_id),
                        case when i.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end,
@@ -103,7 +98,7 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
     @Override
     public List<RagTrace.StoredPath> paths(UUID request) {
         // [S077] Resource of an index revision: the document or knowledge version it was built from (as in sources).
-        return jdbc.sql("""
+        return sql("""
                 select p.rank, coalesce(si.document_id, si.version_id),
                        case when si.document_id is not null then 'DOCUMENT' else 'KNOWLEDGE_VERSION' end,
                        coalesce(sd.title, sk.title), via.name,
@@ -142,12 +137,4 @@ class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements Rag
                 }).list();
     }
 
-    @Override
-    public void audit(UUID organization, UUID actor, UUID request) {
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
-                    decision, request_id)
-                values (:org, :actor, 'RAG_TRACE_VIEW', 'RAG_REQUEST', :request, 'ALLOW', :request)
-                """).param("org", organization).param("actor", actor).param("request", request).update();
-    }
 }

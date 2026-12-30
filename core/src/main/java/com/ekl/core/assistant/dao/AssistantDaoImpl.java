@@ -1,8 +1,13 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미 실행·단계·제안 기록
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 도우미 실행·단계·제안 표의 소유 DAO, T를 top-level 레코드로(감사는 AuditDao)
 package com.ekl.core.assistant.dao;
 
+import com.ekl.core.assistant.AssistantDepartment;
+import com.ekl.core.assistant.StepRow;
+import com.ekl.core.assistant.ProposalRow;
+import com.ekl.core.assistant.RunRow;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,6 +17,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.core.assistant.AssistantRun;
 
 import com.ekl.framework.session.SessionContext;
 import org.springframework.dao.DuplicateKeyException;
@@ -21,14 +27,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class AssistantDaoImpl extends BaseDao<AssistantDaoImpl.RunTable> implements AssistantDao {
-    /** One assistant run; only its starter sees it, so READ does not filter it. */
-    record RunTable(UUID id, UUID organizationId, UUID issueId, UUID actorAccountId, String state, int steps) {
-    }
+class AssistantDaoImpl extends BaseDao<AssistantRun> implements AssistantDao {
     private final JdbcClient jdbc;
 
     AssistantDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("ops.assistant_runs", RunTable.class).open().version(null));
+        super(jdbc, Table.of("ops.assistant_runs", AssistantRun.class).open().version(null)
+                .owns("ops.assistant_steps", "ops.assistant_proposals"));
         this.jdbc = jdbc;
     }
 
@@ -39,12 +43,12 @@ class AssistantDaoImpl extends BaseDao<AssistantDaoImpl.RunTable> implements Ass
     }
 
     @Override
-    public List<Department> departments(UUID organization, int limit) {
+    public List<AssistantDepartment> departments(UUID organization, int limit) {
         return jdbc.sql("""
                 select id, name, duty from iam.departments where organization_id = :org and active
                  order by name, id limit :limit
                 """).param("org", organization).param("limit", limit)
-                .query((rs, i) -> new Department(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3))).list();
+                .query((rs, i) -> new AssistantDepartment(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3))).list();
     }
 
     @Override
@@ -145,20 +149,6 @@ class AssistantDaoImpl extends BaseDao<AssistantDaoImpl.RunTable> implements Ass
                        decision_note = :note
                  where id = :id and state = 'PROPOSED'
                 """).param("id", id).param("state", state).param("actor", actor).param("note", note).update();
-    }
-
-    @Override
-    public void audit(SessionContext session, String action, String targetType, UUID target, String reason,
-                      String before, String after) {
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, actor_assignment_id, context_revision, action,
-                    target_type, target_resource_id, decision, reason_code, before_meta, after_meta)
-                values (:org, :actor, :assignment, :revision, :action, :type, :target, 'ALLOW', :reason,
-                    cast(:before as jsonb), cast(:after as jsonb))
-                """).param("org", session.organizationId()).param("actor", session.accountId())
-                .param("assignment", session.assignmentId()).param("revision", session.contextRevision())
-                .param("action", action).param("type", targetType).param("target", target).param("reason", reason)
-                .param("before", before).param("after", after).update();
     }
 
     private static final String PROPOSAL = """
