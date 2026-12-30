@@ -9,6 +9,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.knowledge.dao;
 
 import java.util.List;
@@ -19,11 +20,14 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
+class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeReviewDao {
     private static final String STEP = """
             select s.id, l.id, v.knowledge_id, l.version_id, s.department_id, l.drafter_id, s.state, s.row_version,
                    case when s.state in ('RETURNED', 'REJECTED') then d.reason end, s.step_kind
@@ -36,6 +40,7 @@ class KnowledgeReviewDaoImpl implements KnowledgeReviewDao {
     private final JdbcClient jdbc;
 
     KnowledgeReviewDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
         this.jdbc = jdbc;
     }
 

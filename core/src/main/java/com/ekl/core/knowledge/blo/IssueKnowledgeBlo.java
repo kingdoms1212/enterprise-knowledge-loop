@@ -4,17 +4,18 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S073] 2026-12-28 AI 초안 원안: 모델 호출은 트랜잭션 밖, AI 원안과 사람 수정본 분리, 실패 시 재시도·틀 초안
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.util.Optional;
 import java.util.UUID;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.RequestedDraft;
 
 public interface IssueKnowledgeBlo {
-    NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input);
+    NewKnowledge.Created create(SessionContext session, UUID issueId, String key, IssueKnowledge input);
     /** Takes the next requested draft with a lease (its own short transaction). */
     Optional<RequestedDraft> nextRequested();
     /**

@@ -6,18 +6,19 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.AuthorizedPage;
 import com.ekl.common.support.CursorPage;
 import com.ekl.core.audit.ResourceAccessAudit;
-import com.ekl.core.audit.service.AuditService;
+import com.ekl.core.audit.blo.AuditBlo;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
 import com.ekl.core.knowledge.dao.KnowledgeWorkspaceDao;
 import org.springframework.http.HttpStatus;
@@ -28,11 +29,11 @@ import org.springframework.web.server.ResponseStatusException;
 class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
     private static final String TYPE = "KNOWLEDGE_VERSION";
     private final KnowledgeWorkspaceDao dao;
-    private final AuthorizationService authorization;
-    private final AuditService audit;
+    private final AuthorizationBlo authorization;
+    private final AuditBlo audit;
     private final KnowledgeReviewBlo review;
 
-    KnowledgeWorkspaceBloImpl(KnowledgeWorkspaceDao dao, AuthorizationService authorization, AuditService audit,
+    KnowledgeWorkspaceBloImpl(KnowledgeWorkspaceDao dao, AuthorizationBlo authorization, AuditBlo audit,
                               KnowledgeReviewBlo review) {
         this.dao = dao;
         this.authorization = authorization;

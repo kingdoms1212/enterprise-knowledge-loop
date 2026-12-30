@@ -24,33 +24,6 @@ blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.support.
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.support.service.CommandService
 blo-service: core.distribution.blo.DistributionInboxBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.PolicyGraphService
-blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.auth.service.LoginService
-blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.support.service.CommandService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> common.acl.service.PolicyGraphService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> common.auth.service.LoginService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> common.support.service.CommandService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> core.audit.service.AuditService
-blo-service: core.knowledge.blo.KnowledgeCommandBloImpl -> core.distribution.service.DistributionCommandService
-blo-service: core.knowledge.blo.KnowledgeDraftBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeDraftBloImpl -> common.acl.service.PolicyGraphService
-blo-service: core.knowledge.blo.KnowledgeDraftBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: core.knowledge.blo.KnowledgeDraftBloImpl -> common.auth.service.LoginService
-blo-service: core.knowledge.blo.KnowledgeDraftBloImpl -> common.support.service.CommandService
-blo-service: core.knowledge.blo.KnowledgeFollowUpBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeFollowUpBloImpl -> common.auth.service.LoginService
-blo-service: core.knowledge.blo.KnowledgeFollowUpBloImpl -> common.support.service.CommandService
-blo-service: core.knowledge.blo.KnowledgeReviewBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeReviewBloImpl -> common.support.service.CommandService
-blo-service: core.knowledge.blo.KnowledgeReviewBloImpl -> core.distribution.service.DistributionCommandService
-blo-service: core.knowledge.blo.KnowledgeRevisionBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeRevisionBloImpl -> common.acl.service.PolicyGraphService
-blo-service: core.knowledge.blo.KnowledgeRevisionBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: core.knowledge.blo.KnowledgeWorkspaceBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.knowledge.blo.KnowledgeWorkspaceBloImpl -> core.audit.service.AuditService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.auth.service.LoginService
 blo-service: core.retrieval.blo.DocumentQueryBloImpl -> common.support.service.CommandService
@@ -72,23 +45,11 @@ dao-base: com.ekl.core.assistant.dao.AssistantDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionCommandDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionDeliveryDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionInboxDaoImpl
-dao-base: com.ekl.core.knowledge.dao.IssueKnowledgeDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeCommandDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeDraftDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeFollowUpDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeReviewDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeRevisionDaoImpl
-dao-base: com.ekl.core.knowledge.dao.KnowledgeWorkspaceDaoImpl
 dao-base: com.ekl.core.retrieval.dao.EvaluationDaoImpl
 dao-base: com.ekl.core.retrieval.dao.PipelineManagementDaoImpl
 dao-base: com.ekl.core.retrieval.dao.RagTraceDaoImpl
 service-service: common.organization.service.DepartmentSuccessionServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.support.service.CommandService
-service-service: core.knowledge.service.KnowledgeReviewServiceImpl -> common.auth.service.LoginService
-service-service: core.knowledge.service.KnowledgeReviewServiceImpl -> common.support.service.CommandService
-service-service: core.knowledge.service.KnowledgeWorkspaceServiceImpl -> common.auth.service.LoginService
-service-service: core.knowledge.service.KnowledgeWorkspaceServiceImpl -> common.support.service.CommandService
-short-transaction: core.knowledge.service.IssueKnowledgeServiceImpl @Transactional with TransactionTemplate
 transaction: core.distribution.blo.DistributionDeliveryBloImpl -> PlatformTransactionManager
 transaction: core.distribution.blo.DistributionDeliveryBloImpl -> TransactionTemplate

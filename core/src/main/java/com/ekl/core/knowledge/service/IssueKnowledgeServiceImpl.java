@@ -4,6 +4,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S073] 2026-12-28 AI 초안: 짧은 트랜잭션 사이에서 모델을 부른다
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.service;
 
 import java.util.UUID;
@@ -11,26 +12,28 @@ import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.blo.IssueKnowledgeBlo;
+import com.ekl.framework.session.CurrentSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
+    private final CurrentSession sessions;
     private final IssueKnowledgeBlo blo;
     private final TransactionTemplate transaction;
 
-    IssueKnowledgeServiceImpl(IssueKnowledgeBlo blo, PlatformTransactionManager transactions) {
+    IssueKnowledgeServiceImpl(IssueKnowledgeBlo blo, PlatformTransactionManager transactions, CurrentSession sessions) {
+        this.sessions = sessions;
         this.blo = blo;
         this.transaction = new TransactionTemplate(transactions);
     }
 
+    /** One transaction like the other commands; this Service opens its own (short-transaction Services never mix). */
     @Override
-    @Transactional
     public NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input) {
-        return blo.create(actor, issueId, key, input);
+        return transaction.execute(status -> blo.create(sessions.current(actor), issueId, key, input));
     }
 
     /** A failure in a step rolls that step back and is recorded on the outbox event, which keeps its claim. */

@@ -1,15 +1,16 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.PolicyGraphService;
+import com.ekl.common.acl.blo.PolicyGraphBlo;
 import com.ekl.common.acl.ResourcePolicyRegistration;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.KnowledgeRevisionDao;
@@ -26,13 +27,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
     private static final String TYPE = "KNOWLEDGE_VERSION";
-    private final AuthorizationService auth;
-    private final PolicyRegistrationService policies;
+    private final AuthorizationBlo auth;
+    private final PolicyRegistrationBlo policies;
     private final KnowledgeRevisionDao dao;
-    private final PolicyGraphService graph;
+    private final PolicyGraphBlo graph;
 
-    KnowledgeRevisionBloImpl(AuthorizationService auth, PolicyRegistrationService policies, KnowledgeRevisionDao dao,
-                             PolicyGraphService graph) {
+    KnowledgeRevisionBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies, KnowledgeRevisionDao dao,
+                             PolicyGraphBlo graph) {
         this.graph = graph;
         this.auth = auth;
         this.policies = policies;
@@ -52,7 +53,7 @@ class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
         policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), revision,
                 TYPE, published.department(), published.classification(), null));
         dao.insertRevision(knowledge, published.id(), revision, session.accountId());
-        graph.dependenciesChanged(List.of(revision));
+        graph.refreshDependencies(List.of(revision));
         dao.audit(session.organizationId(), session.accountId(), published.id(), revision);
         return new NewKnowledge.Created(knowledge, revision);
     }

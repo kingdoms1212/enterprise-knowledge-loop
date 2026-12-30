@@ -10,18 +10,19 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
-import com.ekl.core.distribution.service.DistributionCommandService;
+import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeReview;
 import com.ekl.core.knowledge.dao.KnowledgeReviewDao;
 import com.ekl.core.knowledge.dao.KnowledgeWorkspaceDao;
@@ -33,13 +34,13 @@ import org.springframework.web.server.ResponseStatusException;
 class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     private static final String TYPE = "KNOWLEDGE_VERSION";
     private static final Set<String> DECISIONS = Set.of("APPROVE", "RETURN", "REJECT");
-    private final AuthorizationService auth;
-    private final CommandService commands;
-    private final DistributionCommandService distribution;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
+    private final DistributionCommandBlo distribution;
     private final KnowledgeReviewDao dao;
     private final KnowledgeWorkspaceDao workspace;
 
-    KnowledgeReviewBloImpl(AuthorizationService auth, CommandService commands, DistributionCommandService distribution,
+    KnowledgeReviewBloImpl(AuthorizationBlo auth, CommandBlo commands, DistributionCommandBlo distribution,
                           KnowledgeReviewDao dao, KnowledgeWorkspaceDao workspace) {
         this.auth = auth;
         this.commands = commands;

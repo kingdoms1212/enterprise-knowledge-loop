@@ -7,22 +7,21 @@
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S073] 2026-12-28 AI 초안 원안: 모델 호출은 트랜잭션 밖, AI 원안과 사람 수정본 분리, 실패 시 재시도·틀 초안
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
-import com.ekl.common.acl.service.PolicyGraphService;
+import com.ekl.common.acl.blo.PolicyGraphBlo;
 import com.ekl.common.acl.ResourcePolicyRegistration;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
@@ -48,13 +47,12 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     private static final Logger log = LoggerFactory.getLogger(IssueKnowledgeBloImpl.class);
     /** Model attempts before the template draft takes over (each attempt may also re-ask once inside the AI service). */
     static final int AI_ATTEMPTS = 3;
-    private final LoginService login;
-    private final AuthorizationService authorization;
-    private final PolicyRegistrationService policies;
-    private final CommandService commands;
+    private final AuthorizationBlo authorization;
+    private final PolicyRegistrationBlo policies;
+    private final CommandBlo commands;
     private final IssueKnowledgeDao cases;
     private final KnowledgeDraftDao drafts;
-    private final PolicyGraphService graph;
+    private final PolicyGraphBlo graph;
     private final ObjectProvider<KnowledgeDraftPort> model;
     private final ClusterPermits permits;
     private final ClusterSettings settings;
@@ -62,9 +60,9 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     /** The AI draft prompt (ekl.knowledge-draft.prompt). Empty: the template draft only, as before. */
     private final String prompt;
 
-    IssueKnowledgeBloImpl(LoginService login, AuthorizationService authorization, PolicyRegistrationService policies,
-                         CommandService commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts,
-                         PolicyGraphService graph, ObjectProvider<KnowledgeDraftPort> model, ClusterPermits permits,
+    IssueKnowledgeBloImpl(AuthorizationBlo authorization, PolicyRegistrationBlo policies,
+                         CommandBlo commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts,
+                         PolicyGraphBlo graph, ObjectProvider<KnowledgeDraftPort> model, ClusterPermits permits,
                          ClusterSettings settings, JsonMapper json,
                          @Value("${ekl.knowledge-draft.prompt:}") String prompt) {
         this.graph = graph;
@@ -73,7 +71,6 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         this.settings = settings;
         this.json = json;
         this.prompt = prompt == null ? "" : prompt.strip();
-        this.login = login;
         this.authorization = authorization;
         this.policies = policies;
         this.commands = commands;
@@ -82,8 +79,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     }
 
     @Override
-    public NewKnowledge.Created create(RequestActor actor, UUID id, String key, IssueKnowledge input) {
-        var session = login.current(actor);
+    public NewKnowledge.Created create(SessionContext session, UUID id, String key, IssueKnowledge input) {
         commands.lockWork(session.organizationId());
         var row = cases.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -310,7 +306,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
                 LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
         drafts.addSource(version, source, new KnowledgeDraftDao.SourcePolicy(row.id(), "ISSUE", row.department(),
                 row.classification()));
-        graph.dependenciesChanged(List.of(version));
+        graph.refreshDependencies(List.of(version));
         if (origin == null) cases.register(row.id(), version);
         else cases.register(row.id(), version, origin.draftedBy(), origin.analysis());
         cases.requested(row.id(), session.accountId());

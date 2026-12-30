@@ -5,6 +5,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
@@ -14,15 +15,14 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.PolicyGraphService;
+import com.ekl.common.acl.blo.PolicyGraphBlo;
 import com.ekl.common.acl.ResourcePolicyRegistration;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.framework.session.RequestActor;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
@@ -33,20 +33,18 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     private static final Set<String> KINDS = Set.of("SOLUTION", "LESSON", "REFERENCE");
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final PolicyRegistrationService policies;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final PolicyRegistrationBlo policies;
+    private final CommandBlo commands;
     private final KnowledgeDraftDao dao;
     private final KnowledgeRevisionBlo revisions;
-    private final PolicyGraphService graph;
+    private final PolicyGraphBlo graph;
 
-    KnowledgeDraftBloImpl(LoginService login, AuthorizationService auth, PolicyRegistrationService policies,
-                         CommandService commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions,
-                         PolicyGraphService graph) {
+    KnowledgeDraftBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
+                         CommandBlo commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions,
+                         PolicyGraphBlo graph) {
         this.graph = graph;
         this.revisions = revisions;
-        this.login = login;
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
@@ -54,8 +52,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     }
 
     @Override
-    public NewKnowledge.Created create(RequestActor actor, String key, NewKnowledge input) {
-        var session = login.current(actor);
+    public NewKnowledge.Created create(SessionContext session, String key, NewKnowledge input) {
         if (!auth.hasRole(session, "CREATE", null)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
@@ -101,7 +98,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
         var result = commands.once(session, "POST /knowledge", key, requestHash, 201, () -> {
             var knowledge = UUID.randomUUID();
             var version = UUID.randomUUID();
-            policies.register(new ResourcePolicyRegistration(session.organizationId(), actor.accountId(), version,
+            policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), version,
                     "KNOWLEDGE_VERSION", department, level, null));
             if (!dao.matchesRequestedPolicy(version, input.acl(), input.sharing())) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
@@ -110,15 +107,14 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             dao.insert(session, knowledge, version, normalized,
                     LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
             sourcePolicies.forEach((source, policy) -> dao.addSource(version, source, policy));
-            graph.dependenciesChanged(List.of(version));
+            graph.refreshDependencies(List.of(version));
             return new CommandResult(knowledge, null, 0L);
         });
         return new NewKnowledge.Created(result.id(), dao.initialVersion(result.id()));
     }
 
     @Override
-    public NewKnowledge.Created revise(RequestActor actor, UUID knowledge, UUID version) {
-        var session = login.current(actor);
+    public NewKnowledge.Created revise(SessionContext session, UUID knowledge, UUID version) {
         commands.lockWork(session.organizationId());
         return revisions.revise(session, knowledge, version);
     }

@@ -48,22 +48,51 @@ public final class AuthorizedPage {
     private AuthorizedPage() {
     }
 
+    /** Until the distribution inbox takes AuthorizationBlo (removed with it). */
     public static <T> CursorPage<T> read(SessionContext session, String resourceType, String cursor, int limit,
                                         com.ekl.common.acl.service.AuthorizationService authorization,
                                         BiFunction<UUID, Integer, List<UUID>> candidates,
                                         Function<ResourceReadScope, Optional<T>> load) {
+        return read(session, resourceType, cursor, limit, authorization::hasRole, authorization::readableScopes,
+                candidates, load);
+    }
+
+    /**
+     * A list page whose rows need more than the READ filter (for example readable sources or an open approval step):
+     * READ is decided per batch, the rest per row in {@code load}.
+     */
+    public static <T> CursorPage<T> read(SessionContext session, String resourceType, String cursor, int limit,
+                                        AuthorizationBlo authorization,
+                                        BiFunction<UUID, Integer, List<UUID>> candidates,
+                                        Function<ResourceReadScope, Optional<T>> load) {
+        return read(session, resourceType, cursor, limit, authorization::hasRole, authorization::readableScopes,
+                candidates, load);
+    }
+
+    private interface Roles {
+        boolean hasRole(SessionContext session, String action, UUID department);
+    }
+
+    private interface Scopes {
+        java.util.Map<UUID, ResourceReadScope> readable(SessionContext session, List<UUID> ids, String type);
+    }
+
+    private static <T> CursorPage<T> read(SessionContext session, String resourceType, String cursor, int limit,
+                                         Roles roles, Scopes readable,
+                                         BiFunction<UUID, Integer, List<UUID>> candidates,
+                                         Function<ResourceReadScope, Optional<T>> load) {
         if (limit < 1 || limit > 100) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
         UUID after = decode(cursor);
-        if (!authorization.hasRole(session, "READ", null)) {
+        if (!roles.hasRole(session, "READ", null)) {
             return new CursorPage<>(List.of(), null);
         }
         var items = new ArrayList<T>();
         UUID lastVisible = null;
         while (true) {
             var batch = candidates.apply(after, BATCH_SIZE);
-            var scopes = authorization.readableScopes(session, batch, resourceType);
+            var scopes = readable.readable(session, batch, resourceType);
             for (var id : batch) {
                 var scope = scopes.get(id);
                 if (scope == null) {

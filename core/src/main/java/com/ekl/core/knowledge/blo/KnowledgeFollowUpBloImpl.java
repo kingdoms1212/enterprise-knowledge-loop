@@ -3,6 +3,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.time.OffsetDateTime;
@@ -10,13 +11,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.core.knowledge.dao.KnowledgeFollowUpDao;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,9 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     private static final String TYPE = "KNOWLEDGE_VERSION";
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final KnowledgeFollowUpDao dao;
     private final int windowDays;
     private final int repeatThreshold;
@@ -42,7 +40,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     private final int improvementThreshold;
     private final KnowledgeRevisionBlo revisions;
 
-    KnowledgeFollowUpBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+    KnowledgeFollowUpBloImpl(AuthorizationBlo auth, CommandBlo commands,
                              KnowledgeFollowUpDao dao,
                              @Value("${ekl.knowledge-candidates.window-days:30}") int windowDays,
                              @Value("${ekl.knowledge-candidates.repeat-threshold:3}") int repeatThreshold,
@@ -51,7 +49,6 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
                              KnowledgeRevisionBlo revisions) {
         this.improvementThreshold = improvementThreshold;
         this.revisions = revisions;
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -79,8 +76,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     }
 
     @Override
-    public List<KnowledgeFollowUp.Candidate> candidates(RequestActor actor) {
-        var session = login.current(actor);
+    public List<KnowledgeFollowUp.Candidate> candidates(SessionContext session) {
         var department = department(session);
         if (department == null) return List.of();
         boolean mayPromote = auth.hasRole(session, "DECIDE", department) && auth.hasRole(session, "CREATE", department);
@@ -101,8 +97,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     }
 
     @Override
-    public KnowledgeFollowUp.Promoted promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
-        var session = login.current(actor);
+    public KnowledgeFollowUp.Promoted promote(SessionContext session, UUID id, KnowledgeFollowUp.Promote input) {
         commands.lockWork(session.organizationId());
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
@@ -125,8 +120,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     }
 
     @Override
-    public CommandResult dismiss(RequestActor actor, UUID id, KnowledgeFollowUp.Dismiss input) {
-        var session = login.current(actor);
+    public CommandResult dismiss(SessionContext session, UUID id, KnowledgeFollowUp.Dismiss input) {
         commands.lockWork(session.organizationId());
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
@@ -136,8 +130,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     }
 
     @Override
-    public List<KnowledgeFollowUp.ReviewDue> reviewDue(RequestActor actor) {
-        var session = login.current(actor);
+    public List<KnowledgeFollowUp.ReviewDue> reviewDue(SessionContext session) {
         var department = department(session);
         if (department == null) return List.of();
         return dao.reviewDue(session.organizationId(), department).stream()
@@ -145,9 +138,8 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     }
 
     @Override
-    public CommandResult completeReview(RequestActor actor, UUID knowledge, UUID version,
+    public CommandResult completeReview(SessionContext session, UUID knowledge, UUID version,
                                         KnowledgeFollowUp.ReviewComplete input) {
-        var session = login.current(actor);
         commands.lockWork(session.organizationId());
         var row = dao.lockReviewDue(session.organizationId(), knowledge, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

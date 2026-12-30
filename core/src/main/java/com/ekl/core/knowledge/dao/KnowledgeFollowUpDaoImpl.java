@@ -3,6 +3,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.knowledge.dao;
 
 import java.sql.Array;
@@ -15,11 +16,14 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.knowledge.KnowledgeFollowUp;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
+class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeFollowUpDao {
     /** Closed in the window, not already a knowledge source, setting off and not part of any candidate yet. */
     private static final String UNCLAIMED_CLOSED = """
             c.state = 'CLOSED' and not c.knowledge_requested
@@ -31,6 +35,7 @@ class KnowledgeFollowUpDaoImpl implements KnowledgeFollowUpDao {
     private final JdbcClient jdbc;
 
     KnowledgeFollowUpDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
         this.jdbc = jdbc;
     }
 

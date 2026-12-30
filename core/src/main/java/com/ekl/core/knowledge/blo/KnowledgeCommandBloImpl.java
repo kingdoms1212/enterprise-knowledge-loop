@@ -4,23 +4,23 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.PolicyGraphService;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.acl.blo.PolicyGraphBlo;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.audit.ResourceAccessAudit;
-import com.ekl.core.audit.service.AuditService;
-import com.ekl.core.distribution.service.DistributionCommandService;
+import com.ekl.core.audit.blo.AuditBlo;
+import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeDraftEdit;
 import com.ekl.core.knowledge.KnowledgeRetirement;
 import com.ekl.core.knowledge.dao.KnowledgeCommandDao;
@@ -30,21 +30,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
-    private final DistributionCommandService distributions;
-    private final AuditService audit;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
+    private final DistributionCommandBlo distributions;
+    private final AuditBlo audit;
     private final KnowledgeCommandDao dao;
-    private final PolicyGraphService graph;
+    private final PolicyGraphBlo graph;
     private final com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts;
 
-    KnowledgeCommandBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
-                            DistributionCommandService distributions, AuditService audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts,
-                            PolicyGraphService graph) {
+    KnowledgeCommandBloImpl(AuthorizationBlo auth, CommandBlo commands,
+                            DistributionCommandBlo distributions, AuditBlo audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts,
+                            PolicyGraphBlo graph) {
         this.graph = graph;
         this.drafts = drafts;
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.distributions = distributions;
@@ -53,8 +51,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     }
 
     @Override
-    public CommandResult editDraft(RequestActor actor, UUID id, UUID version, KnowledgeDraftEdit input) {
-        var session = login.current(actor);
+    public CommandResult editDraft(SessionContext session, UUID id, UUID version, KnowledgeDraftEdit input) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -66,15 +63,14 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var body = CommandRules.required(input.body(), 100_000);
-        dao.editDraft(version, row.revision(), actor.accountId(), body,
+        dao.editDraft(version, row.revision(), session.accountId(), body,
                 LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
         return new CommandResult(version, null, row.revision() + 1);
     }
 
     @Override
-    public CommandResult addSource(RequestActor actor, UUID id, UUID version,
+    public CommandResult addSource(SessionContext session, UUID id, UUID version,
                                    com.ekl.core.knowledge.KnowledgeSourceChange input) {
-        var session = login.current(actor);
         commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, input.expectedVersion());
         if (input.documentVersion() == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
@@ -88,18 +84,17 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         dao.addRelatedSource(version, input.documentVersion(), policy.resourceId(), locator);
-        graph.dependenciesChanged(List.of(version));
+        graph.refreshDependencies(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
     }
 
     @Override
-    public CommandResult removeSource(RequestActor actor, UUID id, UUID version, UUID source, Long expectedVersion) {
-        var session = login.current(actor);
+    public CommandResult removeSource(SessionContext session, UUID id, UUID version, UUID source, Long expectedVersion) {
         commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, expectedVersion);
         if (!dao.removeRelatedSource(version, source)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        graph.dependenciesChanged(List.of(version));
+        graph.refreshDependencies(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
     }
@@ -117,8 +112,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     }
 
     @Override
-    public CommandResult retire(RequestActor actor, UUID id, UUID version, KnowledgeRetirement input) {
-        var session = login.current(actor);
+    public CommandResult retire(SessionContext session, UUID id, UUID version, KnowledgeRetirement input) {
         commands.lockOrganization(session.organizationId());
         var row = dao.lock(session.organizationId(), id, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -135,7 +129,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         distributions.withdrawVersion(session, version);
         var newRevision = row.revision() + 1;
         commands.bumpPolicyEpoch(session.organizationId());
-        commands.enqueue("KNOWLEDGE_VERSION", version, newRevision, "IndexRetire", actor.accountId(), version);
+        commands.enqueue("KNOWLEDGE_VERSION", version, newRevision, "IndexRetire", session.accountId(), version);
         audit.recordAccess(new ResourceAccessAudit(session, grant.personId(), version, "KNOWLEDGE_VERSION",
                 "RETIRE", true, "RETIRED", grant.scope().policyRevision()));
         return new CommandResult(version, null, newRevision);

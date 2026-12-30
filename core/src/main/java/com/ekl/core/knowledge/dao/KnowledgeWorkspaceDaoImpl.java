@@ -4,6 +4,7 @@
 // [S013] 2026-11-29 출처 개정 시 지식을 숨기지 않고 재검토 표시
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.knowledge.dao;
 
 import java.util.List;
@@ -12,11 +13,14 @@ import java.util.UUID;
 
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
+class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeWorkspaceDao {
     private static final String SCOPED = """
             from knowledge.knowledge_versions v
             join knowledge.knowledge k on k.id = v.knowledge_id
@@ -28,6 +32,7 @@ class KnowledgeWorkspaceDaoImpl implements KnowledgeWorkspaceDao {
     private final JdbcClient jdbc;
 
     KnowledgeWorkspaceDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
         this.jdbc = jdbc;
     }
 

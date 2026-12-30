@@ -1,14 +1,15 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
+// [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession), 잠금은 CommandBlo로
 package com.ekl.core.knowledge.service;
 
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.framework.session.CurrentSession;
 import com.ekl.common.support.CursorPage;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
 import com.ekl.core.knowledge.blo.KnowledgeWorkspaceBlo;
 import org.springframework.stereotype.Service;
@@ -17,12 +18,12 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class KnowledgeWorkspaceServiceImpl implements KnowledgeWorkspaceService {
-    private final LoginService login;
+    private final CurrentSession sessions;
     private final KnowledgeWorkspaceBlo blo;
-    private final CommandService commands;
+    private final CommandBlo commands;
 
-    KnowledgeWorkspaceServiceImpl(LoginService login, KnowledgeWorkspaceBlo blo, CommandService commands) {
-        this.login = login;
+    KnowledgeWorkspaceServiceImpl(CurrentSession sessions, KnowledgeWorkspaceBlo blo, CommandBlo commands) {
+        this.sessions = sessions;
         this.blo = blo;
         this.commands = commands;
     }
@@ -46,8 +47,8 @@ class KnowledgeWorkspaceServiceImpl implements KnowledgeWorkspaceService {
     }
 
     private SessionContext current(RequestActor actor) {
-        var entry = actor.context() != null ? actor.context() : login.current(actor.sessionId(), actor.accountId());
+        var entry = actor.context() != null ? actor.context() : sessions.current(actor.sessionId(), actor.accountId());
         commands.lockOrganizationForQuery(entry.organizationId());
-        return login.current(actor);
+        return sessions.current(actor);
     }
 }

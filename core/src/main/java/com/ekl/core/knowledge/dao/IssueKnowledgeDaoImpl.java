@@ -4,6 +4,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S073] 2026-12-28 AI 초안 원안: 작업 임대, 이슈 기록 자료, AI 결과 기록과 초안 출처
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.knowledge.dao;
 
 import com.ekl.core.knowledge.RequestedDraft;
@@ -11,17 +12,23 @@ import java.util.Optional;
 import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class IssueKnowledgeDaoImpl implements IssueKnowledgeDao {
+class IssueKnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements IssueKnowledgeDao {
     private final JdbcClient jdbc;
 
     /** Long enough for one model call (55 s deadline) and the two short transactions around it. */
     private static final String LEASE = "120 seconds";
 
-    IssueKnowledgeDaoImpl(JdbcClient jdbc) { this.jdbc = jdbc; }
+    IssueKnowledgeDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
+        this.jdbc = jdbc;
+    }
 
     @Override
     public Optional<ClosedCase> lock(UUID organization, UUID id) {
