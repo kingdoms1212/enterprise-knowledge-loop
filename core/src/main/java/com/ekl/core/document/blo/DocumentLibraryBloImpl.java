@@ -14,7 +14,7 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.document.DocumentLibrary;
 import com.ekl.core.document.LibraryPage;
 import com.ekl.core.document.dao.DocumentLibraryDao;
-import com.ekl.core.document.dao.DocumentLibraryDao.Cursor;
+import com.ekl.core.document.DocumentLibraryCursor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -88,12 +88,12 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
         }
     }
 
-    private String encodeDocumentCursor(Cursor cursor) {
+    private String encodeDocumentCursor(DocumentLibraryCursor cursor) {
         var value = cursor.orderTime() + "|" + cursor.id();
         return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
-    private Cursor decodeDocumentCursor(String cursor) {
+    private DocumentLibraryCursor decodeDocumentCursor(String cursor) {
         if (cursor == null) {
             return null;
         }
@@ -105,7 +105,7 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
             if (value.length != 2) {
                 throw new IllegalArgumentException();
             }
-            return new Cursor(UUID.fromString(value[1]), OffsetDateTime.parse(value[0]));
+            return new DocumentLibraryCursor(UUID.fromString(value[1]), OffsetDateTime.parse(value[0]));
         } catch (IllegalArgumentException | java.time.DateTimeException exception) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }

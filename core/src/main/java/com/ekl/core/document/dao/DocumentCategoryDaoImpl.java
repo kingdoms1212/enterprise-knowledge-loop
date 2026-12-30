@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 분류 제안 표의 소유 DAO(문서 잠금·분류 확정은 DocumentDao, 감사는 AuditDao)
 package com.ekl.core.document.dao;
 
 import java.time.OffsetDateTime;
@@ -14,16 +15,18 @@ import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
-import com.ekl.common.document.DocumentRow;
+import com.ekl.core.document.DocumentCategorySuggestion;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DocumentCategoryDaoImpl extends BaseDao<DocumentRow> implements DocumentCategoryDao {
+/** The owner of category suggestions; the confirmed category is written by the document owner DAO. */
+class DocumentCategoryDaoImpl extends BaseDao<DocumentCategorySuggestion> implements DocumentCategoryDao {
     private final JdbcClient jdbc;
 
     DocumentCategoryDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("intake.documents", DocumentRow.class).secured().liveWhenNull("disposed_at"));
+        super(jdbc, Table.of("intake.document_category_suggestions", DocumentCategorySuggestion.class).open()
+                .organization(null).id(null).version(null));
         this.jdbc = jdbc;
     }
 
@@ -61,15 +64,6 @@ class DocumentCategoryDaoImpl extends BaseDao<DocumentRow> implements DocumentCa
     }
 
     @Override
-    public Optional<UUID> lockDepartment(UUID organization, UUID document) {
-        return jdbc.sql("""
-                select d.owner_department_id from intake.documents d join iam.secured_resources r on r.id = d.id
-                 where r.organization_id = :org and d.id = :id and d.disposed_at is null
-                 for update of d
-                """).param("org", organization).param("id", document).query(UUID.class).optional();
-    }
-
-    @Override
     public Optional<String> confirmed(UUID document) {
         return jdbc.sql("select category from intake.documents where id = :id").param("id", document)
                 .query((row, i) -> Optional.ofNullable(row.getString(1))).optional().flatMap(value -> value);
@@ -98,26 +92,4 @@ class DocumentCategoryDaoImpl extends BaseDao<DocumentRow> implements DocumentCa
                         row.getString(3), suggestion, false)).optional();
     }
 
-    @Override
-    public boolean decide(UUID document, String category, String expected, String overrideReason, UUID actor) {
-        return jdbc.sql("""
-                update intake.documents
-                   set category = :category, category_decided_by = :actor, category_decided_at = now(),
-                       category_override_reason = :reason
-                 where id = :id and disposed_at is null and category is not distinct from :expected
-                """).param("id", document).param("category", category).param("actor", actor)
-                .param("reason", overrideReason).param("expected", expected).update() == 1;
-    }
-
-    @Override
-    public void audit(SessionContext session, UUID document, String before, String after) {
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, actor_assignment_id, context_revision, action,
-                    target_type, target_resource_id, decision, before_meta, after_meta)
-                values (:org, :actor, :assignment, :revision, 'DOCUMENT_CATEGORY_DECIDE', 'DOCUMENT', :target, 'ALLOW',
-                    cast(:before as jsonb), cast(:after as jsonb))
-                """).param("org", session.organizationId()).param("actor", session.accountId())
-                .param("assignment", session.assignmentId()).param("revision", session.contextRevision())
-                .param("target", document).param("before", before).param("after", after).update();
-    }
 }

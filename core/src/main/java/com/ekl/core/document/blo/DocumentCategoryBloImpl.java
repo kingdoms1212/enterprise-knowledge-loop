@@ -13,6 +13,9 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
 import com.ekl.core.document.dao.DocumentCategoryDao;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.common.document.dao.DocumentDao;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -29,16 +32,21 @@ import tools.jackson.databind.json.JsonMapper;
 class DocumentCategoryBloImpl implements DocumentCategoryBlo {
     static final int MAX_TEXT = 6000;
     private final DocumentCategoryDao dao;
+    private final DocumentDao documents;
+    private final AuditDao audit;
     private final ObjectProvider<DocumentCategoryPort> port;
     private final AuthorizationBlo authorization;
     private final DocumentLibraryBlo library;
     private final JsonMapper json;
     private final String prompt;
 
-    DocumentCategoryBloImpl(DocumentCategoryDao dao, ObjectProvider<DocumentCategoryPort> port,
+    DocumentCategoryBloImpl(DocumentCategoryDao dao, DocumentDao documents, AuditDao audit,
+                            ObjectProvider<DocumentCategoryPort> port,
                             AuthorizationBlo authorization, DocumentLibraryBlo library, JsonMapper json,
                             @Value("${ekl.document-category.prompt:document-category-v1}") String prompt) {
         this.dao = dao;
+        this.documents = documents;
+        this.audit = audit;
         this.port = port;
         this.authorization = authorization;
         this.library = library;
@@ -84,7 +92,7 @@ class DocumentCategoryBloImpl implements DocumentCategoryBlo {
                 || (decision.expected() != null && !DocumentCategoryPort.CATEGORIES.contains(decision.expected()))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        var department = dao.lockDepartment(session.organizationId(), document)
+        var department = documents.lockDepartment(session.organizationId(), document)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var read = authorization.checkRead(session, document, "DOCUMENT");
         if (!read.allowed() || read.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -97,14 +105,15 @@ class DocumentCategoryBloImpl implements DocumentCategoryBlo {
         // no reason is kept, so the reason always explains a difference from the AI.
         if (override && reason == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "REASON_REQUIRED");
         var before = dao.confirmed(document).orElse(null);
-        if (!dao.decide(document, category, decision.expected(), override ? reason : null, session.accountId())) {
+        if (!documents.decideCategory(document, category, decision.expected(), override ? reason : null, session.accountId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var after = new LinkedHashMap<String, Object>();
         after.put("category", category);
         after.put("suggested", suggestion == null ? null : suggestion.category());
         after.put("override", override);
-        dao.audit(session, document, write(before == null ? null : java.util.Map.of("category", before)), write(after));
+        audit.record(AuditEvent.allow(session, "DOCUMENT_CATEGORY_DECIDE", "DOCUMENT", document)
+                .beforeJson(write(before == null ? null : java.util.Map.of("category", before))).afterJson(write(after)));
         return dao.view(document).map(view -> new DocumentCategory.View(view.category(), view.decidedAt(),
                 view.overrideReason(), view.suggestion(), true)).orElseThrow();
     }

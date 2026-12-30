@@ -17,17 +17,10 @@ public interface DocumentCategoryDao {
     /** Stores the suggestion; false when the version is no longer current or already has one. */
     boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion);
 
-    /** The owner department of a live document of the organization, its row locked until the transaction ends. */
-    Optional<UUID> lockDepartment(UUID organization, UUID document);
-
     Optional<String> confirmed(UUID document);
 
     Optional<DocumentCategory.Suggestion> currentSuggestion(UUID document);
 
     Optional<DocumentCategory.View> view(UUID document);
 
-    /** Sets the category if it is still {@code expected}; false when someone changed it meanwhile. */
-    boolean decide(UUID document, String category, String expected, String overrideReason, UUID actor);
-
-    void audit(SessionContext session, UUID document, String before, String after);
 }

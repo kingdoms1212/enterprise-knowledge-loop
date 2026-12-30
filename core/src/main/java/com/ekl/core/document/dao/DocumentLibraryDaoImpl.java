@@ -2,8 +2,12 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S090] 2026-12-30 목록을 권한 조건 붙인 SQL 한 번으로(후보마다 판정·조회하던 N+1 없앰)
+// [S091] 2026-12-30 표 소유: 문서함 화면 조회만 하는 QueryDao(쓰기 없음)
 package com.ekl.core.document.dao;
 
+import com.ekl.core.document.FolderEntry;
+import com.ekl.core.document.DocumentEntry;
+import com.ekl.core.document.DocumentLibraryCursor;
 import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.List;
@@ -14,22 +18,21 @@ import com.ekl.common.document.DocumentRow;
 import com.ekl.common.document.DocumentSummary;
 import com.ekl.common.folder.FolderSummary;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.QueryDao;
 import com.ekl.framework.dao.ReadAccess;
-import com.ekl.framework.dao.Table;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DocumentLibraryDaoImpl extends BaseDao<DocumentRow> implements DocumentLibraryDao {
+class DocumentLibraryDaoImpl extends QueryDao implements DocumentLibraryDao {
     DocumentLibraryDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("intake.documents", DocumentRow.class).secured().liveWhenNull("disposed_at"));
+        super(jdbc);
     }
 
     @Override
     public Optional<UUID> department(SessionContext session) {
-        return jdbc().sql("""
+        return sql("""
                 select department_id from iam.assignments
                  where id = :assignment and organization_id = :org and employment_id = :employment
                 """).param("assignment", session.assignmentId()).param("org", session.organizationId())
@@ -38,7 +41,7 @@ class DocumentLibraryDaoImpl extends BaseDao<DocumentRow> implements DocumentLib
 
     @Override
     public boolean ownsDocument(SessionContext session, UUID document) {
-        return jdbc().sql("""
+        return sql("""
                 select exists (select 1 from iam.secured_resources
                   where id = :id and organization_id = :org and owner_id = :actor and resource_type = 'DOCUMENT')
                 """).param("id", document).param("org", session.organizationId())
@@ -47,7 +50,7 @@ class DocumentLibraryDaoImpl extends BaseDao<DocumentRow> implements DocumentLib
 
     @Override
     public java.util.Optional<java.time.OffsetDateTime> emergencyUntil(SessionContext session, UUID document) {
-        return jdbc().sql("""
+        return sql("""
                 select max(expires_at) from iam.emergency_access_grants
                  where organization_id = :org and resource_id = :id and requester_id = :actor and state = 'APPROVED'
                    and valid_from <= statement_timestamp() and expires_at > statement_timestamp()
@@ -57,8 +60,8 @@ class DocumentLibraryDaoImpl extends BaseDao<DocumentRow> implements DocumentLib
 
     @Override
     public List<DocumentEntry> documents(SessionContext s, UUID department, DocumentLibrary.View view,
-                                         UUID folder, Cursor after, int limit, ReadAccess read) {
-        var readable = readableBy("d", read);
+                                         UUID folder, DocumentLibraryCursor after, int limit, ReadAccess read) {
+        var readable = readableBy("d.id", read);
         var parameters = new HashMap<String, Object>(readable.parameters());
         parameters.put("org", s.organizationId());
         parameters.put("actor", s.accountId());
@@ -110,17 +113,17 @@ class DocumentLibraryDaoImpl extends BaseDao<DocumentRow> implements DocumentLib
                         row.getString("parse_status"), row.getLong("row_version")),
                 row.getInt("classification_level"), row.getString("acl_origin"),
                 row.getObject("updated_at", OffsetDateTime.class),
-                new Cursor(row.getObject("id", UUID.class), row.getObject("sort_at", OffsetDateTime.class))));
+                new DocumentLibraryCursor(row.getObject("id", UUID.class), row.getObject("sort_at", OffsetDateTime.class))));
     }
 
     @Override
     public List<FolderEntry> folders(UUID organization, UUID department, UUID parent, UUID after, int limit,
                                      ReadAccess read, ReadAccess manage) {
-        var readable = readableBy("f", read);
+        var readable = readableBy("f.id", read);
         var parameters = new HashMap<String, Object>(readable.parameters());
         String manageable = "false";
         if (manage != null) {
-            var condition = readableBy("f", manage);
+            var condition = readableBy("f.id", manage);
             parameters.putAll(condition.parameters());
             manageable = condition.sql();
         }

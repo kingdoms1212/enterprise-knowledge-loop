@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.document.blo;
 
+import com.ekl.common.document.LockedDocument;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -21,7 +22,8 @@ import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.document.DocumentChange;
-import com.ekl.common.document.dao.DocumentCommandDao;
+import com.ekl.common.document.dao.BlobDao;
+import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
@@ -38,15 +40,17 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     private final PolicyRegistrationBlo policies;
     private final CommandBlo commands;
     private final LocalBlobStore blobs;
-    private final DocumentCommandDao dao;
+    private final DocumentDao dao;
+    private final BlobDao blobRecords;
 
     DocumentCommandBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                           CommandBlo commands, LocalBlobStore blobs, DocumentCommandDao dao) {
+                           CommandBlo commands, LocalBlobStore blobs, DocumentDao dao, BlobDao blobRecords) {
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
         this.blobs = blobs;
         this.dao = dao;
+        this.blobRecords = blobRecords;
     }
 
     @Override
@@ -142,7 +146,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         return new CommandResult(id, job, document.revision() + 1);
     }
 
-    private DocumentCommandDao.LockedDocument locked(SessionContext session, UUID id, String action) {
+    private LockedDocument locked(SessionContext session, UUID id, String action) {
         var document = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var decision = auth.check(session, id, "DOCUMENT", action);
@@ -176,7 +180,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
      * the owner department's upload role and WRITE, a manager needs the owner department's manage role and
      * DOCUMENT_MANAGE. Owning the account that uploaded the document is not enough on its own.
      */
-    private void requirePublisher(SessionContext session, DocumentCommandDao.LockedDocument document, UUID id) {
+    private void requirePublisher(SessionContext session, LockedDocument document, UUID id) {
         boolean uploader = session.accountId().equals(document.owner())
                 && auth.hasRole(session, "DOCUMENT_UPLOAD", document.department())
                 && auth.check(session, id, "DOCUMENT", "WRITE").allowed();
@@ -191,7 +195,8 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         var version = UUID.randomUUID();
         var blob = blobs.store(file.content());
         try {
-            dao.addVersion(id, version, blob, file.hash(), file.content().length, file.mime(), session.accountId());
+            blobRecords.add(blob, file.hash(), file.content().length, file.mime(), "QUARANTINE", session.accountId());
+            dao.addVersion(id, version, blob, file.hash(), file.mime(), session.accountId());
         } catch (DuplicateKeyException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }

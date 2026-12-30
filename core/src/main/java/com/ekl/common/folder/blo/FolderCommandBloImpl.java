@@ -5,6 +5,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.folder.blo;
 
+import com.ekl.common.folder.LockedFolder;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourcePolicyRegistration;
@@ -12,7 +13,8 @@ import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.folder.FolderChange;
-import com.ekl.common.folder.dao.FolderCommandDao;
+import com.ekl.common.acl.dao.AclDao;
+import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
@@ -25,14 +27,16 @@ import org.springframework.web.server.ResponseStatusException;
 class FolderCommandBloImpl implements FolderCommandBlo {
     private final AuthorizationBlo auth;
     private final PolicyRegistrationBlo policies;
-    private final FolderCommandDao dao;
+    private final FolderDao dao;
+    private final AclDao policyRows;
     private final CommandBlo commands;
 
     FolderCommandBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                         FolderCommandDao dao, CommandBlo commands) {
+                         FolderDao dao, AclDao policyRows, CommandBlo commands) {
         this.auth = auth;
         this.policies = policies;
         this.dao = dao;
+        this.policyRows = policyRows;
         this.commands = commands;
     }
 
@@ -67,7 +71,8 @@ class FolderCommandBloImpl implements FolderCommandBlo {
         var folder = findManagedFolder(session, id);
         CommandRules.requireVersion(folder.version(), input.expectedVersion());
         try {
-            dao.rename(id, CommandRules.required(input.name(), 255), folder.version());
+            dao.rename(id, CommandRules.required(input.name(), 255));
+            policyRows.touch(id, folder.version());
         } catch (DuplicateKeyException exception) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
@@ -84,7 +89,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
         commands.bumpPolicyEpoch(session.organizationId());
     }
 
-    private FolderCommandDao.LockedFolder findManagedFolder(SessionContext session, UUID id) {
+    private LockedFolder findManagedFolder(SessionContext session, UUID id) {
         var folder = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!auth.check(session, id, "FOLDER", "DOCUMENT_MANAGE").allowed()) {
