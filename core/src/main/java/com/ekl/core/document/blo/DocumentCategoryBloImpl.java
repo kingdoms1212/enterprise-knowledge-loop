@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
+// [S090] 2026-12-30 권한은 공통 BLO(AuthorizationBlo)로
 package com.ekl.core.document.blo;
 
 import java.util.LinkedHashMap;
@@ -7,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
@@ -29,13 +30,13 @@ class DocumentCategoryBloImpl implements DocumentCategoryBlo {
     static final int MAX_TEXT = 6000;
     private final DocumentCategoryDao dao;
     private final ObjectProvider<DocumentCategoryPort> port;
-    private final AuthorizationService authorization;
+    private final AuthorizationBlo authorization;
     private final DocumentLibraryBlo library;
     private final JsonMapper json;
     private final String prompt;
 
     DocumentCategoryBloImpl(DocumentCategoryDao dao, ObjectProvider<DocumentCategoryPort> port,
-                            AuthorizationService authorization, DocumentLibraryBlo library, JsonMapper json,
+                            AuthorizationBlo authorization, DocumentLibraryBlo library, JsonMapper json,
                             @Value("${ekl.document-category.prompt:document-category-v1}") String prompt) {
         this.dao = dao;
         this.port = port;

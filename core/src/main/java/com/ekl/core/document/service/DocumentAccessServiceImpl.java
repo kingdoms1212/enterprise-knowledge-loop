@@ -5,19 +5,20 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S060] 2026-12-09 DAO 대신 DocumentLibraryBlo 사용 (계층 규칙)
 // [S082] 2026-12-30 문서 성격(AI 제안과 사람 확정)을 상세에 함께
+// [S090] 2026-12-30 Service는 BLO만 조합(다른 Service 호출 없앰), 세션은 입구에서
 package com.ekl.core.document.service;
 
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AclService;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.common.acl.blo.AclBlo;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.document.DocumentSummary;
-import com.ekl.common.document.service.DocumentService;
+import com.ekl.common.document.blo.DocumentBlo;
 import com.ekl.core.audit.ResourceAccessAudit;
-import com.ekl.core.audit.service.AuditService;
+import com.ekl.core.audit.blo.AuditBlo;
 import com.ekl.core.document.DocumentDetail;
 import com.ekl.core.document.blo.DocumentCategoryBlo;
 import com.ekl.core.document.blo.DocumentLibraryBlo;
@@ -27,18 +28,18 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class DocumentAccessServiceImpl implements DocumentAccessService {
-    private final LoginService login;
-    private final AuthorizationService authorization;
-    private final DocumentService documents;
-    private final AclService policies;
-    private final AuditService audit;
+    private final CurrentSession sessions;
+    private final AuthorizationBlo authorization;
+    private final DocumentBlo documents;
+    private final AclBlo policies;
+    private final AuditBlo audit;
     private final DocumentLibraryBlo library;
     private final DocumentCategoryBlo categories;
 
-    DocumentAccessServiceImpl(LoginService login, AuthorizationService authorization, DocumentService documents,
-                              AclService policies, AuditService audit, DocumentLibraryBlo library,
+    DocumentAccessServiceImpl(CurrentSession sessions, AuthorizationBlo authorization, DocumentBlo documents,
+                              AclBlo policies, AuditBlo audit, DocumentLibraryBlo library,
                               DocumentCategoryBlo categories) {
-        this.login = login;
+        this.sessions = sessions;
         this.authorization = authorization;
         this.documents = documents;
         this.policies = policies;
@@ -50,7 +51,7 @@ class DocumentAccessServiceImpl implements DocumentAccessService {
     @Override
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public Optional<DocumentDetail> findDocument(String sessionId, UUID accountId, UUID documentId) {
-        var session = login.current(sessionId, accountId);
+        var session = sessions.current(sessionId, accountId);
         var decision = authorization.checkRead(session, documentId, "DOCUMENT");
         var scope = decision.scope();
         var detail = decision.allowed() ? documents.findReadable(documentId, scope).flatMap(document ->

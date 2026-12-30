@@ -1,18 +1,23 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.common.document.dao;
 
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.common.document.DocumentRow;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DocumentCommandDaoImpl implements DocumentCommandDao {
+class DocumentCommandDaoImpl extends BaseDao<DocumentRow> implements DocumentCommandDao {
     private final JdbcClient jdbc;
 
     DocumentCommandDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("intake.documents", DocumentRow.class).secured().liveWhenNull("disposed_at"));
         this.jdbc = jdbc;
     }
 

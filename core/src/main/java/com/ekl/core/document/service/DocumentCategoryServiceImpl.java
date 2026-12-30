@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
+// [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession)
 package com.ekl.core.document.service;
 
 import java.util.List;
@@ -7,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.framework.session.CurrentSession;
 import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
 import com.ekl.core.document.blo.DocumentCategoryBlo;
@@ -18,11 +19,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 class DocumentCategoryServiceImpl implements DocumentCategoryService {
     private final DocumentCategoryBlo categories;
-    private final LoginService login;
+    private final CurrentSession sessions;
 
-    DocumentCategoryServiceImpl(DocumentCategoryBlo categories, LoginService login) {
+    DocumentCategoryServiceImpl(DocumentCategoryBlo categories, CurrentSession sessions) {
         this.categories = categories;
-        this.login = login;
+        this.sessions = sessions;
     }
 
     @Override
@@ -45,6 +46,6 @@ class DocumentCategoryServiceImpl implements DocumentCategoryService {
     @Override
     @Transactional
     public DocumentCategory.View decide(RequestActor actor, UUID document, DocumentCategory.Decision decision) {
-        return categories.decide(login.current(actor), document, decision);
+        return categories.decide(sessions.current(actor), document, decision);
     }
 }

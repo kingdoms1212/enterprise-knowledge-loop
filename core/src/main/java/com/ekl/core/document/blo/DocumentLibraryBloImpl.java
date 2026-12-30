@@ -1,45 +1,36 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S002] 2026-11-26 VOC·Case 기능 구현
+// [S090] 2026-12-30 목록을 권한 조건 붙인 SQL 한 번으로(후보마다 판정·조회하던 N+1 없앰), Service 대신 공통 BLO
 package com.ekl.core.document.blo;
 
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AclService;
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.document.service.DocumentService;
-import com.ekl.common.folder.service.FolderService;
 import com.ekl.core.document.DocumentLibrary;
 import com.ekl.core.document.LibraryPage;
 import com.ekl.core.document.dao.DocumentLibraryDao;
-import com.ekl.core.document.dao.DocumentLibraryDao.Candidate;
-import com.ekl.core.document.dao.DocumentLibraryDao.FolderCandidate;
+import com.ekl.core.document.dao.DocumentLibraryDao.Cursor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * The library lists. Core turns the user's READ rights into one SQL filter (the same ACL id sets the search uses), so
+ * a page is one query: no per-candidate permission check and summary read. Emergency access never lists a resource.
+ */
 @Component
 class DocumentLibraryBloImpl implements DocumentLibraryBlo {
-    private static final int CANDIDATE_BATCH = 64;
     private final DocumentLibraryDao dao;
-    private final AuthorizationService authorization;
-    private final DocumentService documents;
-    private final FolderService folders;
-    private final AclService policies;
+    private final AuthorizationBlo authorization;
 
-    DocumentLibraryBloImpl(DocumentLibraryDao dao, AuthorizationService authorization, DocumentService documents,
-                           FolderService folders, AclService policies) {
+    DocumentLibraryBloImpl(DocumentLibraryDao dao, AuthorizationBlo authorization) {
         this.dao = dao;
         this.authorization = authorization;
-        this.documents = documents;
-        this.folders = folders;
-        this.policies = policies;
     }
 
     @Override
@@ -51,32 +42,12 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
         if (department == null || !authorization.hasRole(session, "READ", department) || !readableFolder(session, folder)) {
             return new LibraryPage<>(List.of(), null);
         }
-        var items = new ArrayList<DocumentLibrary.DocumentRow>();
-        String next = null;
-        while (true) {
-            var batch = dao.documentCandidates(session, department, view, folder, after, CANDIDATE_BATCH);
-            var allowed = authorization.readableScopes(session, batch.stream().map(Candidate::id).toList(), "DOCUMENT");
-            for (var candidate : batch) {
-                var scope = allowed.get(candidate.id());
-                if (scope == null) {
-                    continue;
-                }
-                Optional<DocumentLibrary.DocumentRow> row = documents.findReadable(candidate.id(), scope).flatMap(document ->
-                        policies.findReadable(candidate.id(), scope).map(policy -> new DocumentLibrary.DocumentRow(
-                                document, policy.classificationLevel(), policy.origin(), candidate.updatedAt())));
-                if (row.isPresent()) {
-                    if (items.size() == limit) {
-                        return new LibraryPage<>(items, next);
-                    }
-                    items.add(row.orElseThrow());
-                    next = encodeDocumentCursor(candidate);
-                }
-            }
-            if (batch.size() < CANDIDATE_BATCH) {
-                return new LibraryPage<>(items, null);
-            }
-            after = batch.getLast();
-        }
+        // One row more than the page tells whether a next page exists.
+        var rows = dao.documents(session, department, view, folder, after, limit + 1, authorization.readFilter(session));
+        var page = rows.subList(0, Math.min(limit, rows.size()));
+        var items = page.stream().map(row -> new DocumentLibrary.DocumentRow(row.document(), row.classificationLevel(),
+                row.policyOrigin(), row.updatedAt())).toList();
+        return new LibraryPage<>(items, rows.size() > limit ? encodeDocumentCursor(page.getLast().cursor()) : null);
     }
 
     @Override
@@ -87,31 +58,13 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
         if (department == null || !authorization.hasRole(session, "READ", null) || !readableFolder(session, parent)) {
             return new LibraryPage<>(List.of(), null);
         }
-        var items = new ArrayList<DocumentLibrary.FolderRow>();
-        var managesDepartment = authorization.hasRole(session, "DOCUMENT_MANAGE", department);
-        while (true) {
-            var batch = dao.folderCandidates(session.organizationId(), department, parent, after, CANDIDATE_BATCH);
-            var allowed = authorization.readableScopes(session, batch.stream().map(FolderCandidate::id).toList(), "FOLDER");
-            for (var candidate : batch) {
-                var scope = allowed.get(candidate.id());
-                if (scope == null) {
-                    continue;
-                }
-                var folder = folders.findReadable(candidate.id(), scope);
-                if (folder.isPresent()) {
-                    if (items.size() == limit) {
-                        return new LibraryPage<>(items, items.getLast().folder().id().toString());
-                    }
-                    boolean manage = managesDepartment
-                            && authorization.check(session, candidate.id(), "FOLDER", "DOCUMENT_MANAGE").allowed();
-                    items.add(new DocumentLibrary.FolderRow(folder.orElseThrow(), candidate.rowVersion(), manage));
-                }
-            }
-            if (batch.size() < CANDIDATE_BATCH) {
-                return new LibraryPage<>(items, null);
-            }
-            after = batch.getLast().id();
-        }
+        var manage = authorization.hasRole(session, "DOCUMENT_MANAGE", department)
+                ? authorization.actionFilter(session, "DOCUMENT_MANAGE") : null;
+        var rows = dao.folders(session.organizationId(), department, parent, after, limit + 1,
+                authorization.readFilter(session), manage);
+        var items = rows.subList(0, Math.min(limit, rows.size())).stream()
+                .map(row -> new DocumentLibrary.FolderRow(row.folder(), row.rowVersion(), row.manage())).toList();
+        return new LibraryPage<>(items, rows.size() > limit ? items.getLast().folder().id().toString() : null);
     }
 
     @Override
@@ -135,12 +88,12 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
         }
     }
 
-    private String encodeDocumentCursor(Candidate candidate) {
-        var value = candidate.orderTime() + "|" + candidate.id();
+    private String encodeDocumentCursor(Cursor cursor) {
+        var value = cursor.orderTime() + "|" + cursor.id();
         return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
     }
 
-    private Candidate decodeDocumentCursor(String cursor) {
+    private Cursor decodeDocumentCursor(String cursor) {
         if (cursor == null) {
             return null;
         }
@@ -152,7 +105,7 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
             if (value.length != 2) {
                 throw new IllegalArgumentException();
             }
-            return new Candidate(UUID.fromString(value[1]), OffsetDateTime.parse(value[0]), null);
+            return new Cursor(UUID.fromString(value[1]), OffsetDateTime.parse(value[0]));
         } catch (IllegalArgumentException | java.time.DateTimeException exception) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }

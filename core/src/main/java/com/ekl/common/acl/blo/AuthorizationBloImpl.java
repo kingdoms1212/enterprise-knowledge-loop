@@ -124,15 +124,20 @@ class AuthorizationBloImpl implements AuthorizationBlo {
      */
     @Override
     public ReadFilter readFilter(SessionContext session) {
+        return actionFilter(session, "READ");
+    }
+
+    @Override
+    public ReadFilter actionFilter(SessionContext session, String action) {
         var organization = session.organizationId();
         var actor = loadActor(session);
         if (actor == null || actor.clearance() == null || actor.principals().isEmpty()
-                || !actor.actions().contains("READ")) {
-            return ReadFilter.empty(organization);
+                || !actor.actions().contains(action)) {
+            return ReadFilter.empty(action, organization);
         }
         var aces = foldAces(actor);
-        return new ReadFilter(organization, aces.granted().getOrDefault("READ", Set.of()),
-                aces.denied().getOrDefault("READ", Set.of()), aces.granted(), aces.denied(), actor.clearance(),
+        return new ReadFilter(action, organization, aces.granted().getOrDefault(action, Set.of()),
+                aces.denied().getOrDefault(action, Set.of()), aces.granted(), aces.denied(), actor.clearance(),
                 scopes(actor));
     }
 

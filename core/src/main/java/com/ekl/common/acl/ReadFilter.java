@@ -12,18 +12,17 @@ import com.ekl.framework.dao.Condition;
 import com.ekl.framework.dao.ReadAccess;
 
 /**
- * READ for lists, computed by Core once per request from the subject's principals and the ACEs that name them (the
+ * One action (READ for lists, or another action such as DOCUMENT_MANAGE) as SQL, computed by Core once per request from the subject's principals and the ACEs that name them (the
  * READ form of {@link SearchFilter}, ADR15): ACLs with a normal READ ALLOW and no READ DENY, READ DENYs for the
- * ancestor path, per-action source grants and denials, clearance and scope values. It allows what
- * AuthorizationBlo.readableScopes allows: a normal grant only, so emergency access never lists a resource.
+ * ancestor path, per-action source grants and denials, clearance and scope values. For READ it allows what
+ * AuthorizationBlo.readableScopes allows, for another action what AuthorizationBlo.check allows: a normal grant only,
+ * so emergency access never lists a resource.
  */
-public record ReadFilter(UUID organizationId, Set<UUID> readAclIds, Set<UUID> deniedAclIds,
+public record ReadFilter(String action, UUID organizationId, Set<UUID> readAclIds, Set<UUID> deniedAclIds,
                          Map<String, Set<UUID>> sourceAclIds, Map<String, Set<UUID>> sourceDeniedAclIds,
                          Integer clearance, Set<SearchFilter.Scope> scopes) implements ReadAccess {
-    private static final String CONDITION = "exists (select 1 from iam.resource_policies __rp where __rp.resource_id = %s"
-            + " and " + AccessConditions.permitted("__rp", "__rf_", "__rf_read_acls", "__rf_denied_acls") + ")";
-
     public ReadFilter {
+        if (action == null || !action.matches("[A-Z_]{1,40}")) throw new IllegalArgumentException("action");
         Objects.requireNonNull(organizationId);
         readAclIds = Set.copyOf(readAclIds);
         deniedAclIds = Set.copyOf(deniedAclIds);
@@ -33,8 +32,8 @@ public record ReadFilter(UUID organizationId, Set<UUID> readAclIds, Set<UUID> de
     }
 
     /** Nothing is readable: no assignment, no READ role action, no clearance or no matching ACE. */
-    public static ReadFilter empty(UUID organizationId) {
-        return new ReadFilter(organizationId, Set.of(), Set.of(), Map.of(), Map.of(), null, Set.of());
+    public static ReadFilter empty(String action, UUID organizationId) {
+        return new ReadFilter(action, organizationId, Set.of(), Set.of(), Map.of(), Map.of(), null, Set.of());
     }
 
     public boolean isEmpty() {
@@ -44,17 +43,22 @@ public record ReadFilter(UUID organizationId, Set<UUID> readAclIds, Set<UUID> de
     @Override
     public Condition condition(String resourceExpression) {
         if (isEmpty()) return new Condition("false", Map.of());
+        // Parameter names carry the action, so a READ and a DOCUMENT_MANAGE condition fit in one statement.
+        var prefix = "__" + action.toLowerCase() + "_";
+        var policy = "__" + action.toLowerCase();
         var parameters = new HashMap<String, Object>();
-        parameters.put("__rf_org", organizationId);
-        parameters.put("__rf_read_acls", AccessConditions.uuids(readAclIds));
-        parameters.put("__rf_denied_acls", AccessConditions.uuids(deniedAclIds));
-        parameters.put("__rf_clearance", clearance);
+        parameters.put(prefix + "org", organizationId);
+        parameters.put(prefix + "acls", AccessConditions.uuids(readAclIds));
+        parameters.put(prefix + "denied_acls", AccessConditions.uuids(deniedAclIds));
+        parameters.put(prefix + "clearance", clearance);
         for (var dimension : new String[] {"DEPARTMENT", "CUSTOMER", "PROJECT"}) {
-            parameters.put("__rf_" + dimension.toLowerCase() + "_scopes", AccessConditions.uuids(scopes.stream()
+            parameters.put(prefix + dimension.toLowerCase() + "_scopes", AccessConditions.uuids(scopes.stream()
                     .filter(scope -> scope.dimension().equals(dimension)).map(SearchFilter.Scope::id).toList()));
         }
-        parameters.put("__rf_source_grants", AccessConditions.pairs(sourceAclIds));
-        parameters.put("__rf_source_denials", AccessConditions.pairs(sourceDeniedAclIds));
-        return new Condition(CONDITION.formatted(resourceExpression), parameters);
+        parameters.put(prefix + "source_grants", AccessConditions.pairs(sourceAclIds));
+        parameters.put(prefix + "source_denials", AccessConditions.pairs(sourceDeniedAclIds));
+        return new Condition("exists (select 1 from iam.resource_policies " + policy + " where " + policy
+                + ".resource_id = " + resourceExpression + " and "
+                + AccessConditions.permitted(policy, prefix, prefix + "acls", prefix + "denied_acls") + ")", parameters);
     }
 }

@@ -18,6 +18,8 @@ import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.service.PolicyGraphCheckService;
 import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.ReadFilter;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import org.junit.jupiter.api.Test;
@@ -82,6 +84,12 @@ class SearchFilterEquivalenceTest {
 
     @Autowired
     private DocumentQueryDao queries;
+
+    @Autowired
+    private AuthorizationBlo authorizationBlo;
+
+    @Autowired
+    private JdbcClient jdbcClient;
 
     @Autowired
     private PolicyGraphDao graph;
@@ -300,6 +308,14 @@ class SearchFilterEquivalenceTest {
         return single;
     }
 
+    private Set<UUID> listed(ReadFilter filter, String type) {
+        var condition = filter.condition("r.id");
+        return new HashSet<>(jdbcClient.sql("select r.id from iam.secured_resources r where r.organization_id = :__org"
+                        + " and r.resource_type = :__type and " + condition.sql())
+                .params(condition.parameters()).param("__org", filter.organizationId()).param("__type", type)
+                .query(UUID.class).list());
+    }
+
     /** Returns {allowed, compared}. */
     private int[] assertEquivalent(SessionContext session) {
         var filter = authorization.searchFilter(session);
@@ -313,6 +329,16 @@ class SearchFilterEquivalenceTest {
                     .map(ResourceSearchScope::resourceId).collect(Collectors.toSet());
             var actual = new HashSet<>(queries.permitted(filter, type));
             assertThat(actual).as("%s for assignment %s", type, session.assignmentId()).isEqualTo(expected);
+            // The list filters (READ, and DOCUMENT_MANAGE for the folder manage flag) decide like evaluation too.
+            var readable = authorization.readableScopes(session, ids, type).keySet();
+            assertThat(listed(authorizationBlo.readFilter(session), type))
+                    .as("READ list %s for assignment %s", type, session.assignmentId()).isEqualTo(readable);
+            var manageable = ids.stream().filter(id -> {
+                var decision = authorizationBlo.check(session, id, type, "DOCUMENT_MANAGE");
+                return decision.allowed() && !decision.emergency();
+            }).collect(Collectors.toSet());
+            assertThat(listed(authorizationBlo.actionFilter(session, "DOCUMENT_MANAGE"), type))
+                    .as("DOCUMENT_MANAGE list %s for assignment %s", type, session.assignmentId()).isEqualTo(manageable);
             allowed += expected.size();
             compared += ids.size();
         }

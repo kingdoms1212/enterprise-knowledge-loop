@@ -4,6 +4,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S010] 2026-11-29 문서 게시·회수 권한을 선택 발령 기준으로 판정
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.document.blo;
 
 import java.io.IOException;
@@ -16,16 +17,14 @@ import java.util.zip.ZipFile;
 
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.RegistrationPolicyPreview;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.document.DocumentChange;
 import com.ekl.common.document.dao.DocumentCommandDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
@@ -35,16 +34,14 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class DocumentCommandBloImpl implements DocumentCommandBlo {
     private static final int MAX_BYTES = 10 * 1024 * 1024;
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final PolicyRegistrationService policies;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final PolicyRegistrationBlo policies;
+    private final CommandBlo commands;
     private final LocalBlobStore blobs;
     private final DocumentCommandDao dao;
 
-    DocumentCommandBloImpl(LoginService login, AuthorizationService auth, PolicyRegistrationService policies,
-                           CommandService commands, LocalBlobStore blobs, DocumentCommandDao dao) {
-        this.login = login;
+    DocumentCommandBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
+                           CommandBlo commands, LocalBlobStore blobs, DocumentCommandDao dao) {
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
@@ -53,8 +50,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     }
 
     @Override
-    public RegistrationPolicyPreview preview(RequestActor actor, DocumentChange.PolicyPreview input) {
-        var session = login.current(actor);
+    public RegistrationPolicyPreview preview(SessionContext session, DocumentChange.PolicyPreview input) {
         requireUploadTarget(session, input.department(), input.classification());
         if (input.folder() != null) {
             var read = auth.checkRead(session, input.folder(), "FOLDER");
@@ -63,13 +59,12 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
             }
             requireFolderWrite(session, input.folder());
         }
-        return policies.preview(new ResourcePolicyRegistration(session.organizationId(), actor.accountId(), null,
+        return policies.preview(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), null,
                 "DOCUMENT", input.department(), input.classification(), input.folder()));
     }
 
     @Override
-    public CommandResult create(RequestActor actor, String key, DocumentChange.Create input) {
-        var session = login.current(actor);
+    public CommandResult create(SessionContext session, String key, DocumentChange.Create input) {
         var title = CommandRules.required(input.title(), 255);
         requireUploadTarget(session, input.department(), input.classification());
         commands.lockWork(session.organizationId());
@@ -79,7 +74,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
                 CommandRules.digest(title, input.department(), input.folder(), input.classification(), file.mime(), file.hash()),
                 202, () -> {
                     var id = UUID.randomUUID();
-                    policies.register(new ResourcePolicyRegistration(session.organizationId(), actor.accountId(), id,
+                    policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), id,
                             "DOCUMENT", input.department(), input.classification(), input.folder()));
                     dao.create(id, input.department(), input.folder(), title);
                     return append(session, id, 0, file);
@@ -87,8 +82,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     }
 
     @Override
-    public CommandResult addVersion(RequestActor actor, UUID id, String key, Long version, DocumentChange.File file) {
-        var session = login.current(actor);
+    public CommandResult addVersion(SessionContext session, UUID id, String key, Long version, DocumentChange.File file) {
         commands.lockWork(session.organizationId());
         var document = locked(session, id, "WRITE");
         requireUpload(session, document.department());
@@ -101,8 +95,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     }
 
     @Override
-    public CommandResult publish(RequestActor actor, UUID id, UUID revision, String key, Long version) {
-        var session = login.current(actor);
+    public CommandResult publish(SessionContext session, UUID id, UUID revision, String key, Long version) {
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "READ");
         requirePublisher(session, document, id);
@@ -112,17 +105,16 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
                     if (!dao.publishable(id, revision)) {
                         throw new ResponseStatusException(HttpStatus.CONFLICT);
                     }
-                    dao.publish(id, revision, actor.accountId(), document.revision());
+                    dao.publish(id, revision, session.accountId(), document.revision());
                     commands.bumpPolicyEpoch(session.organizationId());
                     var job = commands.enqueue("DOCUMENT", id, document.revision() + 1, "IndexRequested",
-                            actor.accountId(), revision);
+                            session.accountId(), revision);
                     return new CommandResult(id, job, document.revision() + 1);
                 });
     }
 
     @Override
-    public CommandResult unpublish(RequestActor actor, UUID id, UUID version, Long expectedVersion) {
-        var session = login.current(actor);
+    public CommandResult unpublish(SessionContext session, UUID id, UUID version, Long expectedVersion) {
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "READ");
         requirePublisher(session, document, id);
@@ -132,22 +124,21 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         }
         var next = document.revision() + 1;
         commands.bumpPolicyEpoch(session.organizationId());
-        var job = commands.enqueue("DOCUMENT", id, next, "IndexRetire", actor.accountId(), version);
+        var job = commands.enqueue("DOCUMENT", id, next, "IndexRetire", session.accountId(), version);
         return new CommandResult(id, job, next);
     }
 
     @Override
-    public CommandResult retire(RequestActor actor, UUID id, DocumentChange.Retire input) {
-        var session = login.current(actor);
+    public CommandResult retire(SessionContext session, UUID id, DocumentChange.Retire input) {
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "DOCUMENT_MANAGE");
         if (!auth.hasRole(session, "DOCUMENT_MANAGE", document.department())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         CommandRules.requireVersion(document.revision(), input.expectedVersion());
-        dao.retire(id, actor.accountId(), CommandRules.required(input.reason(), 2000), document.revision());
+        dao.retire(id, session.accountId(), CommandRules.required(input.reason(), 2000), document.revision());
         commands.bumpPolicyEpoch(session.organizationId());
-        var job = commands.enqueue("DOCUMENT", id, document.revision() + 1, "IndexRetire", actor.accountId(), null);
+        var job = commands.enqueue("DOCUMENT", id, document.revision() + 1, "IndexRetire", session.accountId(), null);
         return new CommandResult(id, job, document.revision() + 1);
     }
 

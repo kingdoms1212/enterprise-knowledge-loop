@@ -8,14 +8,6 @@ blo-service: common.acl.blo.NoReaderBloImpl -> common.support.service.CommandSer
 blo-service: common.acl.blo.PolicyChangeBloImpl -> common.acl.service.AuthorizationService
 blo-service: common.acl.blo.PolicyChangeBloImpl -> common.auth.service.LoginService
 blo-service: common.acl.blo.PolicyChangeBloImpl -> common.support.service.CommandService
-blo-service: common.document.blo.DocumentCommandBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.document.blo.DocumentCommandBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: common.document.blo.DocumentCommandBloImpl -> common.auth.service.LoginService
-blo-service: common.document.blo.DocumentCommandBloImpl -> common.support.service.CommandService
-blo-service: common.folder.blo.FolderCommandBloImpl -> common.acl.service.AuthorizationService
-blo-service: common.folder.blo.FolderCommandBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: common.folder.blo.FolderCommandBloImpl -> common.auth.service.LoginService
-blo-service: common.folder.blo.FolderCommandBloImpl -> common.support.service.CommandService
 blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.acl.service.AccessHandOverService
 blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.acl.service.AuthorizationService
 blo-service: common.organization.blo.DepartmentSuccessionBloImpl -> common.auth.service.LoginService
@@ -32,11 +24,6 @@ blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.support.
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.support.service.CommandService
 blo-service: core.distribution.blo.DistributionInboxBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.document.blo.DocumentCategoryBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.document.blo.DocumentLibraryBloImpl -> common.acl.service.AclService
-blo-service: core.document.blo.DocumentLibraryBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.document.blo.DocumentLibraryBloImpl -> common.document.service.DocumentService
-blo-service: core.document.blo.DocumentLibraryBloImpl -> common.folder.service.FolderService
 blo-service: core.feedback.blo.FeedbackBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.issue.blo.IssueCollaborationBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.issue.blo.IssueCollaborationBloImpl -> common.auth.service.LoginService
@@ -98,16 +85,12 @@ dao-base: com.ekl.common.acl.dao.NoReaderDaoImpl
 dao-base: com.ekl.common.acl.dao.PolicyChangeDaoImpl
 dao-base: com.ekl.common.acl.dao.PolicyRegistrationDaoImpl
 dao-base: com.ekl.common.auth.dao.LoginDaoImpl
-dao-base: com.ekl.common.document.dao.DocumentCommandDaoImpl
-dao-base: com.ekl.common.folder.dao.FolderCommandDaoImpl
 dao-base: com.ekl.common.organization.dao.DepartmentSuccessionDaoImpl
 dao-base: com.ekl.common.support.dao.CommandDaoImpl
 dao-base: com.ekl.core.assistant.dao.AssistantDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionCommandDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionDeliveryDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionInboxDaoImpl
-dao-base: com.ekl.core.document.dao.DocumentCategoryDaoImpl
-dao-base: com.ekl.core.document.dao.DocumentLibraryDaoImpl
 dao-base: com.ekl.core.feedback.dao.FeedbackDaoImpl
 dao-base: com.ekl.core.issue.dao.IssueCollaborationDaoImpl
 dao-base: com.ekl.core.issue.dao.IssueCommandDaoImpl
@@ -131,13 +114,6 @@ dao-base: com.ekl.core.retrieval.dao.RagTraceDaoImpl
 service-service: common.organization.service.DepartmentSuccessionServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.support.service.CommandService
-service-service: core.document.service.DocumentAccessServiceImpl -> common.acl.service.AclService
-service-service: core.document.service.DocumentAccessServiceImpl -> common.acl.service.AuthorizationService
-service-service: core.document.service.DocumentAccessServiceImpl -> common.auth.service.LoginService
-service-service: core.document.service.DocumentAccessServiceImpl -> common.document.service.DocumentService
-service-service: core.document.service.DocumentAccessServiceImpl -> core.audit.service.AuditService
-service-service: core.document.service.DocumentCategoryServiceImpl -> common.auth.service.LoginService
-service-service: core.document.service.DocumentLibraryServiceImpl -> common.auth.service.LoginService
 service-service: core.feedback.service.FeedbackServiceImpl -> common.auth.service.LoginService
 service-service: core.issue.service.IssueWorkspaceServiceImpl -> common.auth.service.LoginService
 service-service: core.knowledge.service.KnowledgeReviewServiceImpl -> common.auth.service.LoginService

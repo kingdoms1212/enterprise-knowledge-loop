@@ -24,6 +24,9 @@ public interface AuthorizationBlo {
 
     /** READ values for list SQL (BaseDao.findBySearch, readableBy): one query instead of a check per candidate. */
     com.ekl.common.acl.ReadFilter readFilter(SessionContext session);
+
+    /** The same for another action (normal grants only), e.g. DOCUMENT_MANAGE on folders in a list. */
+    com.ekl.common.acl.ReadFilter actionFilter(SessionContext session, String action);
     AccessDecision checkRead(SessionContext session, UUID resourceId, String resourceType);
     AccessDecision check(SessionContext session, UUID resourceId, String resourceType, String action);
     boolean allowsTaskAccess(SessionContext session, UUID caseId, UUID taskId, String action);
