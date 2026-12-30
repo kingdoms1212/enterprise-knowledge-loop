@@ -8,7 +8,7 @@ package com.ekl.core.issue.controller;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.support.CursorPage;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.issue.service.IssueWorkspaceService;

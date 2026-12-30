@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.core.knowledge.service.KnowledgeFollowUpService;
 import jakarta.servlet.http.HttpServletRequest;

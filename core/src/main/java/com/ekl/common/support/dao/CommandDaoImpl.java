@@ -7,8 +7,8 @@ package com.ekl.common.support.dao;
 import java.sql.SQLException;
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;

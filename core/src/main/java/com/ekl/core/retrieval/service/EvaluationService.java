@@ -5,7 +5,7 @@ package com.ekl.core.retrieval.service;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.retrieval.Evaluation;
 
 public interface EvaluationService {

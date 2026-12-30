@@ -1,40 +1,36 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 package com.ekl.core.distribution.dao;
 
 import java.util.Optional;
-import java.util.UUID;
 
-import com.ekl.common.acl.ResourceReadScope;
+import com.ekl.framework.dao.ReadScope;
 import com.ekl.core.distribution.DistributionSummary;
 import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
 class DistributionDaoImpl extends BaseDao<DistributionSummary> implements DistributionDao {
-    private static final String READ_SQL = """
-            select d.id, d.version_id, d.state, d.acknowledgement_required
-               from distribution.distributions d
-               join iam.resource_policies p on p.resource_id = d.version_id
-              where d.version_id = :resourceId
-                and p.organization_id = :organizationId
-                and p.acl_id = :aclId
-                and p.policy_revision = :policyRevision
-                and not p.blocked
-                and p.classification_level is not null
-            order by d.created_at desc, d.id
-             limit 1
-            """;
-
     DistributionDaoImpl(JdbcClient jdbc) {
-        super(jdbc);
+        super(jdbc, Table.of("distribution.distributions", DistributionSummary.class).secured("version_id"));
     }
 
+    /** A version can have several distributions: the latest one under the decision. */
     @Override
-    public Optional<DistributionSummary> findReadable(ResourceReadScope scope) {
-        return queryOne(READ_SQL, scope.sqlParameters(), (row, index) -> new DistributionSummary(
-                row.getObject("id", UUID.class), row.getObject("version_id", UUID.class),
-                row.getString("state"), row.getBoolean("acknowledgement_required")));
+    public Optional<DistributionSummary> findReadable(ReadScope scope) {
+        if (scope == null) return Optional.empty();
+        var condition = scope.condition("t.version_id");
+        var parameters = new java.util.HashMap<String, Object>(condition.parameters());
+        parameters.put("resourceId", scope.resourceId());
+        return queryOne("""
+                select t.id, t.version_id, t.state, t.acknowledgement_required
+                  from distribution.distributions t
+                 where t.version_id = :resourceId and """ + condition.sql() + """
+                 order by t.created_at desc, t.id
+                 limit 1
+                """, parameters, rowMapper());
     }
 }

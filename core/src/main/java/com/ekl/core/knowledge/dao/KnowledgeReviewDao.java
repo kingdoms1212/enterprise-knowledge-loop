@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
 

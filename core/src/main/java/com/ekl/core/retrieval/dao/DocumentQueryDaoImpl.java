@@ -22,7 +22,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
@@ -77,41 +77,9 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 and (v.effective_from is null or v.effective_from <= statement_timestamp())
                 and (v.expires_at is null or v.expires_at > statement_timestamp())
             """;
-    /**
-     * Search filter as plain comparisons (ADR15, design 6.5.2). Core computed the ACL id sets, clearance and scope
-     * values (SearchFilter); this condition only compares policy columns with them. It decides like
-     * AuthorizationBlo.evaluatePolicy for READ and SEARCH together: allowed ACL, not blocked, classification within
-     * clearance, scope values under RESTRICTED modes, no DENY, blocked, archived or missing policy on the ancestor
-     * path, and every source (closure) readable under the same conditions for its required action. Missing lookup
-     * rows for the current parent or a direct dependency make the resource not allowed.
-     */
-    private static final String PERMITTED = " " + """
-            p.organization_id = :org
-            and p.acl_id in (select unnest(cast(:search_acls as uuid[])))
-            and not p.blocked
-            and coalesce(p.classification_level <= :clearance, false)
-            and %s
-            and %s
-            and %s
-            and not exists (
-                select 1 from iam.resource_dependencies dep
-                 where dep.resource_id = p.resource_id and dep.released_by_review_id is null
-                   and not exists (select 1 from iam.resource_dependency_closure dc
-                                    where dc.resource_id = dep.resource_id
-                                      and dc.source_resource_id = dep.depends_on_resource_id
-                                      and dc.action = dep.required_action))
-            and not exists (
-                select 1 from iam.resource_dependency_closure c
-                  left join iam.resource_policies sp on sp.resource_id = c.source_resource_id
-                       and sp.organization_id = p.organization_id
-                 where c.resource_id = p.resource_id
-                   and (sp.resource_id is null or sp.resource_id = p.resource_id or sp.blocked
-                        or not coalesce(sp.classification_level <= :clearance, false)
-                        or (c.action || ':' || cast(sp.acl_id as text)) not in (select unnest(cast(:source_grants as text[])))
-                        or not (%s) or not (%s) or not (%s)))
-            """.formatted(live("p"), scoped("p"), path("p", "pp", "ap", "ap.acl_id in (select unnest(cast(:denied_acls as uuid[])))"),
-            live("sp"), scoped("sp"),
-            path("sp", "spp", "sap", "(c.action || ':' || cast(sap.acl_id as text)) in (select unnest(cast(:source_denials as text[])))"));
+    /** Search filter as plain comparisons (ADR15, design 6.5.2): READ and SEARCH together, see AccessConditions. */
+    private static final String PERMITTED = com.ekl.common.acl.AccessConditions.permitted("p", "", "search_acls",
+            "denied_acls");
     /**
      * The index one pipeline version built for the published resources, whether or not that pipeline is active:
      * evaluation runs on it before a switch (release gate). Revisions are matched to the published version and the
@@ -155,43 +123,6 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                   join iam.secured_resources sr on sr.id = p.resource_id and sr.organization_id = p.organization_id
                     and sr.resource_type = i.resource_type
                  where """ + PERMITTED;
-    }
-
-    /** The policy row exists for the organization like AuthorizationDao.loadPolicy reads it. */
-    private static String live(String policy) {
-        return """
-                exists (select 1 from iam.secured_resources s_%1$s where s_%1$s.id = %1$s.resource_id
-                         and s_%1$s.organization_id = %1$s.organization_id)
-                and exists (select 1 from iam.acls a_%1$s where a_%1$s.id = %1$s.acl_id
-                         and a_%1$s.organization_id = %1$s.organization_id)
-                and not exists (select 1 from intake.documents d_%1$s where d_%1$s.id = %1$s.resource_id
-                         and d_%1$s.disposed_at is not null)
-                and not exists (select 1 from intake.document_folders f_%1$s where f_%1$s.id = %1$s.resource_id
-                         and f_%1$s.archived_at is not null)""".formatted(policy);
-    }
-
-    /** RESTRICTED dimensions need one of the subject's values; NOT_APPLICABLE needs none. */
-    private static String scoped(String policy) {
-        return java.util.stream.Stream.of("DEPARTMENT", "CUSTOMER", "PROJECT").map(dimension -> """
-                (%1$s.%2$s_scope_mode = 'NOT_APPLICABLE' or (%1$s.%2$s_scope_mode = 'RESTRICTED' and exists (
-                    select 1 from iam.resource_scope_values v_%1$s
-                     where v_%1$s.resource_id = %1$s.resource_id and v_%1$s.dimension = '%3$s'
-                       and coalesce(v_%1$s.department_id, v_%1$s.customer_id, v_%1$s.project_id)
-                           = any(cast(:%2$s_scopes as uuid[])))))""".formatted(policy, dimension.toLowerCase(), dimension))
-                .collect(Collectors.joining("\n and "));
-    }
-
-    /** Every policy ancestor exists, is not blocked or archived, and carries no DENY for the subject. */
-    private static String path(String policy, String paths, String ancestor, String denied) {
-        return """
-                (%1$s.parent_resource_id is null or exists (select 1 from iam.resource_policy_paths %2$s_p
-                     where %2$s_p.resource_id = %1$s.resource_id and %2$s_p.ancestor_resource_id = %1$s.parent_resource_id))
-                and not exists (select 1 from iam.resource_policy_paths %2$s
-                     left join iam.resource_policies %3$s on %3$s.resource_id = %2$s.ancestor_resource_id
-                          and %3$s.organization_id = %1$s.organization_id
-                    where %2$s.resource_id = %1$s.resource_id
-                      and (%3$s.resource_id is null or %3$s.blocked or %4$s or not (%5$s)))"""
-                .formatted(policy, paths, ancestor, denied, live(ancestor));
     }
 
     DocumentQueryDaoImpl(JdbcClient jdbc, JsonMapper json,
@@ -269,14 +200,12 @@ class DocumentQueryDaoImpl implements DocumentQueryDao {
                 .param("source_denials", pairs(filter.sourceDeniedAclIds()));
     }
 
-    /** PostgreSQL array literal; the values are UUIDs and permission codes, so no quoting is needed. */
     private static String uuids(Collection<UUID> values) {
-        return values.stream().map(UUID::toString).sorted().collect(Collectors.joining(",", "{", "}"));
+        return com.ekl.common.acl.AccessConditions.uuids(values);
     }
 
     private static String pairs(Map<String, java.util.Set<UUID>> values) {
-        return values.entrySet().stream().flatMap(entry -> entry.getValue().stream().map(acl -> entry.getKey() + ":" + acl))
-                .sorted().collect(Collectors.joining(",", "{", "}"));
+        return com.ekl.common.acl.AccessConditions.pairs(values);
     }
 
     @Override

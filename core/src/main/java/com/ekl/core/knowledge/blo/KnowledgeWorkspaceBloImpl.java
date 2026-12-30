@@ -13,7 +13,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.AuthorizedPage;
 import com.ekl.common.support.CursorPage;
 import com.ekl.core.audit.ResourceAccessAudit;

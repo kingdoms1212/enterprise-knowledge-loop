@@ -5,7 +5,7 @@ package com.ekl.core.job.controller;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.job.JobOperations;
 import com.ekl.core.job.service.JobOperationsService;
 import jakarta.servlet.http.HttpServletRequest;

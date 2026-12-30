@@ -13,7 +13,7 @@ import java.util.UUID;
 import com.ekl.common.acl.service.AclService;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.auth.service.LoginService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.document.DocumentSummary;
 import com.ekl.common.document.service.DocumentService;
 import com.ekl.core.audit.ResourceAccessAudit;

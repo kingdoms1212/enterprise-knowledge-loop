@@ -7,8 +7,8 @@ import java.util.UUID;
 
 import com.ekl.common.acl.NoReader;
 import com.ekl.common.acl.blo.NoReaderBlo;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.blo.CommandResult;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;

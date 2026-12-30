@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
 import org.springframework.jdbc.core.simple.JdbcClient;

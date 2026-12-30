@@ -13,11 +13,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.auth.dao.LoginDao;
-import com.ekl.common.auth.dao.SessionStoreDao;
-import com.ekl.common.auth.dao.StoredSessionContext;
+import com.ekl.framework.session.SessionStore;
+import com.ekl.framework.session.StoredSessionContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
@@ -117,7 +117,8 @@ class SessionContextCacheTest {
                 return List.of(new AssignmentSummary(FIRST, DEPARTMENT, "Support", "PRIMARY"));
             }
         };
-        return new LoginBloImpl(database, sessions, assignments, passwords, recheck, 5, 900, 300);
+        return new LoginBloImpl(database, sessions, new com.ekl.framework.session.CurrentSession(sessions, database, recheck),
+                assignments, passwords, 5, 900, 300);
     }
 
     private static LoginIdentity identity() {
@@ -148,7 +149,7 @@ class SessionContextCacheTest {
         @Override public void clearFailures(UUID organizationId, byte[] subject) { }
     }
 
-    private static final class Sessions implements SessionStoreDao {
+    private static final class Sessions implements SessionStore {
         final Map<String, StoredSessionContext> contexts = new HashMap<>();
 
         @Override public Optional<StoredSessionContext> find(String sessionId) {

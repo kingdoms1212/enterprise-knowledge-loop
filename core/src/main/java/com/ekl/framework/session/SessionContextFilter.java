@@ -1,12 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
-package com.ekl.common.auth.filter;
+package com.ekl.framework.session;
 
 import java.io.IOException;
 import java.util.Set;
 
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.service.LoginService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -21,10 +19,10 @@ public final class SessionContextFilter extends OncePerRequestFilter {
             "GET /api/v1/authentication/csrf", "GET /api/v1/authentication/providers", "POST /api/v1/sessions");
     private static final Set<String> WITHOUT_ASSIGNMENT = Set.of(
             "GET /api/v1/me", "GET /api/v1/me/assignments", "PUT /api/v1/sessions/current/assignment");
-    private final LoginService login;
+    private final CurrentSession sessions;
 
-    public SessionContextFilter(LoginService login) {
-        this.login = login;
+    public SessionContextFilter(CurrentSession sessions) {
+        this.sessions = sessions;
     }
 
     @Override
@@ -41,7 +39,7 @@ public final class SessionContextFilter extends OncePerRequestFilter {
         try {
             var principal = RequestActor.from(request, SecurityContextHolder.getContext().getAuthentication());
             actor = new RequestActor(principal.sessionId(), principal.accountId(),
-                    login.current(principal.sessionId(), principal.accountId()));
+                    sessions.current(principal.sessionId(), principal.accountId()));
         } catch (ResponseStatusException failure) {
             if (failure.getStatusCode() != HttpStatus.UNAUTHORIZED) {
                 throw failure;

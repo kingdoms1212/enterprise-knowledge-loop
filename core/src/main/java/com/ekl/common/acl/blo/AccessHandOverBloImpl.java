@@ -11,7 +11,7 @@ import java.util.UUID;
 import com.ekl.common.acl.PolicyChange;
 import com.ekl.common.acl.dao.PolicyChangeDao;
 import com.ekl.common.acl.dao.PolicyGraphDao;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Component;
 
 @Component

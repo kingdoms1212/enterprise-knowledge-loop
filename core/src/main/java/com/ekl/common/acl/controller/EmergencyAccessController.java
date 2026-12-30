@@ -7,8 +7,8 @@ import java.util.UUID;
 
 import com.ekl.common.acl.EmergencyAccess;
 import com.ekl.common.acl.service.EmergencyAccessService;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.blo.CommandResult;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;

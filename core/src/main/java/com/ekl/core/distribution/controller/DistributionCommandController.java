@@ -7,7 +7,7 @@ package com.ekl.core.distribution.controller;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.distribution.DistributionPlan;
 import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.service.DistributionCommandService;

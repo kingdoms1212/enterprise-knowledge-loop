@@ -2,7 +2,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 package com.ekl.core.retrieval.controller;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.service.DocumentQueryService;

@@ -24,8 +24,8 @@ package com.ekl.common.auth;
 
 import java.util.Map;
 
-import com.ekl.common.auth.filter.SessionContextFilter;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.framework.session.SessionContextFilter;
+import com.ekl.framework.session.CurrentSession;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -57,7 +57,7 @@ class CoreSecurity {
     }
 
     @Bean
-    SecurityFilterChain webSecurity(HttpSecurity http, SecurityContextRepository securityContexts, LoginService login)
+    SecurityFilterChain webSecurity(HttpSecurity http, SecurityContextRepository securityContexts, CurrentSession sessions)
             throws Exception {
         return http.securityContext(context -> context.securityContextRepository(securityContexts))
                 .requestCache(cache -> cache.disable())
@@ -124,7 +124,7 @@ class CoreSecurity {
                                 "/api/v1/triage-departments/{id}/duty").authenticated()
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/sessions/current").authenticated()
                         .anyRequest().denyAll())
-                .addFilterAfter(new SessionContextFilter(login), AuthorizationFilter.class)
+                .addFilterAfter(new SessionContextFilter(sessions), AuthorizationFilter.class)
                 .build();
     }
 }

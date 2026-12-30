@@ -17,9 +17,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
+import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.service.CommandService;
 import com.ekl.core.distribution.service.DistributionCommandService;
 import com.ekl.core.knowledge.KnowledgeReview;

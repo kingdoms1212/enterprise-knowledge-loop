@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속
 package com.ekl.core.retrieval.dao;
 
 import java.util.Map;
@@ -9,11 +10,16 @@ import com.ekl.common.acl.ResourceSearchScope;
 
 import com.ekl.core.retrieval.KeywordHit;
 import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class RetrievalDaoImpl extends BaseDao<KeywordHit> implements RetrievalDao {
+class RetrievalDaoImpl extends BaseDao<RetrievalDaoImpl.ChunkRow> implements RetrievalDao {
+    /** Index rows derived from a published resource; permission is checked through the resource's policy. */
+    record ChunkRow(UUID id, UUID indexRevisionId, int ordinal, String text, UUID aclId) {
+    }
+
     private static final String SQL = """
             select s.chunk_id, coalesce(s.document_version_id, s.knowledge_version_id) as version_id,
                    s.source_kind, c.source_locator::text as source_locator, ts_rank(s.search_tsv, q.term) as rank
@@ -30,7 +36,7 @@ class RetrievalDaoImpl extends BaseDao<KeywordHit> implements RetrievalDao {
             """;
 
     RetrievalDaoImpl(JdbcClient jdbc) {
-        super(jdbc);
+        super(jdbc, Table.of("knowledge.chunks", ChunkRow.class).open().organization(null).version(null));
     }
 
     @Override

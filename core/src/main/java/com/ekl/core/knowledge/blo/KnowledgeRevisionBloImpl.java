@@ -10,7 +10,7 @@ import com.ekl.common.acl.service.PolicyGraphService;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.service.AuthorizationService;
 import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.KnowledgeRevisionDao;
 import org.springframework.http.HttpStatus;

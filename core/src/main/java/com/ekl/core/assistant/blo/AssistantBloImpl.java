@@ -12,9 +12,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.auth.service.LoginService;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.blo.CommandRules;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.AssistantPort;
 import com.ekl.core.ai.TriagePort;
@@ -392,7 +392,7 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     /** Titles the reader cannot open now are hidden; the key and kind stay so the record still reads in order. */
-    private List<Assistant.Result> visible(com.ekl.common.auth.SessionContext session, Map<UUID, Boolean> cache,
+    private List<Assistant.Result> visible(com.ekl.framework.session.SessionContext session, Map<UUID, Boolean> cache,
                                            List<Assistant.Result> results) {
         return results.stream().map(result -> {
             boolean allowed = cache.computeIfAbsent(result.id(), id -> {
@@ -454,7 +454,7 @@ class AssistantBloImpl implements AssistantBlo {
     }
 
     /** A proposal of a run this person started, still open. Anyone else's is not found. */
-    private AssistantDao.ProposalRow owned(com.ekl.common.auth.SessionContext session, UUID proposalId) {
+    private AssistantDao.ProposalRow owned(com.ekl.framework.session.SessionContext session, UUID proposalId) {
         var proposal = dao.lockProposal(session.organizationId(), proposalId)
                 .filter(p -> p.actor().equals(session.accountId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

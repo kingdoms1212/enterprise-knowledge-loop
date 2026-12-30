@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.issue.IntakeChange;
 import com.ekl.core.issue.service.IssueIntakeService;
 import jakarta.servlet.http.HttpServletRequest;

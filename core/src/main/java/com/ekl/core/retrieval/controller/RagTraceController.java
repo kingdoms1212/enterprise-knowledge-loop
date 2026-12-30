@@ -5,7 +5,7 @@ package com.ekl.core.retrieval.controller;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.retrieval.RagTrace;
 import com.ekl.core.retrieval.service.RagTraceService;
 import jakarta.servlet.http.HttpServletRequest;

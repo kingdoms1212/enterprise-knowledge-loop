@@ -8,7 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.PolicyChange;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 
 public interface PolicyChangeDao {
     Optional<Resource> find(UUID organization, UUID id);

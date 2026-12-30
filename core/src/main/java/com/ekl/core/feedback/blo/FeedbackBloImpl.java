@@ -7,7 +7,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.feedback.Feedback;
 import com.ekl.core.feedback.dao.FeedbackDao;
 import org.springframework.http.HttpStatus;

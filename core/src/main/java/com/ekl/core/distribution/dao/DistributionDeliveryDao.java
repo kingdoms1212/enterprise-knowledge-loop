@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 
 public interface DistributionDeliveryDao {
     Optional<Work> nextReady();

@@ -13,13 +13,13 @@ import java.util.UUID;
 
 import com.ekl.common.acl.service.AccessHandOverService;
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.common.organization.dao.DepartmentSuccessionDao;
-import com.ekl.common.support.CommandResult;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.blo.CommandResult;
+import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.service.CommandService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;

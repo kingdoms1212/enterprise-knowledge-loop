@@ -4,7 +4,7 @@ package com.ekl.core.document.service;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.document.DocumentLibrary;
 import com.ekl.core.document.LibraryPage;
 

@@ -5,10 +5,10 @@ package com.ekl.common.document.service;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.document.DocumentChange;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.blo.CommandResult;
 import com.ekl.common.document.blo.DocumentCommandBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

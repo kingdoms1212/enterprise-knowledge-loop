@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.CursorPage;
 import com.ekl.core.issue.IssueWorkspace;

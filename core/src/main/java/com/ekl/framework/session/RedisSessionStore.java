@@ -1,7 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
-package com.ekl.common.auth.dao;
+package com.ekl.framework.session;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -15,11 +15,11 @@ import org.springframework.stereotype.Repository;
  * saves send only changed attributes, so this never overwrites what the request's own session object writes.
  */
 @Repository
-class SessionStoreDaoImpl implements SessionStoreDao {
+class RedisSessionStore implements SessionStore {
     static final String ATTRIBUTE = "ekl.sessionContext";
     private final FindByIndexNameSessionRepository<? extends Session> sessions;
 
-    SessionStoreDaoImpl(FindByIndexNameSessionRepository<? extends Session> sessions) {
+    RedisSessionStore(FindByIndexNameSessionRepository<? extends Session> sessions) {
         this.sessions = sessions;
     }
 

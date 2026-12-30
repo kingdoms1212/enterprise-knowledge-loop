@@ -7,7 +7,7 @@ import java.util.UUID;
 
 import com.ekl.common.acl.PolicyChange;
 import com.ekl.common.acl.service.PolicyChangeService;
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;

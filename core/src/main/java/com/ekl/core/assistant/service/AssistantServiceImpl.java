@@ -5,7 +5,7 @@ package com.ekl.core.assistant.service;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.assistant.Assistant;
 import com.ekl.core.assistant.blo.AssistantBlo;
 import org.springframework.beans.factory.annotation.Value;

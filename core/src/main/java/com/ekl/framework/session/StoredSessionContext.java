@@ -1,13 +1,12 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
-package com.ekl.common.auth.dao;
+package com.ekl.framework.session;
 
 import java.io.Serial;
 import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
 
 /**
  * The session context kept inside the Redis session: who signed in, under which employment and assignment, and when

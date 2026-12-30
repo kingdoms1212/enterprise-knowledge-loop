@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.common.organization.service.DepartmentSuccessionService;
 import jakarta.servlet.http.HttpServletRequest;

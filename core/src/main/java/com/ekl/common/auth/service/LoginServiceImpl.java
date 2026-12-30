@@ -10,7 +10,7 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.blo.LoginBlo;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;

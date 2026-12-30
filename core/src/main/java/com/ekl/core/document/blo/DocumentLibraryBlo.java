@@ -4,7 +4,7 @@ package com.ekl.core.document.blo;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.document.DocumentLibrary;
 import com.ekl.core.document.LibraryPage;
 

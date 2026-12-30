@@ -8,9 +8,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.auth.LoginIdentity;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.session.SessionValidator;
 
-public interface LoginDao {
+/** Also the framework's {@link SessionValidator}: the database check of a stale session context. */
+public interface LoginDao extends SessionValidator {
     Optional<Credential> findLocalCredential(UUID organizationId, String employeeNumber);
 
     /** True while sign-in for this subject is temporarily locked after repeated failures. */
@@ -25,6 +27,7 @@ public interface LoginDao {
      * the employment ended or {@code authVersion} is no longer the account's. The assignment is null when
      * {@code assignmentId} is null or no longer valid for that employment. The revision is left 0 for the caller.
      */
+    @Override
     Optional<SessionContext> validContext(UUID accountId, UUID employmentId, long authVersion, UUID assignmentId);
 
     /** Accounts with an assignment in this department (sessions to check again after the department changed). */

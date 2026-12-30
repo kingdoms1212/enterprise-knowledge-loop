@@ -2,7 +2,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 package com.ekl.core.distribution.service;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.CursorPage;
 import com.ekl.common.support.service.CommandService;

@@ -7,8 +7,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.DocumentQuery.Generation;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;

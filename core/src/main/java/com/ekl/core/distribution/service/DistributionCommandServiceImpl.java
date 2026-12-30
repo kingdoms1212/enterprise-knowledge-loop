@@ -8,9 +8,9 @@ package com.ekl.core.distribution.service;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
 import com.ekl.core.distribution.DistributionPlan;
 import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.blo.DistributionCommandBlo;

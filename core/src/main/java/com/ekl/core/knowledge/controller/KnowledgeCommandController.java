@@ -6,7 +6,7 @@ package com.ekl.core.knowledge.controller;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.KnowledgeDraftEdit;
 import com.ekl.core.knowledge.KnowledgeRetirement;
 import com.ekl.core.knowledge.service.KnowledgeCommandService;

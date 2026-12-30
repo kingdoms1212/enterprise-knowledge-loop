@@ -3,11 +3,10 @@
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
+// [S090] 2026-12-30 현재 세션 꺼내기는 framework/session(CurrentSession)으로
 package com.ekl.common.auth.blo;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import org.springframework.boot.convert.DurationStyle;
 import java.util.Collection;
 import java.time.Instant;
 import java.util.List;
@@ -16,11 +15,12 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.auth.dao.LoginDao;
-import com.ekl.common.auth.dao.SessionStoreDao;
-import com.ekl.common.auth.dao.StoredSessionContext;
+import com.ekl.framework.session.CurrentSession;
+import com.ekl.framework.session.SessionStore;
+import com.ekl.framework.session.StoredSessionContext;
 import com.ekl.common.support.service.LocalBlobStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -31,8 +31,8 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class LoginBloImpl implements LoginBlo {
     private final LoginDao dao;
-    private final SessionStoreDao sessions;
-    private final Duration recheck;
+    private final SessionStore sessions;
+    private final CurrentSession currentSession;
     private final AuthDao assignments;
     private final PasswordEncoder passwords;
     private final String dummyHash;
@@ -41,14 +41,14 @@ class LoginBloImpl implements LoginBlo {
     private final long windowSeconds;
     private final long lockSeconds;
 
-    LoginBloImpl(LoginDao dao, SessionStoreDao sessions, AuthDao assignments, PasswordEncoder passwords,
-                 @Value("${ekl.session.recheck:}") String recheck,
+    LoginBloImpl(LoginDao dao, SessionStore sessions, CurrentSession currentSession, AuthDao assignments,
+                 PasswordEncoder passwords,
                  @Value("${ekl.login.max-failures:5}") int maxFailures,
                  @Value("${ekl.login.failure-window-seconds:900}") long windowSeconds,
                  @Value("${ekl.login.lock-seconds:300}") long lockSeconds) {
         this.dao = dao;
         this.sessions = sessions;
-        this.recheck = recheck == null || recheck.isBlank() ? null : DurationStyle.detectAndParse(recheck);
+        this.currentSession = currentSession;
         this.assignments = assignments;
         this.passwords = passwords;
         this.dummyHash = passwords.encode(UUID.randomUUID().toString());
@@ -101,29 +101,10 @@ class LoginBloImpl implements LoginBlo {
         return stored.context();
     }
 
-    /**
-     * Read from the session in Redis. The database is asked only when the context was marked stale (an account or
-     * assignment change that Core made or the daily HR sync applied); no periodic polling. {@code ekl.session.recheck}
-     * (unset by default) adds a periodic check, for tests that change rows directly.
-     */
+    /** The session context; the lookup itself is the framework's (CurrentSession). */
     @Override
     public SessionContext current(String sessionId, UUID accountId) {
-        var stored = sessions.find(sessionId).filter(context -> context.accountId().equals(accountId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var now = Instant.now();
-        boolean stale = Instant.EPOCH.equals(stored.checkedAt());
-        boolean due = recheck != null && !stored.checkedAt().plus(recheck).isAfter(now);
-        if (!stale && !due) {
-            return stored.context();
-        }
-        var valid = dao.validContext(accountId, stored.employmentId(), stored.authVersion(), stored.assignmentId());
-        if (valid.isEmpty()) {
-            sessions.clear(sessionId);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
-        var checked = stored.checked(valid.get(), now);
-        sessions.save(sessionId, checked);
-        return checked.context();
+        return currentSession.current(sessionId, accountId);
     }
 
     @Override

@@ -7,9 +7,9 @@ package com.ekl.common.support.blo;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
+import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.dao.CommandDao;
 import org.springframework.stereotype.Component;
 

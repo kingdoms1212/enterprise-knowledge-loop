@@ -15,8 +15,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.TriagePort;

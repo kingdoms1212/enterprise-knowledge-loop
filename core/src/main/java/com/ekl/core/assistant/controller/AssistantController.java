@@ -4,7 +4,7 @@ package com.ekl.core.assistant.controller;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.assistant.Assistant;
 import com.ekl.core.assistant.service.AssistantService;
 import jakarta.servlet.http.HttpServletRequest;

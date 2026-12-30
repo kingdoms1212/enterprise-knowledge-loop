@@ -6,8 +6,8 @@ package com.ekl.core.knowledge.blo;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
 import com.ekl.core.knowledge.KnowledgeReview;
 
 public interface KnowledgeReviewBlo {

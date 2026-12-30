@@ -7,7 +7,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AccessHandOverBlo;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;

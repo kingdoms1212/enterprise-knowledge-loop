@@ -4,7 +4,7 @@
 // [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
 package com.ekl.core.retrieval.service;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 

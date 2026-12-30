@@ -7,8 +7,8 @@ package com.ekl.common.support.service;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandResult;
 
 public interface CommandService {
     void lockOrganization(UUID organization);

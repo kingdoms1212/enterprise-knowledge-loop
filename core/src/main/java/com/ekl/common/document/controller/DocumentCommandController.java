@@ -7,11 +7,11 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.document.DocumentChange;
 import com.ekl.common.document.service.DocumentCommandService;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.blo.CommandResult;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;

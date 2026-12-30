@@ -6,8 +6,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.folder.FolderSummary;
-import com.ekl.common.acl.ResourceReadScope;
+import com.ekl.framework.dao.ReadScope;
 
 public interface FolderService {
-    Optional<FolderSummary> findReadable(UUID id, ResourceReadScope scope);
+    Optional<FolderSummary> findReadable(UUID id, ReadScope scope);
 }

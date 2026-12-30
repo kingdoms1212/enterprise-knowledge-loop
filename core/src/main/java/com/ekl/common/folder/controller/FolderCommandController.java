@@ -5,7 +5,7 @@ package com.ekl.common.folder.controller;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.folder.FolderChange;
 import com.ekl.common.folder.service.FolderCommandService;
 import jakarta.servlet.http.HttpServletRequest;

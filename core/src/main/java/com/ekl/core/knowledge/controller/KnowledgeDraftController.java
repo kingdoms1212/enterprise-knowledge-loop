@@ -5,7 +5,7 @@ package com.ekl.core.knowledge.controller;
 
 import java.util.Map;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.service.KnowledgeDraftService;
 import jakarta.servlet.http.HttpServletRequest;

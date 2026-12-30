@@ -15,7 +15,7 @@ import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;

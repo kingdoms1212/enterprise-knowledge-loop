@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourceReadScope;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.distribution.DistributionInbox;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;

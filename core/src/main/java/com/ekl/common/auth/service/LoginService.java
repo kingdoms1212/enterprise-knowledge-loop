@@ -11,8 +11,8 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 

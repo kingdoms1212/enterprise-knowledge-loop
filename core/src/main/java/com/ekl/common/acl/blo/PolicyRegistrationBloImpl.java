@@ -14,7 +14,7 @@ import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
 import com.ekl.common.acl.dao.PolicyRegistrationDao.Rule;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.blo.CommandRules;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;

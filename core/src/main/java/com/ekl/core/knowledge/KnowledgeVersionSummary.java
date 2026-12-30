@@ -4,5 +4,5 @@ package com.ekl.core.knowledge;
 
 import java.util.UUID;
 
-public record KnowledgeVersionSummary(UUID id, UUID knowledgeId, int versionNumber, String kind, String state) {
+public record KnowledgeVersionSummary(UUID id, UUID knowledgeId, @com.ekl.framework.dao.Column("version_no") int versionNumber, String kind, String state) {
 }

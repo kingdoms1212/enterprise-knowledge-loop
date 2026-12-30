@@ -6,8 +6,8 @@ package com.ekl.core.knowledge.service;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.blo.CommandResult;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 
 public interface KnowledgeFollowUpService {

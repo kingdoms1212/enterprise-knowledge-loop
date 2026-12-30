@@ -4,7 +4,7 @@ package com.ekl.common.acl.blo;
 
 import java.util.List;
 import java.util.UUID;
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.acl.PolicyChange;
 
 public interface PolicyChangeBlo {

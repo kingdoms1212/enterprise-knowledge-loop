@@ -12,10 +12,10 @@ import java.util.UUID;
 
 import com.ekl.common.acl.service.PolicyGraphService;
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.common.auth.service.LoginService;
-import com.ekl.common.support.CommandResult;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.blo.CommandResult;
+import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.service.CommandService;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.audit.ResourceAccessAudit;
@@ -104,7 +104,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         return new CommandResult(version, null, row.revision() + 1);
     }
 
-    private KnowledgeCommandDao.LockedVersion lockedDraft(com.ekl.common.auth.SessionContext session, UUID id, UUID version,
+    private KnowledgeCommandDao.LockedVersion lockedDraft(com.ekl.framework.session.SessionContext session, UUID id, UUID version,
                                                           Long expectedVersion) {
         var row = dao.lock(session.organizationId(), id, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

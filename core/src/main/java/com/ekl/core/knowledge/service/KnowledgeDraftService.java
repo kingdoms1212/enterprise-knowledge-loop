@@ -3,7 +3,7 @@
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 package com.ekl.core.knowledge.service;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.NewKnowledge;
 
 public interface KnowledgeDraftService {

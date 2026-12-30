@@ -4,5 +4,8 @@ package com.ekl.common.acl;
 
 import java.util.UUID;
 
-public record AclPolicy(UUID id, UUID aclId, long revision, String origin, int classificationLevel) {
+import com.ekl.framework.dao.Column;
+
+public record AclPolicy(@Column("resource_id") UUID id, UUID aclId, @Column("policy_revision") long revision,
+                        @Column("acl_origin") String origin, int classificationLevel) {
 }

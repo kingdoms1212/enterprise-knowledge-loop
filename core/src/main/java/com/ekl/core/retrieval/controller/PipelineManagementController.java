@@ -6,7 +6,7 @@ package com.ekl.core.retrieval.controller;
 import java.util.Map;
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.retrieval.PipelineManagement;
 import com.ekl.core.retrieval.service.PipelineManagementService;
 import jakarta.servlet.http.HttpServletRequest;

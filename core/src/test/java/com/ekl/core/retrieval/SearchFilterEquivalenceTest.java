@@ -18,7 +18,7 @@ import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.service.PolicyGraphCheckService;
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

@@ -11,7 +11,7 @@ import java.util.function.Function;
 
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 

@@ -4,7 +4,7 @@ package com.ekl.core.document.controller;
 
 import java.util.UUID;
 
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.document.DocumentCategory;
 import com.ekl.core.document.service.DocumentCategoryService;
 import com.fasterxml.jackson.annotation.JsonProperty;

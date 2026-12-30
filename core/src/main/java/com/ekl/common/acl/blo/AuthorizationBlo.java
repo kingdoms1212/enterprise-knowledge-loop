@@ -14,13 +14,16 @@ import com.ekl.common.acl.AccessDecision;
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 
 public interface AuthorizationBlo {
     Map<UUID, ResourceReadScope> readableScopes(SessionContext session, List<UUID> resourceIds, String resourceType);
     List<ResourceSearchScope> searchableScopes(SessionContext session, List<UUID> resourceIds, String resourceType);
     /** Values for list and search SQL (ADR15); searchableScopes stays for checks of a few known resources. */
     SearchFilter searchFilter(SessionContext session);
+
+    /** READ values for list SQL (BaseDao.findBySearch, readableBy): one query instead of a check per candidate. */
+    com.ekl.common.acl.ReadFilter readFilter(SessionContext session);
     AccessDecision checkRead(SessionContext session, UUID resourceId, String resourceType);
     AccessDecision check(SessionContext session, UUID resourceId, String resourceType, String action);
     boolean allowsTaskAccess(SessionContext session, UUID caseId, UUID taskId, String action);

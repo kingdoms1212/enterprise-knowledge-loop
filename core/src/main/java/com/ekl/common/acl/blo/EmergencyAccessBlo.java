@@ -6,8 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.EmergencyAccess;
-import com.ekl.common.auth.RequestActor;
-import com.ekl.common.support.CommandResult;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.blo.CommandResult;
 
 public interface EmergencyAccessBlo {
     CommandResult request(RequestActor actor, EmergencyAccess.Request input);

@@ -7,7 +7,7 @@
 package com.ekl.core.knowledge.service;
 
 import java.util.UUID;
-import com.ekl.common.auth.RequestActor;
+import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.blo.IssueKnowledgeBlo;

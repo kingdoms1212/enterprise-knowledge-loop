@@ -27,6 +27,7 @@ dependencies {
     testImplementation(libs.spring.boot.test)
     testImplementation(libs.flyway.core)
     testImplementation(libs.testcontainers.junit)
+    testImplementation(libs.archunit)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 

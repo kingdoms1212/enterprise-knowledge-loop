@@ -14,7 +14,7 @@ import com.ekl.common.acl.AccessDecision;
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 
 public interface AuthorizationService {
     Map<UUID, ResourceReadScope> readableScopes(SessionContext session, List<UUID> resourceIds, String resourceType);

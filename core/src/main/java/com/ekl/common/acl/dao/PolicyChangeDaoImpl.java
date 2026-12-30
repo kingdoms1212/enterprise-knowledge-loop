@@ -12,8 +12,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.PolicyChange;
-import com.ekl.common.auth.SessionContext;
-import com.ekl.common.support.CommandRules;
+import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.blo.CommandRules;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;

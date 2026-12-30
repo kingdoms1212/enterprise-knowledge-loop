@@ -2,7 +2,7 @@
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 package com.ekl.core.feedback.blo;
 
-import com.ekl.common.auth.SessionContext;
+import com.ekl.framework.session.SessionContext;
 import com.ekl.core.feedback.Feedback;
 
 public interface FeedbackBlo {

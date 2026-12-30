@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속
 package com.ekl.common.group.dao;
 
 import java.util.Map;
@@ -8,11 +9,15 @@ import java.util.UUID;
 
 import com.ekl.common.group.GroupSummary;
 import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class GroupDaoImpl extends BaseDao<GroupSummary> implements GroupDao {
+class GroupDaoImpl extends BaseDao<GroupDaoImpl.GroupRow> implements GroupDao {
+    record GroupRow(UUID id, UUID organizationId, String name, String groupType) {
+    }
+
     private static final String SQL = """
             select g.id, g.name, g.group_type
               from iam.group_memberships m
@@ -32,7 +37,7 @@ class GroupDaoImpl extends BaseDao<GroupSummary> implements GroupDao {
             """;
 
     GroupDaoImpl(JdbcClient jdbc) {
-        super(jdbc);
+        super(jdbc, Table.of("iam.groups", GroupRow.class).open());
     }
 
     @Override

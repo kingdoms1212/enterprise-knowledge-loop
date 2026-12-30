@@ -6,8 +6,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.AclPolicy;
-import com.ekl.common.acl.ResourceReadScope;
+import com.ekl.framework.dao.ReadScope;
 
 public interface AclService {
-    Optional<AclPolicy> findReadable(UUID resourceId, ResourceReadScope scope);
+    Optional<AclPolicy> findReadable(UUID resourceId, ReadScope scope);
 }

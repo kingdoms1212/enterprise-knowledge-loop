@@ -479,7 +479,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
                   join iam.employments e on e.id = a.employment_id
                   join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
                  where a.status = 'ACTIVE'
-                """, (rs, i) -> new com.ekl.common.auth.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                """, (rs, i) -> new com.ekl.framework.session.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), 0));
         assertThat(sessions).isNotEmpty();
         int compared = 0;
@@ -518,7 +518,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
                   join iam.employments e on e.id = a.employment_id
                   join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
                  where a.status = 'ACTIVE'
-                """, (rs, i) -> new com.ekl.common.auth.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                """, (rs, i) -> new com.ekl.framework.session.SessionContext(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
                 rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), 0));
         for (var session : sessions) {
             var filter = authorization.searchFilter(session);
