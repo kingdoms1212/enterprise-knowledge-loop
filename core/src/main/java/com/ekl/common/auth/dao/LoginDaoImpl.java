@@ -3,6 +3,7 @@
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 로그인 실패 표의 소유 DAO(계정 조회는 AccountQueryDao), 잠금 확인은 Base 조건 검색
 package com.ekl.common.auth.dao;
 
 import java.util.Optional;
@@ -11,95 +12,29 @@ import java.util.UUID;
 import com.ekl.common.auth.LoginIdentity;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Query;
+import com.ekl.framework.dao.ReadAccess;
+import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
+import com.ekl.common.auth.LoginAttempt;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class LoginDaoImpl extends BaseDao<LoginDaoImpl.AttemptRow> implements LoginDao {
-    /** Failed sign-ins per subject (no id or row version: one row per organization and subject hash). */
-    record AttemptRow(UUID organizationId, int failures, java.time.OffsetDateTime lockedUntil) {
-    }
-    private static final String VALID_IDENTITY = """
-            join iam.persons p on p.id = u.person_id and p.status = 'ACTIVE'
-            join iam.organizations o on o.id = u.organization_id and o.active
-            join iam.employments e on e.organization_id = u.organization_id and e.person_id = p.id
-                                  and e.status = 'ACTIVE' and e.valid_from <= now()
-                                  and (e.valid_to is null or e.valid_to > now())
-            """;
-    private static final String VALID_ASSIGNMENT = """
-            select a.id, a.employment_id
-              from iam.assignments a
-              join iam.departments d on d.id = a.department_id and d.organization_id = a.organization_id
-             where a.status = 'ACTIVE' and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
-               and d.active and d.valid_from <= now() and (d.valid_to is null or d.valid_to > now())
-            """;
+/** The owner of failed sign-in counts ({@code iam.login_attempts}). */
+class LoginDaoImpl extends BaseDao<LoginAttempt> implements LoginDao {
     private final JdbcClient jdbc;
 
     LoginDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("iam.login_attempts", AttemptRow.class).open().id(null).version(null));
+        super(jdbc, Table.of("iam.login_attempts", LoginAttempt.class).open().id(null).version(null));
         this.jdbc = jdbc;
     }
 
     @Override
-    public Optional<Credential> findLocalCredential(UUID organizationId, String employeeNumber) {
-        return jdbc.sql("""
-                select u.organization_id, u.id, e.id as employment_id, u.auth_version, c.password_hash
-                  from iam.users u
-                """ + VALID_IDENTITY + """
-                  join iam.account_credentials c on c.account_id = u.id and c.credential_type = 'LOCAL_PASSWORD'
-                 where u.organization_id = :organizationId and u.active and u.deactivated_at is null
-                   and e.employee_no = :employeeNumber and u.login = e.employee_no
-                """)
-                .param("organizationId", organizationId)
-                .param("employeeNumber", employeeNumber)
-                .query((row, index) -> new Credential(new LoginIdentity(row.getObject("organization_id", UUID.class),
-                        row.getObject("id", UUID.class), row.getObject("employment_id", UUID.class),
-                        row.getLong("auth_version")), row.getString("password_hash")))
-                .optional();
-    }
-
-    @Override
-    public Optional<SessionContext> validContext(UUID accountId, UUID employmentId, long authVersion, UUID assignmentId) {
-        // The session tables are gone (sessions are in Redis): only the identity and assignment rules are checked.
-        return jdbc.sql("""
-                select u.organization_id, u.id, e.id as employment_id, e.employee_no, u.display_name,
-                       a.id as assignment_id
-                  from iam.users u
-                """ + VALID_IDENTITY + """
-                  left join (
-                """ + VALID_ASSIGNMENT + """
-                  ) a on a.id = :assignmentId and a.employment_id = e.id
-                 where u.id = :accountId and e.id = :employmentId and u.auth_version = :authVersion
-                   and u.active and u.deactivated_at is null
-                """)
-                .param("accountId", accountId)
-                .param("employmentId", employmentId)
-                .param("authVersion", authVersion)
-                .param("assignmentId", assignmentId)
-                .query((row, index) -> new SessionContext(row.getObject("organization_id", UUID.class),
-                        row.getObject("id", UUID.class), row.getObject("employment_id", UUID.class),
-                        row.getString("employee_no"), row.getString("display_name"),
-                        row.getObject("assignment_id", UUID.class), 0))
-                .optional();
-    }
-
-    @Override
-    public java.util.List<UUID> accountsAssignedTo(UUID departmentId) {
-        return jdbc.sql("""
-                select distinct u.id from iam.assignments a
-                  join iam.employments e on e.id = a.employment_id
-                  join iam.users u on u.organization_id = e.organization_id and u.person_id = e.person_id
-                 where a.department_id = :department
-                """).param("department", departmentId).query(UUID.class).list();
-    }
-
-    @Override
     public boolean locked(UUID organizationId, byte[] subject) {
-        return jdbc.sql("""
-                select exists (select 1 from iam.login_attempts where organization_id = :org and subject_hash = :subject
-                                 and locked_until > now())
-                """).param("org", organizationId).param("subject", subject).query(Boolean.class).single();
+        return countBySearch(ReadAccess.organization(organizationId), Query.<LoginAttempt>all()
+                .where(SearchCondition.equalTo("subject_hash", subject))
+                .where(SearchCondition.afterNow("locked_until"))) > 0;
     }
 
     @Override

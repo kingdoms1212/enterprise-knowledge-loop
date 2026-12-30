@@ -8,6 +8,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.organization.blo;
 
+import com.ekl.common.acl.AclResource;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
@@ -17,6 +18,12 @@ import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.common.organization.dao.DepartmentSuccessionDao;
+import com.ekl.common.organization.dao.DirectoryDao;
+import com.ekl.common.acl.dao.AclDao;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.common.document.dao.DocumentDao;
+import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
@@ -30,13 +37,24 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
     private final DepartmentSuccessionDao dao;
+    private final AclDao policies;
+    private final FolderDao folders;
+    private final DocumentDao documents;
+    private final DirectoryDao directory;
+    private final AuditDao audit;
     private final AccessHandOverBlo access;
 
-    DepartmentSuccessionBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                                DepartmentSuccessionDao dao, AccessHandOverBlo access) {
+    DepartmentSuccessionBloImpl(AuthorizationBlo auth, CommandBlo commands, DepartmentSuccessionDao dao,
+                                AclDao policies, FolderDao folders, DocumentDao documents, DirectoryDao directory,
+                                AuditDao audit, AccessHandOverBlo access) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
+        this.policies = policies;
+        this.folders = folders;
+        this.documents = documents;
+        this.directory = directory;
+        this.audit = audit;
         this.access = access;
     }
 
@@ -67,7 +85,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
                     if (!dao.eligible(session.organizationId(), input.source(), input.successor())) throw conflict();
                     try {
                         var id = dao.create(session, input);
-                        dao.audit(session, id, "ORG_SUCCESSION_REQUESTED");
+                        orgAudit(session, id, "ORG_SUCCESSION_REQUESTED");
                         return new CommandResult(id, null, 0L);
                     } catch (DuplicateKeyException duplicate) {
                         throw conflict();
@@ -81,7 +99,7 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         var event = locked(session, id, input.version());
         if (!"DRAFT".equals(event.state())) throw conflict();
         if (!dao.eligible(session.organizationId(), event.source(), event.successor())) throw conflict();
-        var resources = dao.resources(session.organizationId(), event.source());
+        var resources = policies.ownedBy(session.organizationId(), event.source());
         int restricted = (int) resources.stream().filter(r -> r.classification() == null || r.classification() >= 2).count();
         dao.transition(session, id, "PREVIEWED", resources.size(), restricted, hash(event, resources));
         return find(session, id);
@@ -104,11 +122,11 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         if (approvals.stream().anyMatch(approval -> person.equals(approval.person()) || input.kind().equals(approval.kind()))) {
             throw conflict();
         }
-        if (!event.impactHash().equals(hash(event, dao.resources(session.organizationId(), event.source())))) throw conflict();
+        if (!event.impactHash().equals(hash(event, policies.ownedBy(session.organizationId(), event.source())))) throw conflict();
         var comment = CommandRules.required(input.comment(), 2000);
         dao.approve(session, id, input.kind(), comment);
         dao.transition(session, id, approvals.isEmpty() ? "PREVIEWED" : "APPROVED", null, null, null);
-        dao.audit(session, id, "ORG_SUCCESSION_APPROVED");
+        orgAudit(session, id, "ORG_SUCCESSION_APPROVED");
         return find(session, id);
     }
 
@@ -119,18 +137,24 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         commands.lockOrganization(session.organizationId());
         if (!"APPROVED".equals(event.state()) || !dao.inEffect(id) || dao.approvals(id).size() != 2
                 || !dao.eligible(session.organizationId(), event.source(), event.successor())
-                || !event.impactHash().equals(hash(event, dao.resources(session.organizationId(), event.source())))) {
+                || !event.impactHash().equals(hash(event, policies.ownedBy(session.organizationId(), event.source())))) {
             throw conflict();
         }
         dao.apply(session, event);
+        folders.deferTreeChecks(true);
+        folders.transferBySuccession(id, event.successor());
+        documents.transferBySuccession(id, event.successor());
+        policies.transferBySuccession(id, event.successor());
+        folders.deferTreeChecks(false);
+        directory.closeDepartment(session.organizationId(), event.source());
         dao.transition(session, id, "APPLIED", null, null, null);
         commands.bumpPolicyEpoch(session.organizationId());
         var transferred = dao.transferred(id);
         // Design 7.8.3: rules naming the abolished department now name the successor (see AccessHandOverBlo).
-        var from = transferred.isEmpty() ? null : dao.departmentPrincipal(session.organizationId(), event.source()).orElse(null);
-        var to = from == null ? null : dao.ensureDepartmentPrincipal(session.organizationId(), event.successor());
+        var from = transferred.isEmpty() ? null : directory.departmentPrincipal(session.organizationId(), event.source()).orElse(null);
+        var to = from == null ? null : directory.ensureDepartmentPrincipal(session.organizationId(), event.successor());
         access.handOver(session, id, from, to, transferred);
-        dao.audit(session, id, "ORG_SUCCESSION_APPLIED");
+        orgAudit(session, id, "ORG_SUCCESSION_APPLIED");
         return find(session, id);
     }
 
@@ -159,11 +183,15 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
         return event;
     }
 
+    private void orgAudit(SessionContext session, UUID event, String action) {
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), action, "ORG_CHANGE", event));
+    }
+
     private DepartmentSuccession.Event find(SessionContext session, UUID id) {
         return dao.find(session.organizationId(), id).orElseThrow(this::missing);
     }
 
-    private String hash(DepartmentSuccession.Event event, List<DepartmentSuccessionDao.Resource> resources) {
+    private String hash(DepartmentSuccession.Event event, List<AclResource> resources) {
         return HexFormat.of().formatHex(CommandRules.digest(event.source(), event.successor(), event.effectiveAt().toInstant(), resources));
     }
 

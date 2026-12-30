@@ -3,6 +3,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.common.acl.blo;
 
+import com.ekl.common.acl.NoReaderRow;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,7 +12,9 @@ import java.util.UUID;
 
 import com.ekl.common.acl.NoReader;
 import com.ekl.common.acl.dao.NoReaderDao;
-import com.ekl.common.acl.dao.PolicyChangeDao;
+import com.ekl.common.acl.dao.NoReaderQueryDao;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
@@ -32,14 +35,16 @@ class NoReaderBloImpl implements NoReaderBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
     private final NoReaderDao dao;
-    private final PolicyChangeDao policies;
+    private final NoReaderQueryDao queries;
+    private final AuditDao audit;
 
-    NoReaderBloImpl(AuthorizationBlo auth, CommandBlo commands, NoReaderDao dao,
-                    PolicyChangeDao policies) {
+    NoReaderBloImpl(AuthorizationBlo auth, CommandBlo commands, NoReaderDao dao, NoReaderQueryDao queries,
+                    AuditDao audit) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
-        this.policies = policies;
+        this.queries = queries;
+        this.audit = audit;
     }
 
     @Override
@@ -49,7 +54,7 @@ class NoReaderBloImpl implements NoReaderBlo {
         for (var resource : resources) {
             var readable = readable(organization, resource, readers);
             if (readable == null) continue;
-            boolean open = dao.openAlert(resource);
+            boolean open = dao.openAlert(organization, resource);
             if (!readable && !open) {
                 dao.open(organization, resource, detectedBy, sourceEvent);
                 opened++;
@@ -62,9 +67,9 @@ class NoReaderBloImpl implements NoReaderBlo {
 
     /** null when the resource is out of scope (disposed, blocked or without a classification). */
     private Boolean readable(UUID organization, UUID resource, Map<Integer, List<SessionContext>> readers) {
-        var level = dao.classification(organization, resource).orElse(null);
+        var level = queries.classification(organization, resource).orElse(null);
         if (level == null) return null;
-        var candidates = readers.computeIfAbsent(level, key -> dao.candidateReaders(organization, key));
+        var candidates = readers.computeIfAbsent(level, key -> queries.candidateReaders(organization, key));
         return candidates.stream().anyMatch(subject -> {
             var access = auth.check(subject, resource, "DOCUMENT", "READ");
             return access.allowed() && !access.emergency();
@@ -73,12 +78,12 @@ class NoReaderBloImpl implements NoReaderBlo {
 
     @Override
     public List<UUID> organizations() {
-        return dao.organizations();
+        return queries.organizations();
     }
 
     @Override
     public int daily(UUID organization) {
-        return dao.tryDailyLock(organization) ? check(organization, dao.documents(organization), "DAILY_CHECK", null) : 0;
+        return dao.tryDailyLock(organization) ? check(organization, queries.documents(organization), "DAILY_CHECK", null) : 0;
     }
 
     @Override
@@ -86,7 +91,7 @@ class NoReaderBloImpl implements NoReaderBlo {
         boolean emergency = auth.hasRole(session, "EMERGENCY_ACCESS_REQUEST", null);
         return dao.openAlerts(session.organizationId()).stream().filter(row -> manages(session, row)).map(row -> {
             var access = auth.checkRead(session, row.resourceId(), row.resourceType());
-            var title = access.allowed() && !access.emergency() ? dao.title(row.resourceId()).orElse(null) : null;
+            var title = access.allowed() && !access.emergency() ? queries.title(row.resourceId()).orElse(null) : null;
             return new NoReader.Item(row.id(), row.resourceId(), row.resourceType(), row.ownerDepartment(),
                     row.classification(), row.detectedBy(), row.detectedAt(), title, emergency);
         }).toList();
@@ -99,15 +104,16 @@ class NoReaderBloImpl implements NoReaderBlo {
         if (!manages(session, row)) throw missing();
         if (input == null || !RESOLUTIONS.contains(input.resolution())) throw invalid();
         var note = input.note() == null || input.note().isBlank() ? null : CommandRules.required(input.note(), 2000);
-        boolean applied = "RETIRED".equals(input.resolution()) ? dao.disposed(row.resourceId())
+        boolean applied = "RETIRED".equals(input.resolution()) ? queries.disposed(row.resourceId())
                 : Boolean.TRUE.equals(readable(session.organizationId(), row.resourceId(), new HashMap<>()));
         if (!applied) throw new ResponseStatusException(HttpStatus.CONFLICT);
         dao.resolve(id, input.resolution(), session.accountId(), note);
-        policies.audit(session, row.resourceId(), row.resourceType(), "NO_READER_RESOLVED", input.resolution());
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "NO_READER_RESOLVED",
+                row.resourceType(), row.resourceId()).reason(input.resolution()));
         return new CommandResult(id, null, null);
     }
 
-    private boolean manages(SessionContext session, NoReaderDao.Row row) {
+    private boolean manages(SessionContext session, NoReaderRow row) {
         return auth.hasRole(session, "MANAGE_POLICY", null)
                 || (row.ownerDepartmentId() != null && auth.hasRole(session, "DOCUMENT_MANAGE", row.ownerDepartmentId()))
                 || (row.ownerParentId() != null && auth.hasRole(session, "DOCUMENT_MANAGE", row.ownerParentId()));

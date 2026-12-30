@@ -5,6 +5,9 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 package com.ekl.common.acl.dao;
 
+import com.ekl.common.acl.FolderPolicy;
+import com.ekl.common.acl.PolicyRegistrationRule;
+import com.ekl.common.acl.PolicyRegistrationTemplate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,32 +18,12 @@ public interface PolicyRegistrationDao {
     boolean activeDepartment(UUID organizationId, UUID departmentId);
     boolean denyEnabled(UUID organizationId);
     Optional<UUID> departmentPrincipal(UUID organizationId, UUID departmentId);
-    Optional<Template> template(ResourcePolicyRegistration registration);
-    List<Rule> rules(ResourcePolicyRegistration registration, UUID template);
+    Optional<PolicyRegistrationTemplate> template(ResourcePolicyRegistration registration);
+    List<PolicyRegistrationRule> rules(ResourcePolicyRegistration registration, UUID template);
     Optional<FolderPolicy> inheritedPolicy(ResourcePolicyRegistration registration);
-    List<Rule> currentRules(UUID acl);
-    UUID acl(ResourcePolicyRegistration registration, String canonical, byte[] hash);
-    void insertRule(ResourcePolicyRegistration registration, UUID acl, Rule rule);
-    void registerResource(ResourcePolicyRegistration registration);
-    boolean inherit(ResourcePolicyRegistration registration);
-    void assignTemplate(ResourcePolicyRegistration registration, Template template, UUID acl, byte[] hash);
-    Optional<TemplatePolicy> lockTemplatePolicy(UUID organizationId, UUID resourceId);
-    Optional<Template> templateById(UUID organizationId, UUID templateId);
-    void replaceAcl(ResourcePolicyRegistration registration, UUID acl, byte[] hash);
-    /** Switches owner department, template and ACL of an existing template-origin policy in one update. */
-    void moveTemplate(ResourcePolicyRegistration registration, Template template, UUID acl, byte[] hash);
+    List<PolicyRegistrationRule> currentRules(UUID acl);
+    Optional<PolicyRegistrationTemplate> templateById(UUID organizationId, UUID templateId);
 
-    record TemplatePolicy(String resourceType, UUID department, Integer classification, UUID templateId,
-                          UUID acl, String origin) {
-    }
 
-    record Template(UUID id, long revision, String sharing, String departmentMode, String customerMode,
-                    String projectMode, boolean inherit, String name) {
-    }
 
-    record FolderPolicy(UUID acl, String name, int classification, String sharing) {
-    }
-
-    record Rule(UUID principal, String action, String effect) {
-    }
 }

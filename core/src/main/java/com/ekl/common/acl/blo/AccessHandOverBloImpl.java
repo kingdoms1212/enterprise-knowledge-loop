@@ -9,7 +9,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.PolicyChange;
-import com.ekl.common.acl.dao.PolicyChangeDao;
+import com.ekl.common.acl.dao.AclDao;
+import com.ekl.common.acl.dao.AclRuleDao;
+import com.ekl.common.acl.dao.PolicyChangeQueryDao;
+import com.ekl.common.acl.port.IndexPolicyPort;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Component;
@@ -22,12 +27,21 @@ class AccessHandOverBloImpl implements AccessHandOverBlo {
             .thenComparing(PolicyChange.Rule::validFrom)
             .thenComparing(PolicyChange.Rule::expiresAt, Comparator.nullsLast(Comparator.naturalOrder()));
 
-    private final PolicyChangeDao policy;
+    private final PolicyChangeQueryDao policy;
+    private final AclDao policies;
+    private final AclRuleDao aclRules;
+    private final IndexPolicyPort index;
+    private final AuditDao audit;
     private final PolicyGraphDao graph;
     private final NoReaderBlo noReaders;
 
-    AccessHandOverBloImpl(PolicyChangeDao policy, PolicyGraphDao graph, NoReaderBlo noReaders) {
+    AccessHandOverBloImpl(PolicyChangeQueryDao policy, AclDao policies, AclRuleDao aclRules, IndexPolicyPort index,
+                          AuditDao audit, PolicyGraphDao graph, NoReaderBlo noReaders) {
         this.policy = policy;
+        this.policies = policies;
+        this.aclRules = aclRules;
+        this.index = index;
+        this.audit = audit;
         this.graph = graph;
         this.noReaders = noReaders;
     }
@@ -58,14 +72,14 @@ class AccessHandOverBloImpl implements AccessHandOverBlo {
                 var replaced = rules.stream().map(rule -> from.equals(rule.principalId())
                         ? new PolicyChange.Rule(to, rule.action(), rule.effect(), rule.validFrom(), rule.expiresAt())
                         : rule).distinct().sorted(ORDER).toList();
-                var acl = policy.writeAcl(session, replaced);
-                policy.updatePolicy(resource, acl, resource.parent(), resource.origin(), resource.inherit(),
+                var acl = aclRules.writeAcl(session, replaced);
+                policies.updatePolicy(resource.id(), acl, resource.parent(), resource.origin(), resource.inherit(),
                         resource.directAcl(),
                         "OVERRIDE".equals(resource.origin()) ? "Department succession: access handed to successor" : null);
             }
         }
         if (!transferred.isEmpty()) {
-            policy.syncIndexes(session.organizationId(), transferred);
+            index.syncPolicies(session.organizationId(), transferred);
             graph.refreshPaths(transferred);
         }
         noReaders.check(session.organizationId(), transferred, "ORG_CHANGE", event);
@@ -73,6 +87,7 @@ class AccessHandOverBloImpl implements AccessHandOverBlo {
 
     @Override
     public void audit(SessionContext session, UUID resource, String type, String action, String reason) {
-        policy.audit(session, resource, type, action, reason);
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), action, type, resource)
+                .reason(reason));
     }
 }

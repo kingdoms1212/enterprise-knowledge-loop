@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속
+// [S091] 2026-12-30 표 소유: 사용자 조회만 하는 QueryDao(쓰기 없음)
 package com.ekl.common.user.dao;
 
 import java.util.Map;
@@ -8,13 +9,12 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.user.ActiveUser;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class UserDaoImpl extends BaseDao<ActiveUser> implements UserDao {
+class UserDaoImpl extends QueryDao implements UserDao {
     private static final String SQL = """
             select u.id, u.organization_id, u.person_id, u.display_name
               from iam.users u
@@ -25,7 +25,7 @@ class UserDaoImpl extends BaseDao<ActiveUser> implements UserDao {
             """;
 
     UserDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("iam.users", ActiveUser.class).open());
+        super(jdbc);
     }
 
     @Override

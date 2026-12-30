@@ -6,6 +6,7 @@
 // [S090] 2026-12-30 현재 세션 꺼내기는 framework/session(CurrentSession)으로
 package com.ekl.common.auth.blo;
 
+import com.ekl.common.auth.AccountCredential;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
+import com.ekl.common.auth.dao.AccountQueryDao;
 import com.ekl.common.auth.dao.LoginDao;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.SessionStore;
@@ -31,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class LoginBloImpl implements LoginBlo {
     private final LoginDao dao;
+    private final AccountQueryDao accounts;
     private final SessionStore sessions;
     private final CurrentSession currentSession;
     private final AuthDao assignments;
@@ -41,12 +44,13 @@ class LoginBloImpl implements LoginBlo {
     private final long windowSeconds;
     private final long lockSeconds;
 
-    LoginBloImpl(LoginDao dao, SessionStore sessions, CurrentSession currentSession, AuthDao assignments,
+    LoginBloImpl(LoginDao dao, AccountQueryDao accounts, SessionStore sessions, CurrentSession currentSession, AuthDao assignments,
                  PasswordEncoder passwords,
                  @Value("${ekl.login.max-failures:5}") int maxFailures,
                  @Value("${ekl.login.failure-window-seconds:900}") long windowSeconds,
                  @Value("${ekl.login.lock-seconds:300}") long lockSeconds) {
         this.dao = dao;
+        this.accounts = accounts;
         this.sessions = sessions;
         this.currentSession = currentSession;
         this.assignments = assignments;
@@ -71,12 +75,12 @@ class LoginBloImpl implements LoginBlo {
             failure.getBody().setProperty("code", "LOGIN_LOCKED");
             throw failure;
         }
-        var credential = dao.findLocalCredential(organizationId, employeeNumber);
-        var hash = credential.map(LoginDao.Credential::passwordHash).orElse(dummyHash);
+        var credential = accounts.findLocalCredential(organizationId, employeeNumber);
+        var hash = credential.map(AccountCredential::passwordHash).orElse(dummyHash);
         try {
             if (passwords.matches(password, hash) && credential.isPresent()) {
                 dao.clearFailures(organizationId, subject);
-                return credential.map(LoginDao.Credential::identity);
+                return credential.map(AccountCredential::identity);
             }
         } catch (IllegalArgumentException unusableHash) {
             // A malformed or unsupported stored credential cannot authenticate.
@@ -90,7 +94,7 @@ class LoginBloImpl implements LoginBlo {
         var active = assignments.findActiveAssignments(identity.organizationId(), identity.accountId(),
                 identity.employmentId());
         var selected = active.size() == 1 ? active.getFirst().id() : null;
-        var valid = dao.validContext(identity.accountId(), identity.employmentId(), identity.authVersion(), selected)
+        var valid = accounts.validContext(identity.accountId(), identity.employmentId(), identity.authVersion(), selected)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         var stored = new StoredSessionContext(valid.organizationId(), valid.accountId(), valid.employmentId(),
                 valid.employeeNumber(), valid.displayName(), valid.assignmentId(), 1, identity.authVersion(),
@@ -123,7 +127,7 @@ class LoginBloImpl implements LoginBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         var stored = sessions.find(sessionId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var valid = dao.validContext(accountId, stored.employmentId(), stored.authVersion(), assignmentId)
+        var valid = accounts.validContext(accountId, stored.employmentId(), stored.authVersion(), assignmentId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
         if (valid.assignmentId() == null) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -138,7 +142,7 @@ class LoginBloImpl implements LoginBlo {
 
     @Override
     public int recheckDepartment(UUID departmentId) {
-        return sessions.markStale(dao.accountsAssignedTo(departmentId));
+        return sessions.markStale(accounts.accountsAssignedTo(departmentId));
     }
 
     @Override

@@ -7,6 +7,12 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.dao;
 
+import com.ekl.common.acl.AuthorizationDimensionValue;
+import com.ekl.common.acl.AuthorizationRule;
+import com.ekl.common.acl.AuthorizationSubject;
+import com.ekl.common.acl.AuthorizationAce;
+import com.ekl.common.acl.AuthorizationPolicy;
+import com.ekl.common.acl.AuthorizationDependency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,7 +30,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public Optional<Subject> loadSubject(SessionContext session) {
+    public Optional<AuthorizationSubject> loadSubject(SessionContext session) {
         return jdbc.sql("""
                 select e.person_id, a.department_id, e.clearance_level
                   from iam.assignments a
@@ -40,13 +46,13 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                 """)
                 .param("assignmentId", session.assignmentId()).param("employmentId", session.employmentId())
                 .param("orgId", session.organizationId()).param("accountId", session.accountId())
-                .query((row, index) -> new Subject(row.getObject("person_id", UUID.class),
+                .query((row, index) -> new AuthorizationSubject(row.getObject("person_id", UUID.class),
                         row.getObject("department_id", UUID.class), row.getObject("clearance_level", Integer.class)))
                 .optional();
     }
 
     @Override
-    public List<UUID> loadPrincipals(SessionContext session, Subject subject) {
+    public List<UUID> loadPrincipals(SessionContext session, AuthorizationSubject subject) {
         return jdbc.sql("""
                 select p.id
                   from iam.principals p
@@ -82,19 +88,19 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public List<DimensionValue> loadSubjectScopes(SessionContext session) {
+    public List<AuthorizationDimensionValue> loadSubjectScopes(SessionContext session) {
         return jdbc.sql("""
                 select dimension, coalesce(department_id, customer_id, project_id) as value_id
                   from iam.assignment_scope_grants
                  where assignment_id = :assignmentId and organization_id = :orgId and status = 'ACTIVE'
                    and valid_from <= statement_timestamp() and (valid_to is null or valid_to > statement_timestamp())
                 """).param("assignmentId", session.assignmentId()).param("orgId", session.organizationId())
-                .query((row, index) -> new DimensionValue(row.getString("dimension"),
+                .query((row, index) -> new AuthorizationDimensionValue(row.getString("dimension"),
                         row.getObject("value_id", UUID.class))).list();
     }
 
     @Override
-    public Optional<Policy> loadPolicy(UUID organizationId, UUID resourceId) {
+    public Optional<AuthorizationPolicy> loadPolicy(UUID organizationId, UUID resourceId) {
         return jdbc.sql("""
                 select rp.resource_id, rp.acl_id, rp.policy_revision, rp.classification_level, rp.blocked,
                        rp.parent_resource_id, sr.resource_type, rp.department_scope_mode, rp.customer_scope_mode,
@@ -108,7 +114,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                    and not exists (select 1 from intake.document_folders f
                                     where f.id = sr.id and f.archived_at is not null)
                 """).param("orgId", organizationId).param("resourceId", resourceId)
-                .query((row, index) -> new Policy(row.getObject("resource_id", UUID.class),
+                .query((row, index) -> new AuthorizationPolicy(row.getObject("resource_id", UUID.class),
                         row.getObject("acl_id", UUID.class), row.getLong("policy_revision"),
                         row.getObject("classification_level", Integer.class), row.getBoolean("blocked"),
                         row.getObject("parent_resource_id", UUID.class), row.getString("resource_type"),
@@ -117,7 +123,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public List<Rule> loadRules(UUID organizationId, UUID aclId, String action) {
+    public List<AuthorizationRule> loadRules(UUID organizationId, UUID aclId, String action) {
         return jdbc.sql("""
                 select a.principal_id, a.effect, a.emergency_grant_id, eg.resource_id, eg.requester_id
                   from iam.aces a
@@ -128,18 +134,18 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                  where a.acl_id = :aclId and a.action = :action and a.valid_from <= statement_timestamp()
                    and (a.expires_at is null or a.expires_at > statement_timestamp())
                 """).param("orgId", organizationId).param("aclId", aclId).param("action", action)
-                .query((row, index) -> new Rule(row.getObject("principal_id", UUID.class), row.getString("effect"),
+                .query((row, index) -> new AuthorizationRule(row.getObject("principal_id", UUID.class), row.getString("effect"),
                         row.getObject("emergency_grant_id", UUID.class), row.getObject("resource_id", UUID.class),
                         row.getObject("requester_id", UUID.class))).list();
     }
 
     @Override
-    public List<DimensionValue> loadPolicyScopes(UUID resourceId) {
+    public List<AuthorizationDimensionValue> loadPolicyScopes(UUID resourceId) {
         return jdbc.sql("""
                 select dimension, coalesce(department_id, customer_id, project_id) as value_id
                   from iam.resource_scope_values where resource_id = :resourceId
                 """).param("resourceId", resourceId)
-                .query((row, index) -> new DimensionValue(row.getString("dimension"),
+                .query((row, index) -> new AuthorizationDimensionValue(row.getString("dimension"),
                         row.getObject("value_id", UUID.class))).list();
     }
 
@@ -163,19 +169,19 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public List<Dependency> loadDependencies(UUID resourceId) {
+    public List<AuthorizationDependency> loadDependencies(UUID resourceId) {
         return jdbc.sql("""
                 select depends_on_resource_id, required_action
                   from iam.resource_dependencies
                  where resource_id = :resourceId and released_by_review_id is null
                 """).param("resourceId", resourceId)
-                .query((row, index) -> new Dependency(row.getObject("depends_on_resource_id", UUID.class),
+                .query((row, index) -> new AuthorizationDependency(row.getObject("depends_on_resource_id", UUID.class),
                         row.getString("required_action"))).list();
     }
 
     @Override
-    public java.util.Map<UUID, Policy> loadPolicies(UUID organizationId, List<UUID> resourceIds) {
-        var result = new java.util.HashMap<UUID, Policy>();
+    public java.util.Map<UUID, AuthorizationPolicy> loadPolicies(UUID organizationId, List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, AuthorizationPolicy>();
         for (var chunk : chunks(resourceIds)) {
             jdbc.sql("""
                     select rp.resource_id, rp.acl_id, rp.policy_revision, rp.classification_level, rp.blocked,
@@ -190,7 +196,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                        and not exists (select 1 from intake.document_folders f
                                         where f.id = sr.id and f.archived_at is not null)
                     """).param("orgId", organizationId).param("ids", chunk)
-                    .query((row, index) -> new Policy(row.getObject("resource_id", UUID.class),
+                    .query((row, index) -> new AuthorizationPolicy(row.getObject("resource_id", UUID.class),
                             row.getObject("acl_id", UUID.class), row.getLong("policy_revision"),
                             row.getObject("classification_level", Integer.class), row.getBoolean("blocked"),
                             row.getObject("parent_resource_id", UUID.class), row.getString("resource_type"),
@@ -202,8 +208,8 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public java.util.Map<String, List<Rule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions) {
-        var result = new java.util.HashMap<String, List<Rule>>();
+    public java.util.Map<String, List<AuthorizationRule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions) {
+        var result = new java.util.HashMap<String, List<AuthorizationRule>>();
         for (var chunk : chunks(aclIds)) {
             jdbc.sql("""
                     select a.acl_id, a.action, a.principal_id, a.effect, a.emergency_grant_id, eg.resource_id, eg.requester_id
@@ -216,7 +222,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                        and (a.expires_at is null or a.expires_at > statement_timestamp())
                     """).param("orgId", organizationId).param("acls", chunk).param("actions", actions)
                     .query((row, index) -> java.util.Map.entry(row.getObject("acl_id", UUID.class) + "|" + row.getString("action"),
-                            new Rule(row.getObject("principal_id", UUID.class), row.getString("effect"),
+                            new AuthorizationRule(row.getObject("principal_id", UUID.class), row.getString("effect"),
                                     row.getObject("emergency_grant_id", UUID.class), row.getObject("resource_id", UUID.class),
                                     row.getObject("requester_id", UUID.class)))).list()
                     .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
@@ -225,23 +231,23 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public java.util.Map<UUID, List<DimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds) {
-        var result = new java.util.HashMap<UUID, List<DimensionValue>>();
+    public java.util.Map<UUID, List<AuthorizationDimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, List<AuthorizationDimensionValue>>();
         for (var chunk : chunks(resourceIds)) {
             jdbc.sql("""
                     select resource_id, dimension, coalesce(department_id, customer_id, project_id) as value_id
                       from iam.resource_scope_values where resource_id in (:ids)
                     """).param("ids", chunk)
                     .query((row, index) -> java.util.Map.entry(row.getObject("resource_id", UUID.class),
-                            new DimensionValue(row.getString("dimension"), row.getObject("value_id", UUID.class)))).list()
+                            new AuthorizationDimensionValue(row.getString("dimension"), row.getObject("value_id", UUID.class)))).list()
                     .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
         }
         return result;
     }
 
     @Override
-    public java.util.Map<UUID, List<Dependency>> loadDependenciesFor(List<UUID> resourceIds) {
-        var result = new java.util.HashMap<UUID, List<Dependency>>();
+    public java.util.Map<UUID, List<AuthorizationDependency>> loadDependenciesFor(List<UUID> resourceIds) {
+        var result = new java.util.HashMap<UUID, List<AuthorizationDependency>>();
         for (var chunk : chunks(resourceIds)) {
             jdbc.sql("""
                     select resource_id, depends_on_resource_id, required_action
@@ -249,7 +255,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                      where resource_id in (:ids) and released_by_review_id is null
                     """).param("ids", chunk)
                     .query((row, index) -> java.util.Map.entry(row.getObject("resource_id", UUID.class),
-                            new Dependency(row.getObject("depends_on_resource_id", UUID.class),
+                            new AuthorizationDependency(row.getObject("depends_on_resource_id", UUID.class),
                                     row.getString("required_action")))).list()
                     .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
         }
@@ -257,7 +263,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     }
 
     @Override
-    public List<Ace> loadAces(UUID organizationId, java.util.Collection<UUID> principals,
+    public List<AuthorizationAce> loadAces(UUID organizationId, java.util.Collection<UUID> principals,
                               java.util.Collection<String> actions) {
         if (principals.isEmpty() || actions.isEmpty()) return List.of();
         return jdbc.sql("""
@@ -269,7 +275,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                    and (a.expires_at is null or a.expires_at > statement_timestamp())
                 """).param("orgId", organizationId).param("principals", List.copyOf(principals))
                 .param("actions", List.copyOf(actions))
-                .query((row, index) -> new Ace(row.getObject("acl_id", UUID.class), row.getString("action"),
+                .query((row, index) -> new AuthorizationAce(row.getObject("acl_id", UUID.class), row.getString("action"),
                         row.getString("effect"), row.getObject("emergency_grant_id", UUID.class))).list();
     }
 

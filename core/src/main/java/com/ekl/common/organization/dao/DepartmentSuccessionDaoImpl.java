@@ -2,8 +2,10 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S019] 2026-11-29 조직 승계 시 폐지 부서 규칙을 승계 부서로 이관
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 조직 변경 사건 표의 소유 DAO(폴더·문서·정책 이관과 부서 닫기는 각 소유 DAO로)
 package com.ekl.common.organization.dao;
 
+import com.ekl.common.organization.DepartmentSuccessionApproval;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -15,13 +17,17 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
+import com.ekl.common.organization.OrgChangeEvent;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.ItemRow> implements DepartmentSuccessionDao {
-    record ItemRow(UUID eventId, UUID organizationId, UUID resourceId, String resourceType, String state) {
-    }
+/**
+ * The owner of organization change events with their successions, approvals and succession items. Moving the
+ * transferred folders, documents and policies is done by their owner DAOs, called by the BLO in the same transaction.
+ */
+class DepartmentSuccessionDaoImpl extends BaseDao<OrgChangeEvent> implements DepartmentSuccessionDao {
     private static final String EVENTS = """
             select e.id, e.department_id, s.to_department_id, e.requested_by, e.status, e.row_version,
                    e.effective_at, (e.impact_json ->> 'resources')::integer,
@@ -33,7 +39,8 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
     private final JdbcClient jdbc;
 
     DepartmentSuccessionDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("iam.succession_items", ItemRow.class).open().id(null).version(null));
+        super(jdbc, Table.of("iam.org_change_events", OrgChangeEvent.class).open()
+                .owns("iam.department_successions", "iam.org_change_approvals", "iam.succession_items"));
         this.jdbc = jdbc;
     }
 
@@ -71,11 +78,9 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
 
     @Override
     public UUID create(SessionContext session, DepartmentSuccession.Create input) {
-        var id = jdbc.sql("""
-                insert into iam.org_change_events (organization_id, change_type, department_id, effective_at, requested_by)
-                values (:org, 'ABOLISH', :source, :time, :actor) returning id
-                """).param("org", session.organizationId()).param("source", input.source())
-                .param("time", input.effectiveAt()).param("actor", session.accountId()).query(UUID.class).single();
+        var id = insertReturning(Values.of("organization_id", session.organizationId()).and("change_type", "ABOLISH")
+                .and("department_id", input.source()).and("effective_at", input.effectiveAt())
+                .and("requested_by", session.accountId()), "id", UUID.class);
         jdbc.sql("""
                 insert into iam.department_successions (event_id, organization_id, from_department_id, to_department_id, created_by)
                 values (:id, :org, :source, :successor, :actor)
@@ -85,20 +90,11 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
     }
 
     @Override
-    public List<Resource> resources(UUID organization, UUID owner) {
-        return jdbc.sql("""
-                select resource_id, policy_revision, classification_level from iam.resource_policies
-                 where organization_id = :org and owner_department_id = :dept order by resource_id
-                """).param("org", organization).param("dept", owner).query((r, i) ->
-                new Resource(r.getObject(1, UUID.class), r.getLong(2), r.getObject(3, Integer.class))).list();
-    }
-
-    @Override
-    public List<Approval> approvals(UUID event) {
+    public List<DepartmentSuccessionApproval> approvals(UUID event) {
         return jdbc.sql("""
                 select u.person_id, approval_kind from iam.org_change_approvals a join iam.users u on u.id = a.approver_id
                  where a.event_id = :id
-                """).param("id", event).query((r, i) -> new Approval(r.getObject(1, UUID.class), r.getString(2))).list();
+                """).param("id", event).query((r, i) -> new DepartmentSuccessionApproval(r.getObject(1, UUID.class), r.getString(2))).list();
     }
 
     @Override
@@ -140,13 +136,11 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
                  where p.organization_id = :org and p.owner_department_id = :source
                 """).param("id", event.id()).param("org", session.organizationId())
                 .param("source", event.source()).param("successor", event.successor()).update();
-        transferLowRiskAssets(session.organizationId(), event);
-        jdbc.sql("""
-                update iam.departments set active = false, valid_to = statement_timestamp() where organization_id = :org and id = :source
-                """).param("org", session.organizationId()).param("source", event.source()).update();
+        resolveLowRiskItems(session.organizationId(), event);
     }
 
-    private void transferLowRiskAssets(UUID organization, DepartmentSuccession.Event event) {
+    /** Items whose whole folder tree is low risk (level 0-1, not blocked, not overridden) move to the successor. */
+    private void resolveLowRiskItems(UUID organization, DepartmentSuccession.Event event) {
         jdbc.sql("""
                 with recursive tree(root, id) as (
                     select f.id, f.id from intake.document_folders f where f.organization_id = :org
@@ -181,25 +175,6 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
                  where event_id = :event and resource_id in (select id from transferable)
                 """).param("org", organization).param("source", event.source()).param("successor", event.successor())
                 .param("event", event.id()).update();
-        jdbc.sql("set constraints intake.document_folders_parent_fk, intake.documents_folder_fk deferred").update();
-        jdbc.sql("""
-                update intake.document_folders f set owner_department_id = :successor
-                from iam.succession_items item where item.event_id = :event and item.resource_id = f.id and item.state = 'RESOLVED'
-                """).param("successor", event.successor()).param("event", event.id()).update();
-        jdbc.sql("""
-                update intake.documents d set owner_department_id = :successor, row_version = row_version + 1
-                from iam.succession_items item where item.event_id = :event and item.resource_id = d.id and item.state = 'RESOLVED'
-                """).param("successor", event.successor()).param("event", event.id()).update();
-        jdbc.sql("""
-                update iam.resource_policies p set owner_department_id = :successor, acl_origin = 'OVERRIDE',
-                    inherit_acl = false, direct_acl_id = null, override_reason = 'Department succession without new access',
-                    policy_revision = p.policy_revision + 1, row_version = p.row_version + 1, updated_at = now(),
-                    effective_policy_hash = sha256(convert_to(encode(effective_policy_hash, 'hex')
-                          || ':' || cast(:successor as text), 'UTF8'))
-                from iam.succession_items item where item.event_id = :event and item.resource_id = p.resource_id
-                  and item.state = 'RESOLVED'
-                """).param("successor", event.successor()).param("event", event.id()).update();
-        jdbc.sql("set constraints intake.document_folders_parent_fk, intake.documents_folder_fk immediate").update();
     }
 
     @Override
@@ -219,33 +194,10 @@ class DepartmentSuccessionDaoImpl extends BaseDao<DepartmentSuccessionDaoImpl.It
                         r.getObject(1, UUID.class), r.getString(2), r.getObject(3, Integer.class), r.getString(4))).list();
     }
 
-    @Override
-    public void audit(SessionContext session, UUID id, String action) {
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id, decision)
-                values (:org, :actor, :action, 'ORG_CHANGE', :id, 'ALLOW')
-                """).param("org", session.organizationId()).param("actor", session.accountId()).param("id", id)
-                .param("action", action).update();
-    }
-
     private DepartmentSuccession.Event event(ResultSet r, int i) throws SQLException {
         return new DepartmentSuccession.Event(r.getObject(1, UUID.class), r.getObject(2, UUID.class),
                 r.getObject(3, UUID.class), r.getObject(4, UUID.class), r.getString(5), r.getLong(6),
                 r.getObject(7, OffsetDateTime.class), r.getObject(8, Integer.class), r.getObject(9, Integer.class), r.getString(10));
     }
 
-    @Override
-    public java.util.Optional<UUID> departmentPrincipal(UUID organization, UUID department) {
-        return jdbc.sql("""
-                select id from iam.principals where organization_id = :org and kind = 'DEPARTMENT' and department_id = :dept
-                """).param("org", organization).param("dept", department).query(UUID.class).optional();
-    }
-
-    @Override
-    public UUID ensureDepartmentPrincipal(UUID organization, UUID department) {
-        return departmentPrincipal(organization, department).orElseGet(() -> jdbc.sql("""
-                insert into iam.principals (organization_id, kind, department_id) values (:org, 'DEPARTMENT', :dept)
-                returning id
-                """).param("org", organization).param("dept", department).query(UUID.class).single());
-    }
 }

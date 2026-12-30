@@ -6,14 +6,19 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.blo;
 
+import com.ekl.common.acl.PolicyRegistrationTemplate;
 import java.util.stream.Collectors;
 import java.util.List;
 
+import com.ekl.common.acl.dao.AclDao;
+import com.ekl.common.acl.dao.AclRuleDao;
 import com.ekl.common.acl.dao.PolicyGraphDao;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
-import com.ekl.common.acl.dao.PolicyRegistrationDao.Rule;
+import com.ekl.common.acl.PolicyRegistrationRule;
 import com.ekl.framework.blo.CommandRules;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -22,19 +27,26 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     private final PolicyRegistrationDao dao;
+    private final AclDao policies;
+    private final AclRuleDao aclRules;
+    private final AuditDao audit;
     private final PolicyGraphDao graph;
 
-    PolicyRegistrationBloImpl(PolicyRegistrationDao dao, PolicyGraphDao graph) {
+    PolicyRegistrationBloImpl(PolicyRegistrationDao dao, AclDao policies, AclRuleDao aclRules, AuditDao audit,
+                              PolicyGraphDao graph) {
         this.dao = dao;
+        this.policies = policies;
+        this.aclRules = aclRules;
+        this.audit = audit;
         this.graph = graph;
     }
 
     @Override
     public void register(ResourcePolicyRegistration registration) {
         requireDepartment(registration);
-        dao.registerResource(registration);
+        policies.registerResource(registration);
         if (registration.parentId() != null) {
-            if (!dao.inherit(registration)) {
+            if (!policies.inherit(registration)) {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             }
             graph.refreshPaths(List.of(registration.resourceId()));
@@ -43,13 +55,13 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         var selected = selectTemplate(registration);
         var template = selected.template();
         var acl = writeAcl(registration, selected.rules());
-        dao.assignTemplate(registration, template, acl.id(), policyHash(registration, template, acl.hash()));
+        policies.assignTemplate(registration, template, acl.id(), policyHash(registration, template, acl.hash()));
         graph.refreshPaths(List.of(registration.resourceId()));
     }
 
     @Override
     public boolean recalculate(ResourcePolicyRegistration request) {
-        var current = dao.lockTemplatePolicy(request.organizationId(), request.resourceId())
+        var current = policies.lockTemplatePolicy(request.organizationId(), request.resourceId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
         if (!"TEMPLATE".equals(current.origin()) || current.templateId() == null) {
             return false;
@@ -68,7 +80,9 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         if (acl.id().equals(current.acl())) {
             return false;
         }
-        dao.replaceAcl(registration, acl.id(), policyHash(registration, template, acl.hash()));
+        policies.replaceAcl(registration, acl.id(), policyHash(registration, template, acl.hash()));
+        audit.record(AuditEvent.allow(registration.organizationId(), registration.actorId(), "POLICY_RECALCULATED",
+                registration.resourceType(), registration.resourceId()).reason("RELATION_CHANGED"));
         graph.refreshPaths(List.of(registration.resourceId()));
         return true;
     }
@@ -76,7 +90,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     @Override
     public void rehome(ResourcePolicyRegistration request) {
         requireDepartment(request);
-        var current = dao.lockTemplatePolicy(request.organizationId(), request.resourceId())
+        var current = policies.lockTemplatePolicy(request.organizationId(), request.resourceId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
         if (!"TEMPLATE".equals(current.origin())) throw new ResponseStatusException(HttpStatus.CONFLICT);
         var registration = new ResourcePolicyRegistration(request.organizationId(), request.actorId(),
@@ -85,20 +99,23 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
                 request.receivedDepartmentId(), request.primaryDepartmentId());
         var selected = selectTemplate(registration);
         var acl = writeAcl(registration, selected.rules());
-        dao.moveTemplate(registration, selected.template(), acl.id(), policyHash(registration, selected.template(), acl.hash()));
+        policies.moveTemplate(registration, selected.template(), acl.id(), policyHash(registration, selected.template(), acl.hash()));
+        audit.record(AuditEvent.allow(registration.organizationId(), registration.actorId(), "POLICY_REHOMED",
+                registration.resourceType(), registration.resourceId()).reason("OWNER_DEPARTMENT_CHANGED"));
         graph.refreshPaths(List.of(registration.resourceId()));
     }
 
-    private Acl writeAcl(ResourcePolicyRegistration registration, List<Rule> rules) {
+    private Acl writeAcl(ResourcePolicyRegistration registration, List<PolicyRegistrationRule> rules) {
         var canonical = rules.stream().map(rule -> "[\"" + rule.principal() + "\",\"" + rule.action() + "\",\""
                 + rule.effect() + "\"]").collect(Collectors.joining(",", "[", "]"));
         var hash = CommandRules.digest("ACL-v1", canonical);
-        var acl = dao.acl(registration, canonical, hash);
-        rules.forEach(rule -> dao.insertRule(registration, acl, rule));
+        var acl = aclRules.store(registration.organizationId(), registration.actorId(), canonical, hash);
+        rules.forEach(rule -> aclRules.addRule(acl, rule.principal(), rule.action(), rule.effect(),
+                registration.actorId()));
         return new Acl(acl, hash);
     }
 
-    private byte[] policyHash(ResourcePolicyRegistration registration, PolicyRegistrationDao.Template template, byte[] acl) {
+    private byte[] policyHash(ResourcePolicyRegistration registration, PolicyRegistrationTemplate template, byte[] acl) {
         return CommandRules.digest(acl, template.id(), template.revision(), registration.departmentId(),
                 registration.classification(), registration.receivedDepartmentId(), registration.primaryDepartmentId());
     }
@@ -143,15 +160,15 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         return new SelectedTemplate(template, rules);
     }
 
-    private List<RegistrationPolicyPreview.RuleSummary> summarize(List<Rule> rules) {
+    private List<RegistrationPolicyPreview.RuleSummary> summarize(List<PolicyRegistrationRule> rules) {
         return rules.stream().map(rule -> new RegistrationPolicyPreview.RuleSummary(rule.action(), rule.effect()))
                 .distinct().toList();
     }
 
-    private record SelectedTemplate(PolicyRegistrationDao.Template template, List<Rule> rules) {
+    private record SelectedTemplate(PolicyRegistrationTemplate template, List<PolicyRegistrationRule> rules) {
     }
 
-    private void validateRules(ResourcePolicyRegistration registration, List<Rule> rules) {
+    private void validateRules(ResourcePolicyRegistration registration, List<PolicyRegistrationRule> rules) {
         if (rules.stream().anyMatch(rule -> "DENY".equals(rule.effect()))
                 && !dao.denyEnabled(registration.organizationId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT);

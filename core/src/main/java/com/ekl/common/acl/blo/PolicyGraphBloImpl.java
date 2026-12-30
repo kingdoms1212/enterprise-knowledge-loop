@@ -2,6 +2,7 @@
 // [S060] 2026-12-09 서비스가 DAO를 직접 부르던 곳을 BLO로 옮김 (계층 규칙)
 package com.ekl.common.acl.blo;
 
+import com.ekl.common.acl.PolicyGraphDrift;
 import java.util.Collection;
 import java.util.UUID;
 
@@ -30,7 +31,7 @@ class PolicyGraphBloImpl implements PolicyGraphBlo {
      * rows from the ledger, the same statement the change path runs, so running it twice is harmless.
      */
     @Override
-    public Drift checkAndRepair() {
+    public PolicyGraphDrift checkAndRepair() {
         var paths = graph.driftedPaths(BATCH);
         var dependencies = graph.driftedDependencies(BATCH);
         if (!paths.isEmpty()) graph.refreshPaths(paths);
@@ -39,6 +40,6 @@ class PolicyGraphBloImpl implements PolicyGraphBlo {
             log.error("search lookup tables drifted from the ledger and were rewritten paths={} dependencies={} sample={}",
                     paths.size(), dependencies.size(), paths.isEmpty() ? dependencies.getFirst() : paths.getFirst());
         }
-        return new Drift(paths.size(), dependencies.size());
+        return new PolicyGraphDrift(paths.size(), dependencies.size());
     }
 }

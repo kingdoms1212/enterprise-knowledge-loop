@@ -5,7 +5,7 @@ package com.ekl.common.acl.dao;
 import java.util.Collection;
 
 /**
- * Keeps the search lookup tables iam.resource_policy_paths and iam.resource_dependency_closure in step with the
+ * Owns the resource dependency ledger (iam.resource_dependencies) and keeps the search lookup tables iam.resource_policy_paths and iam.resource_dependency_closure in step with the
  * policy parent links and the resource dependencies. Callers run it in the transaction that changed them.
  */
 public interface PolicyGraphDao {
@@ -20,4 +20,13 @@ public interface PolicyGraphDao {
 
     /** Resources whose source rows differ from what the ledger gives now (at most limit). */
     java.util.List<java.util.UUID> driftedDependencies(int limit);
+
+    /** {@code resource} needs READ on {@code dependsOn} (a knowledge version and its source). */
+    void addDependency(java.util.UUID resource, java.util.UUID dependsOn);
+
+    /** A new revision depends on what the revision it was made from depends on. */
+    void copyDependencies(java.util.UUID from, java.util.UUID to);
+
+    /** Drops the version's dependency on the document when none of its sources is from that document any more. */
+    void dropUnusedDocumentDependency(java.util.UUID version, java.util.UUID document);
 }

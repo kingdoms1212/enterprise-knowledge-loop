@@ -1,8 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 경보 표의 소유 DAO(문서·사람 조회는 NoReaderQueryDao)
 package com.ekl.common.acl.dao;
 
+import com.ekl.common.acl.NoReaderRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -13,12 +15,16 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
-import com.ekl.common.acl.AclPolicy;
+import com.ekl.common.acl.NoReaderAlert;
+import com.ekl.framework.dao.Query;
+import com.ekl.framework.dao.ReadAccess;
+import com.ekl.framework.dao.SearchCondition;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
+/** The owner of no-reader alerts ({@code iam.no_reader_alerts}). */
+class NoReaderDaoImpl extends BaseDao<NoReaderAlert> implements NoReaderDao {
     private static final String ROW = """
             select n.id, n.resource_id, r.resource_type, p.owner_department_id, d.parent_id, d.name,
                    p.classification_level, n.detected_by, n.detected_at
@@ -31,7 +37,7 @@ class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
     private final JdbcClient jdbc;
 
     NoReaderDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("iam.resource_policies", AclPolicy.class).secured("resource_id").id("resource_id"));
+        super(jdbc, Table.of("iam.no_reader_alerts", NoReaderAlert.class).open().version(null));
         this.jdbc = jdbc;
     }
 
@@ -42,54 +48,10 @@ class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
     }
 
     @Override
-    public List<UUID> organizations() {
-        return jdbc.sql("select id from iam.organizations order by id").query(UUID.class).list();
-    }
-
-    @Override
-    public List<UUID> documents(UUID organization) {
-        return jdbc.sql("""
-                select d.id from intake.documents d join iam.resource_policies p on p.resource_id = d.id
-                 where p.organization_id = :org and d.disposed_at is null and not p.blocked
-                 order by d.id
-                """).param("org", organization).query(UUID.class).list();
-    }
-
-    @Override
-    public Optional<Integer> classification(UUID organization, UUID resource) {
-        return jdbc.sql("""
-                select p.classification_level from iam.resource_policies p
-                  join intake.documents d on d.id = p.resource_id
-                 where p.organization_id = :org and p.resource_id = :id and d.disposed_at is null and not p.blocked
-                   and p.classification_level is not null
-                """).param("org", organization).param("id", resource).query(Integer.class).optional();
-    }
-
-    @Override
-    public List<SessionContext> candidateReaders(UUID organization, int classification) {
-        return jdbc.sql("""
-                select distinct u.id, e.id, e.employee_no, u.display_name, a.id
-                  from iam.assignments a
-                  join iam.employments e on e.id = a.employment_id and e.organization_id = a.organization_id
-                  join iam.users u on u.person_id = e.person_id and u.organization_id = e.organization_id
-                  join iam.departments dep on dep.id = a.department_id
-                  join iam.role_bindings rb on rb.assignment_id = a.id and rb.status = 'ACTIVE'
-                       and rb.valid_from <= now() and (rb.valid_to is null or rb.valid_to > now())
-                  join iam.role_permissions rp on rp.role_id = rb.role_id and rp.permission_code = 'READ'
-                 where a.organization_id = :org and u.active and u.deactivated_at is null
-                   and a.status = 'ACTIVE' and a.valid_from <= now() and (a.valid_to is null or a.valid_to > now())
-                   and e.status = 'ACTIVE' and e.valid_from <= now() and (e.valid_to is null or e.valid_to > now())
-                   and dep.active and e.clearance_level >= :level
-                 order by a.id
-                """).param("org", organization).param("level", classification)
-                .query((rs, i) -> new SessionContext(organization, rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-                        rs.getString(3), rs.getString(4), rs.getObject(5, UUID.class), 0L)).list();
-    }
-
-    @Override
-    public boolean openAlert(UUID resource) {
-        return jdbc.sql("select exists (select 1 from iam.no_reader_alerts where resource_id = :id and state = 'OPEN')")
-                .param("id", resource).query(Boolean.class).single();
+    public boolean openAlert(UUID organization, UUID resource) {
+        return countBySearch(ReadAccess.organization(organization), Query.<NoReaderAlert>all()
+                .where(SearchCondition.equalTo("resource_id", resource))
+                .where(SearchCondition.equalTo("state", "OPEN"))) > 0;
     }
 
     @Override
@@ -110,21 +72,15 @@ class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
     }
 
     @Override
-    public List<Row> openAlerts(UUID organization) {
+    public List<NoReaderRow> openAlerts(UUID organization) {
         return jdbc.sql(ROW + " order by n.detected_at, n.id limit 200").param("org", organization)
                 .query(this::row).list();
     }
 
     @Override
-    public Optional<Row> lock(UUID organization, UUID id) {
+    public Optional<NoReaderRow> lock(UUID organization, UUID id) {
         return jdbc.sql(ROW + " and n.id = :id for update of n").param("org", organization).param("id", id)
                 .query(this::row).optional();
-    }
-
-    @Override
-    public boolean disposed(UUID resource) {
-        return jdbc.sql("select exists (select 1 from intake.documents where id = :id and disposed_at is not null)")
-                .param("id", resource).query(Boolean.class).single();
     }
 
     @Override
@@ -136,14 +92,8 @@ class NoReaderDaoImpl extends BaseDao<AclPolicy> implements NoReaderDao {
                 """).param("resolution", resolution).param("actor", actor).param("note", note).param("id", id).update();
     }
 
-    @Override
-    public Optional<String> title(UUID resource) {
-        return jdbc.sql("select title from intake.documents where id = :id").param("id", resource)
-                .query(String.class).optional();
-    }
-
-    private Row row(ResultSet rs, int i) throws SQLException {
-        return new Row(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
+    private NoReaderRow row(ResultSet rs, int i) throws SQLException {
+        return new NoReaderRow(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3),
                 rs.getObject(4, UUID.class), rs.getObject(5, UUID.class), rs.getString(6),
                 rs.getObject(7, Integer.class), rs.getString(8), rs.getObject(9, OffsetDateTime.class));
     }

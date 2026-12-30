@@ -5,6 +5,12 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 package com.ekl.common.acl.dao;
 
+import com.ekl.common.acl.AuthorizationDimensionValue;
+import com.ekl.common.acl.AuthorizationRule;
+import com.ekl.common.acl.AuthorizationSubject;
+import com.ekl.common.acl.AuthorizationAce;
+import com.ekl.common.acl.AuthorizationPolicy;
+import com.ekl.common.acl.AuthorizationDependency;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,55 +18,42 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 
 public interface AuthorizationDao {
-    Optional<Subject> loadSubject(SessionContext session);
+    Optional<AuthorizationSubject> loadSubject(SessionContext session);
 
-    List<UUID> loadPrincipals(SessionContext session, Subject subject);
+    List<UUID> loadPrincipals(SessionContext session, AuthorizationSubject subject);
 
     List<String> loadActions(UUID assignmentId);
 
-    List<DimensionValue> loadSubjectScopes(SessionContext session);
+    List<AuthorizationDimensionValue> loadSubjectScopes(SessionContext session);
 
-    Optional<Policy> loadPolicy(UUID organizationId, UUID resourceId);
+    Optional<AuthorizationPolicy> loadPolicy(UUID organizationId, UUID resourceId);
 
-    List<Rule> loadRules(UUID organizationId, UUID aclId, String action);
+    List<AuthorizationRule> loadRules(UUID organizationId, UUID aclId, String action);
 
-    List<DimensionValue> loadPolicyScopes(UUID resourceId);
+    List<AuthorizationDimensionValue> loadPolicyScopes(UUID resourceId);
 
     boolean hasTaskGrant(UUID organization, UUID caseId, UUID taskId, UUID department, String action);
 
-    List<Dependency> loadDependencies(UUID resourceId);
+    List<AuthorizationDependency> loadDependencies(UUID resourceId);
 
     /** Batch forms of the loads above for evaluating many resources at once (review P2-7). */
-    java.util.Map<UUID, Policy> loadPolicies(UUID organizationId, List<UUID> resourceIds);
+    java.util.Map<UUID, AuthorizationPolicy> loadPolicies(UUID organizationId, List<UUID> resourceIds);
 
     /** Keyed by "aclId|action". */
-    java.util.Map<String, List<Rule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions);
+    java.util.Map<String, List<AuthorizationRule>> loadRulesFor(UUID organizationId, List<UUID> aclIds, List<String> actions);
 
-    java.util.Map<UUID, List<DimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds);
+    java.util.Map<UUID, List<AuthorizationDimensionValue>> loadPolicyScopesFor(List<UUID> resourceIds);
 
-    java.util.Map<UUID, List<Dependency>> loadDependenciesFor(List<UUID> resourceIds);
+    java.util.Map<UUID, List<AuthorizationDependency>> loadDependenciesFor(List<UUID> resourceIds);
 
     /** Current ACEs that name one of the principals, for the given actions (search filter). */
-    List<Ace> loadAces(UUID organizationId, java.util.Collection<UUID> principals, java.util.Collection<String> actions);
+    List<AuthorizationAce> loadAces(UUID organizationId, java.util.Collection<UUID> principals, java.util.Collection<String> actions);
 
     long loadEpoch(UUID organizationId);
 
-    record Subject(UUID personId, UUID departmentId, Integer clearance) {
-    }
 
-    record Policy(UUID resourceId, UUID aclId, long revision, Integer classification, boolean blocked,
-                  UUID parentId, String resourceType, String departmentMode, String customerMode, String projectMode) {
-    }
 
-    record Rule(UUID principalId, String effect, UUID emergencyGrantId, UUID grantedResourceId, UUID requesterId) {
-    }
 
-    record DimensionValue(String dimension, UUID id) {
-    }
 
-    record Dependency(UUID resourceId, String action) {
-    }
 
-    record Ace(UUID aclId, String action, String effect, UUID emergencyGrantId) {
-    }
 }

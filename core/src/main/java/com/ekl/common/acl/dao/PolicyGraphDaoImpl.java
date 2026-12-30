@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S052] 2026-12-09 원장과 검색 조회 표의 정합성 점검
+// [S091] 2026-12-30 표 소유: Base 밖 예외(자원 의존 장부와 경로·의존 닫힘 표), 소유 표를 @OwnsTables로 밝힘
 package com.ekl.common.acl.dao;
 
 import java.util.Collection;
@@ -9,6 +10,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import com.ekl.framework.dao.OwnsTables;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -17,6 +19,7 @@ import org.springframework.stereotype.Repository;
  * evaluation does. The same statements back-filled V31.
  */
 @Repository
+@OwnsTables({"iam.resource_dependencies", "iam.resource_policy_paths", "iam.resource_dependency_closure"})
 class PolicyGraphDaoImpl implements PolicyGraphDao {
     static final String SENTINEL = "00000000-0000-0000-0000-000000000000";
     private final JdbcClient jdbc;
@@ -158,5 +161,34 @@ class PolicyGraphDaoImpl implements PolicyGraphDao {
 
     private static String array(Collection<UUID> ids) {
         return ids.stream().map(UUID::toString).collect(Collectors.joining(",", "{", "}"));
+    }
+
+    @Override
+    public void addDependency(UUID resource, UUID dependsOn) {
+        jdbc.sql("""
+                insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)
+                values (:version, :source, 'READ') on conflict do nothing
+                """).param("version", resource).param("source", dependsOn).update();
+    }
+
+    @Override
+    public void copyDependencies(UUID from, UUID to) {
+        jdbc.sql("""
+                insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)
+                select :revision, depends_on_resource_id, required_action
+                  from iam.resource_dependencies where resource_id = :published
+                on conflict do nothing
+                """).param("revision", to).param("published", from).update();
+    }
+
+    @Override
+    public void dropUnusedDocumentDependency(UUID version, UUID document) {
+        jdbc.sql("""
+                delete from iam.resource_dependencies dep
+                 where dep.resource_id = :version and dep.depends_on_resource_id = :document
+                   and not exists (select 1 from knowledge.knowledge_sources s
+                                    join intake.document_versions dv on dv.id = s.document_version_id
+                                   where s.version_id = :version and dv.document_id = :document)
+                """).param("version", version).param("document", document).update();
     }
 }
