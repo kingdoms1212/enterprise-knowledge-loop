@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.job.dao;
 
 import java.util.LinkedHashMap;
@@ -18,16 +19,22 @@ import com.ekl.core.job.DocumentIndexJob.PendingTokens;
 import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
-class DocumentIndexDaoImpl implements DocumentIndexDao {
+class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> implements DocumentIndexDao {
+    /** An index revision (system table: no organization column, no row version). */
+    record RevisionRow(UUID id, UUID versionId, UUID documentId, String vectorState, String keywordState, Boolean ready) {
+    }
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
     DocumentIndexDaoImpl(JdbcClient jdbc, JsonMapper json) {
+        super(jdbc, Table.of("knowledge.index_revisions", RevisionRow.class).open().organization(null).version(null));
         this.jdbc = jdbc;
         this.json = json;
     }

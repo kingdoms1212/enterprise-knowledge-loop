@@ -11,7 +11,6 @@ import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 
 public interface IssueCommandService {
-    long confirmTriage(SessionContext session, TriagedIssue issue, String fromState);
     CommandResult addLink(RequestActor actor, UUID id, IssueChange.Link input);
     CommandResult removeLink(RequestActor actor, UUID id, UUID link, IssueChange.LinkRemoval input);
     CommandResult closeDuplicate(RequestActor actor, UUID id, String key, IssueChange.Duplicate input);

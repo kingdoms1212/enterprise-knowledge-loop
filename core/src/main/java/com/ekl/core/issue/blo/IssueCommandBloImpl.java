@@ -8,20 +8,19 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S024] 2026-11-29 지식화를 종결 옵션으로
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
 import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourcePolicyRegistration;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 import com.ekl.core.issue.dao.IssueCommandDao;
@@ -34,15 +33,13 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     private static final String TYPE = "ISSUE";
     private static final Set<String> OUTCOME_RESULTS = Set.of("SUCCESS", "PARTIAL", "FAIL");
     private static final Set<String> LINK_TYPES = Set.of("DUPLICATE_OF", "RELATES_TO", "BLOCKS", "CAUSED_BY");
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final IssueCommandDao dao;
-    private final PolicyRegistrationService policies;
+    private final PolicyRegistrationBlo policies;
 
-    IssueCommandBloImpl(LoginService login, AuthorizationService auth, CommandService commands, IssueCommandDao dao,
-                       PolicyRegistrationService policies) {
-        this.login = login;
+    IssueCommandBloImpl(AuthorizationBlo auth, CommandBlo commands, IssueCommandDao dao,
+                       PolicyRegistrationBlo policies) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -76,8 +73,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     /** CR94: a link is visible and creatable only by people who can read both issues. */
     @Override
-    public CommandResult addLink(RequestActor actor, UUID id, IssueChange.Link input) {
-        var session = login.current(actor);
+    public CommandResult addLink(SessionContext session, UUID id, IssueChange.Link input) {
         commands.lockWork(session.organizationId());
         if (input == null || input.target() == null || !LINK_TYPES.contains(input.type())
                 || "DUPLICATE_OF".equals(input.type())) {
@@ -95,8 +91,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     @Override
-    public CommandResult removeLink(RequestActor actor, UUID id, UUID link, IssueChange.LinkRemoval input) {
-        var session = login.current(actor);
+    public CommandResult removeLink(SessionContext session, UUID id, UUID link, IssueChange.LinkRemoval input) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id).orElseThrow(this::missing);
         requireLinkAccess(session, id, row);
@@ -108,8 +103,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     /** CR94: a duplicate close always records the DUPLICATE_OF link, before or after triage. */
     @Override
-    public CommandResult closeDuplicate(RequestActor actor, UUID id, String key, IssueChange.Duplicate input) {
-        var session = login.current(actor);
+    public CommandResult closeDuplicate(SessionContext session, UUID id, String key, IssueChange.Duplicate input) {
         commands.lockWork(session.organizationId());
         if (input == null || input.target() == null || id.equals(input.target())) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
@@ -149,8 +143,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     @Override
-    public IssueChange.HandlerOptions handlerOptions(RequestActor actor, UUID id) {
-        var session = login.current(actor);
+    public IssueChange.HandlerOptions handlerOptions(SessionContext session, UUID id) {
         var row = dao.handlerContext(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (row.department() == null) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -160,8 +153,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     @Override
-    public CommandResult changeHandler(RequestActor actor, UUID id, IssueChange.Handler input) {
-        var session = login.current(actor);
+    public CommandResult changeHandler(SessionContext session, UUID id, IssueChange.Handler input) {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
         if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -176,8 +168,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     @Override
-    public CommandResult setKnowledge(RequestActor actor, UUID id, IssueChange.KnowledgeSetting input) {
-        var session = login.current(actor);
+    public CommandResult setKnowledge(SessionContext session, UUID id, IssueChange.KnowledgeSetting input) {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
         if (input.enabled() == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
@@ -188,8 +179,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     @Override
-    public CommandResult decide(RequestActor actor, UUID id, IssueChange.Decide input) {
-        var session = login.current(actor);
+    public CommandResult decide(SessionContext session, UUID id, IssueChange.Decide input) {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
         if ("CLOSED".equals(row.state())) {
@@ -200,14 +190,13 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         }
         var decision = CommandRules.required(input.decision(), 20_000);
         var reason = CommandRules.required(input.reason(), 2000);
-        var revision = dao.addDecision(id, actor.accountId(), row.decision(), input.analysis(), decision, reason);
-        dao.recordDecision(id, row, revision, actor.accountId());
+        var revision = dao.addDecision(id, session.accountId(), row.decision(), input.analysis(), decision, reason);
+        dao.recordDecision(id, row, revision, session.accountId());
         return new CommandResult(revision, null, row.version() + 1);
     }
 
     @Override
-    public CommandResult close(RequestActor actor, UUID id, String key, IssueChange.Close input) {
-        var session = login.current(actor);
+    public CommandResult close(SessionContext session, UUID id, String key, IssueChange.Close input) {
         var row = locked(session, id);
         var type = CommandRules.required(input.type(), 40);
         var note = input.note() == null ? null : CommandRules.required(input.note(), 2000);
@@ -225,13 +214,13 @@ class IssueCommandBloImpl implements IssueCommandBlo {
             }
             var decision = closeDecision(session, id, row, type, note, outcome, reference);
             var nextRevision = row.version() + 1;
-            dao.close(id, row, actor.accountId(), decision, type, note, knowledge);
+            dao.close(id, row, session.accountId(), decision, type, note, knowledge);
             UUID job = null;
             if (knowledge) {
                 if ("NO_REPLY_NEEDED".equals(type)) {
                     dao.addOutcome(id, decision, new IssueChange.Outcome("NO_ACTION", note, null, null));
                 }
-                job = commands.enqueue("ISSUE", id, nextRevision, "KnowledgeDraftRequested", actor.accountId(), null);
+                job = commands.enqueue("ISSUE", id, nextRevision, "KnowledgeDraftRequested", session.accountId(), null);
             }
             return new CommandResult(id, job, nextRevision);
         });

@@ -3,6 +3,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
 import java.util.ArrayList;
@@ -10,13 +11,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.IssueCollaboration;
 import com.ekl.core.issue.dao.IssueCollaborationDao;
@@ -30,15 +29,13 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     private static final Set<String> TASK_TYPES = Set.of("CONSULT", "WORK", "REVIEW");
     private static final Set<String> STANCES = Set.of("SUPPORT", "OPPOSE", "HOLD");
     private static final Set<String> REFERENCE_USES = Set.of("VIEWED", "REFERENCED", "APPLIED");
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final IssueCommandDao cases;
     private final IssueCollaborationDao tasks;
 
-    IssueCollaborationBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+    IssueCollaborationBloImpl(AuthorizationBlo auth, CommandBlo commands,
                              IssueCommandDao cases, IssueCollaborationDao tasks) {
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.cases = cases;
@@ -46,8 +43,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public IssueCollaboration.Tasks forIssue(RequestActor actor, UUID issueId) {
-        var session = login.current(actor);
+    public IssueCollaboration.Tasks forIssue(SessionContext session, UUID issueId) {
         var row = tasks.recordContext(session.organizationId(), issueId).orElseThrow(this::notFound);
         var owner = row.department();
         requirePrimaryRead(session, issueId, owner);
@@ -58,15 +54,13 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public List<IssueCollaboration.Task> received(RequestActor actor) {
-        var session = login.current(actor);
+    public List<IssueCollaboration.Task> received(SessionContext session) {
         if (!auth.hasRole(session, "READ", null)) return List.of();
         return tasks.received(session).stream().filter(task -> targetAccess(session, task, "READ")).toList();
     }
 
     @Override
-    public CommandResult request(RequestActor actor, UUID issueId, String key, IssueCollaboration.Request input) {
-        var session = login.current(actor);
+    public CommandResult request(SessionContext session, UUID issueId, String key, IssueCollaboration.Request input) {
         commands.lockWork(session.organizationId());
         var row = cases.lock(session.organizationId(), issueId).orElseThrow(this::notFound);
         requirePrimaryRead(session, issueId, row.department());
@@ -90,8 +84,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public CommandResult transition(RequestActor actor, UUID taskId, String command, IssueCollaboration.Transition input) {
-        var session = login.current(actor);
+    public CommandResult transition(SessionContext session, UUID taskId, String command, IssueCollaboration.Transition input) {
         commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
         var row = cases.lock(session.organizationId(), task.issueId()).orElseThrow(this::notFound);
@@ -123,8 +116,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public IssueCollaboration.Records records(RequestActor actor, UUID taskId) {
-        var session = login.current(actor);
+    public IssueCollaboration.Records records(SessionContext session, UUID taskId) {
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
         var context = tasks.recordContext(session.organizationId(), task.issueId()).orElseThrow(this::notFound);
         boolean ownIssue = primaryRead(session, task.issueId(), context.department());
@@ -144,8 +136,8 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public UUID opinion(RequestActor actor, UUID taskId, IssueCollaboration.Opinion input) {
-        var work = writableTask(actor, taskId);
+    public UUID opinion(SessionContext session, UUID taskId, IssueCollaboration.Opinion input) {
+        var work = writableTask(session, taskId);
         var stance = CommandRules.required(input.stance(), 20);
         if (!STANCES.contains(stance)) throw invalid();
         return tasks.addOpinion(work.task(), work.session().accountId(),
@@ -153,16 +145,16 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     }
 
     @Override
-    public UUID action(RequestActor actor, UUID taskId, IssueCollaboration.Action input) {
-        var work = writableTask(actor, taskId);
+    public UUID action(SessionContext session, UUID taskId, IssueCollaboration.Action input) {
+        var work = writableTask(session, taskId);
         if (work.row().decision() == null) throw conflict();
         return tasks.addAction(work.task(), work.session().accountId(), work.row().decision(),
                 CommandRules.required(input.description(), 4000));
     }
 
     @Override
-    public UUID reference(RequestActor actor, UUID taskId, IssueCollaboration.Reference input) {
-        var work = writableTask(actor, taskId);
+    public UUID reference(SessionContext session, UUID taskId, IssueCollaboration.Reference input) {
+        var work = writableTask(session, taskId);
         var usage = CommandRules.required(input.usage(), 20);
         if (!REFERENCE_USES.contains(usage) || (input.document() == null) == (input.knowledge() == null)) throw invalid();
         var reason = "APPLIED".equals(usage) || input.reason() != null ? CommandRules.required(input.reason(), 2000) : null;
@@ -173,8 +165,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
                 new IssueCollaboration.Reference(input.document(), input.knowledge(), usage, reason), source.policyHash());
     }
 
-    private Work writableTask(RequestActor actor, UUID taskId) {
-        var session = login.current(actor);
+    private Work writableTask(SessionContext session, UUID taskId) {
         commands.lockWork(session.organizationId());
         var task = tasks.find(session.organizationId(), taskId).orElseThrow(this::notFound);
         var row = cases.lock(session.organizationId(), task.issueId()).orElseThrow(this::notFound);

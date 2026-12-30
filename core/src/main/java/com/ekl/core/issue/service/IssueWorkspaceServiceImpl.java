@@ -4,6 +4,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
+// [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession)
 package com.ekl.core.issue.service;
 
 import java.util.List;
@@ -12,7 +13,7 @@ import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
+import com.ekl.framework.session.CurrentSession;
 import com.ekl.common.support.CursorPage;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.issue.blo.IssueWorkspaceBlo;
@@ -22,11 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class IssueWorkspaceServiceImpl implements IssueWorkspaceService {
-    private final LoginService login;
+    private final CurrentSession sessions;
     private final IssueWorkspaceBlo blo;
 
-    IssueWorkspaceServiceImpl(LoginService login, IssueWorkspaceBlo blo) {
-        this.login = login;
+    IssueWorkspaceServiceImpl(CurrentSession sessions, IssueWorkspaceBlo blo) {
+        this.sessions = sessions;
         this.blo = blo;
     }
 
@@ -61,6 +62,6 @@ class IssueWorkspaceServiceImpl implements IssueWorkspaceService {
     }
 
     private SessionContext session(RequestActor actor) {
-        return login.current(actor);
+        return sessions.current(actor);
     }
 }

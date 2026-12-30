@@ -2,11 +2,12 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S060] 2026-12-09 서비스의 DAO 직접 호출을 BLO로 옮김 (계층 규칙: Service → BLO → DAO)
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.job.blo;
 
 import java.util.Optional;
 
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.job.DocumentOutboxJob;
 import com.ekl.core.job.dao.DocumentIndexDao;
 import com.ekl.core.job.dao.DocumentOutboxDao;
@@ -17,10 +18,10 @@ class DocumentIndexJobBloImpl implements DocumentIndexJobBlo {
     private final DocumentOutboxDao jobs;
     private final DocumentIndexDao dao;
     private final DocumentIndexBlo index;
-    private final CommandService commands;
+    private final CommandBlo commands;
 
     DocumentIndexJobBloImpl(DocumentOutboxDao jobs, DocumentIndexDao dao, DocumentIndexBlo index,
-                            CommandService commands) {
+                            CommandBlo commands) {
         this.jobs = jobs;
         this.dao = dao;
         this.index = index;

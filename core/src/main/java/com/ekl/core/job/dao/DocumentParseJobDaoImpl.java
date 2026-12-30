@@ -2,20 +2,25 @@
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.job.dao;
 
 import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.job.JobSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DocumentParseJobDaoImpl implements DocumentParseJobDao {
+class DocumentParseJobDaoImpl extends BaseDao<JobSummary> implements DocumentParseJobDao {
     private final JdbcClient jdbc;
 
     DocumentParseJobDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("ops.outbox", JobSummary.class).open().organization(null).id("event_id").version(null));
         this.jdbc = jdbc;
     }
 

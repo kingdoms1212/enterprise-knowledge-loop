@@ -1,18 +1,25 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
+// [S090] 2026-12-30 Base 구조(AppendOnlyDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.feedback.dao;
 
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.framework.dao.AppendOnlyDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class FeedbackDaoImpl implements FeedbackDao {
+class FeedbackDaoImpl extends AppendOnlyDao<FeedbackDaoImpl.FeedbackRow> implements FeedbackDao {
+    /** Feedback is written once and never changed. */
+    record FeedbackRow(UUID id, UUID ragRequestId, UUID issueId, UUID authorId, String rating) {
+    }
     private final JdbcClient jdbc;
 
     FeedbackDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("ops.feedback", FeedbackRow.class).appendOnly().organization(null).version(null));
         this.jdbc = jdbc;
     }
 

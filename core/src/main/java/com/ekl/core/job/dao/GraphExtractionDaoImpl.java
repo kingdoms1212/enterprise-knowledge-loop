@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S061] 2026-12-10 GraphRAG: 검증된 지식·문서에서 엔티티와 관계 추출
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.job.dao;
 
 import java.util.ArrayList;
@@ -10,14 +11,19 @@ import java.util.UUID;
 
 import com.ekl.core.ai.GraphExtractionPort.ExtractedGraph;
 import com.ekl.core.job.GraphExtractionJob;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class GraphExtractionDaoImpl implements GraphExtractionDao {
+class GraphExtractionDaoImpl extends BaseDao<GraphExtractionDaoImpl.RelationRow> implements GraphExtractionDao {
+    record RelationRow(UUID id, UUID organizationId, UUID indexRevisionId, String relationType) {
+    }
     private final JdbcClient jdbc;
 
     GraphExtractionDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("knowledge.graph_relations", RelationRow.class).open().version(null));
         this.jdbc = jdbc;
     }
 

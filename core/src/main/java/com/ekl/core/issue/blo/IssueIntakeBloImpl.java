@@ -5,6 +5,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
 import java.nio.charset.StandardCharsets;
@@ -12,17 +13,15 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourcePolicyRegistration;
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.common.acl.service.PolicyRegistrationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.acl.blo.PolicyRegistrationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.issue.TriagedIssue;
-import com.ekl.core.issue.service.IssueCommandService;
+
 import com.ekl.core.issue.IntakeChange;
 import com.ekl.core.issue.dao.IssueIntakeDao;
 import org.springframework.http.HttpStatus;
@@ -31,17 +30,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class IssueIntakeBloImpl implements IssueIntakeBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final PolicyRegistrationService policies;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final PolicyRegistrationBlo policies;
+    private final CommandBlo commands;
     private final LocalBlobStore blobs;
     private final IssueIntakeDao dao;
-    private final IssueCommandService issues;
+    private final IssueCommandBlo issues;
 
-    IssueIntakeBloImpl(LoginService login, AuthorizationService auth, PolicyRegistrationService policies,
-                        CommandService commands, LocalBlobStore blobs, IssueIntakeDao dao, IssueCommandService issues) {
-        this.login = login;
+    IssueIntakeBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
+                        CommandBlo commands, LocalBlobStore blobs, IssueIntakeDao dao, IssueCommandBlo issues) {
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
@@ -51,8 +48,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     }
 
     @Override
-    public CommandResult intake(RequestActor actor, String key, IntakeChange.Intake input) {
-        var session = login.current(actor);
+    public CommandResult intake(SessionContext session, String key, IntakeChange.Intake input) {
         var channel = input.channel() == null ? "MANUAL" : input.channel();
         if (!("MANUAL".equals(channel) || "INTERNAL_MANUAL".equals(channel))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
@@ -62,15 +58,13 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     }
 
     @Override
-    public CommandResult intakeSynthetic(RequestActor actor, String key, IntakeChange.Intake input) {
-        var session = login.current(actor);
+    public CommandResult intakeSynthetic(SessionContext session, String key, IntakeChange.Intake input) {
         var department = authorizeIntake(session, input.departmentId(), "VOICE_INTAKE_CREATE");
         return intake(session, key, input, "INTERNAL_MANUAL", department, true);
     }
 
     @Override
-    public IntakeChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv) {
-        var session = login.current(actor);
+    public IntakeChange.ImportResult importCsv(SessionContext session, String key, UUID department, String csv) {
         var owner = authorizeIntake(session, department, "VOICE_INTAKE_IMPORT");
         var rows = IssueCsv.parse(csv, owner);
         var result = commands.once(session, "POST /issues/import", key, CommandRules.digest(owner, csv), 202, () -> {
@@ -136,8 +130,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     }
 
     @Override
-    public CommandResult triage(RequestActor actor, UUID id, String key, IntakeChange.Triage input) {
-        var session = login.current(actor);
+    public CommandResult triage(SessionContext session, UUID id, String key, IntakeChange.Triage input) {
         if (!auth.hasRole(session, "VOICE_TRIAGE", null)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }

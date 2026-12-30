@@ -24,25 +24,6 @@ blo-service: core.distribution.blo.DistributionCommandBloImpl -> common.support.
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.distribution.blo.DistributionDeliveryBloImpl -> common.support.service.CommandService
 blo-service: core.distribution.blo.DistributionInboxBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.feedback.blo.FeedbackBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.issue.blo.IssueCollaborationBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.issue.blo.IssueCollaborationBloImpl -> common.auth.service.LoginService
-blo-service: core.issue.blo.IssueCollaborationBloImpl -> common.support.service.CommandService
-blo-service: core.issue.blo.IssueCommandBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.issue.blo.IssueCommandBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: core.issue.blo.IssueCommandBloImpl -> common.auth.service.LoginService
-blo-service: core.issue.blo.IssueCommandBloImpl -> common.support.service.CommandService
-blo-service: core.issue.blo.IssueIntakeBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.issue.blo.IssueIntakeBloImpl -> common.acl.service.PolicyRegistrationService
-blo-service: core.issue.blo.IssueIntakeBloImpl -> common.auth.service.LoginService
-blo-service: core.issue.blo.IssueIntakeBloImpl -> common.support.service.CommandService
-blo-service: core.issue.blo.IssueIntakeBloImpl -> core.issue.service.IssueCommandService
-blo-service: core.issue.blo.IssueWorkspaceBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.issue.blo.IssueWorkspaceBloImpl -> core.audit.service.AuditService
-blo-service: core.job.blo.DocumentIndexJobBloImpl -> common.support.service.CommandService
-blo-service: core.job.blo.JobOperationsBloImpl -> common.acl.service.AuthorizationService
-blo-service: core.job.blo.JobOperationsBloImpl -> common.auth.service.LoginService
-blo-service: core.job.blo.JobOperationsBloImpl -> common.support.service.CommandService
 blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.AuthorizationService
 blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.PolicyGraphService
 blo-service: core.knowledge.blo.IssueKnowledgeBloImpl -> common.acl.service.PolicyRegistrationService
@@ -91,16 +72,6 @@ dao-base: com.ekl.core.assistant.dao.AssistantDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionCommandDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionDeliveryDaoImpl
 dao-base: com.ekl.core.distribution.dao.DistributionInboxDaoImpl
-dao-base: com.ekl.core.feedback.dao.FeedbackDaoImpl
-dao-base: com.ekl.core.issue.dao.IssueCollaborationDaoImpl
-dao-base: com.ekl.core.issue.dao.IssueCommandDaoImpl
-dao-base: com.ekl.core.issue.dao.IssueIntakeDaoImpl
-dao-base: com.ekl.core.issue.dao.IssueIntakeJobDaoImpl
-dao-base: com.ekl.core.issue.dao.IssueWorkspaceDaoImpl
-dao-base: com.ekl.core.job.dao.DocumentIndexDaoImpl
-dao-base: com.ekl.core.job.dao.DocumentParseJobDaoImpl
-dao-base: com.ekl.core.job.dao.GraphExtractionDaoImpl
-dao-base: com.ekl.core.job.dao.JobOperationsDaoImpl
 dao-base: com.ekl.core.knowledge.dao.IssueKnowledgeDaoImpl
 dao-base: com.ekl.core.knowledge.dao.KnowledgeCommandDaoImpl
 dao-base: com.ekl.core.knowledge.dao.KnowledgeDraftDaoImpl
@@ -114,8 +85,6 @@ dao-base: com.ekl.core.retrieval.dao.RagTraceDaoImpl
 service-service: common.organization.service.DepartmentSuccessionServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.auth.service.LoginService
 service-service: core.distribution.service.DistributionInboxServiceImpl -> common.support.service.CommandService
-service-service: core.feedback.service.FeedbackServiceImpl -> common.auth.service.LoginService
-service-service: core.issue.service.IssueWorkspaceServiceImpl -> common.auth.service.LoginService
 service-service: core.knowledge.service.KnowledgeReviewServiceImpl -> common.auth.service.LoginService
 service-service: core.knowledge.service.KnowledgeReviewServiceImpl -> common.support.service.CommandService
 service-service: core.knowledge.service.KnowledgeWorkspaceServiceImpl -> common.auth.service.LoginService

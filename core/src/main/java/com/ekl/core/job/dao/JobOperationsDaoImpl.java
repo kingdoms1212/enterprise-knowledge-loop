@@ -3,6 +3,7 @@
 // [S011] 2026-11-29 종결 전 AI 지식화 설정과 종결 후 자동 초안
 // [S012] 2026-11-29 배포 작업자 실패 격리와 재시도
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.job.dao;
 
 import java.sql.ResultSet;
@@ -14,11 +15,14 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.job.JobOperations;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.job.JobSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class JobOperationsDaoImpl implements JobOperationsDao {
+class JobOperationsDaoImpl extends BaseDao<JobSummary> implements JobOperationsDao {
     private static final String JOBS = """
             select o.event_id, r.id, r.resource_type, o.event_type, o.state, o.attempts, o.last_error_code,
                    o.created_at, (o.payload ->> 'version_id')::uuid, o.aggregate_type
@@ -31,6 +35,7 @@ class JobOperationsDaoImpl implements JobOperationsDao {
     private final JdbcClient jdbc;
 
     JobOperationsDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("ops.outbox", JobSummary.class).open().organization(null).id("event_id").version(null));
         this.jdbc = jdbc;
     }
 

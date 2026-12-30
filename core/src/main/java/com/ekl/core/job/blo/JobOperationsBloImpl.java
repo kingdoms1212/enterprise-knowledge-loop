@@ -1,18 +1,17 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.job.blo;
 
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.job.JobOperations;
 import com.ekl.core.job.dao.JobOperationsDao;
 import org.springframework.http.HttpStatus;
@@ -21,29 +20,25 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class JobOperationsBloImpl implements JobOperationsBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final JobOperationsDao dao;
 
-    JobOperationsBloImpl(LoginService login, AuthorizationService auth, CommandService commands, JobOperationsDao dao) {
-        this.login = login;
+    JobOperationsBloImpl(AuthorizationBlo auth, CommandBlo commands, JobOperationsDao dao) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
     }
 
     @Override
-    public boolean available(RequestActor actor) {
-        var session = login.current(actor);
+    public boolean available(SessionContext session) {
         return auth.hasRole(session, "RETRY_JOB", null) || auth.hasRole(session, "DISTRIBUTE", null)
                 || auth.hasRole(session, "MANAGE_POLICY", null) || auth.hasRole(session, "MANAGE_PIPELINE", null)
                 || auth.hasRole(session, "MANAGE_IDENTITY", null) || auth.hasRole(session, "DOCUMENT_MANAGE", null);
     }
 
     @Override
-    public JobOperations.Dashboard dashboard(RequestActor actor) {
-        var session = login.current(actor);
+    public JobOperations.Dashboard dashboard(SessionContext session) {
         boolean retry = auth.hasRole(session, "RETRY_JOB", null);
         boolean distribute = auth.hasRole(session, "DISTRIBUTE", null);
         if (!retry && !distribute) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -56,16 +51,16 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     }
 
     @Override
-    public JobOperations.Job find(RequestActor actor, UUID id) {
-        var session = requireRetryRole(actor);
+    public JobOperations.Job find(SessionContext session, UUID id) {
+        requireRetryRole(session);
         return dao.find(session.organizationId(), id, false)
                 .filter(job -> authorized(session, job.resourceId(), job.resourceType(), "READ"))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     @Override
-    public CommandResult retry(RequestActor actor, UUID id, String key, JobOperations.Retry request) {
-        var session = requireRetryRole(actor);
+    public CommandResult retry(SessionContext session, UUID id, String key, JobOperations.Retry request) {
+        requireRetryRole(session);
         var reason = CommandRules.required(request.reason(), 1000);
         commands.lockWork(session.organizationId());
         var job = dao.find(session.organizationId(), id, false)
@@ -90,8 +85,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
         return decision.allowed() && !decision.emergency();
     }
 
-    private SessionContext requireRetryRole(RequestActor actor) {
-        var session = login.current(actor);
+    private SessionContext requireRetryRole(SessionContext session) {
         if (!auth.hasRole(session, "RETRY_JOB", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return session;
     }

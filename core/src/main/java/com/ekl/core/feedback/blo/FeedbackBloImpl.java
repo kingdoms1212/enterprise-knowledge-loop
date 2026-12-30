@@ -1,12 +1,13 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.feedback.blo;
 
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.feedback.Feedback;
 import com.ekl.core.feedback.dao.FeedbackDao;
@@ -29,9 +30,9 @@ class FeedbackBloImpl implements FeedbackBlo {
             "KNOWLEDGE_DRAFT", Set.of("MISSING_INFO", "WRONG_SOURCE", "HALLUCINATION", "CONDITION_MISMATCH"),
             "KNOWLEDGE", Set.of("OUTDATED", "MISSING_INFO", "CONDITION_MISMATCH", "WRONG_SOURCE"));
     private final FeedbackDao dao;
-    private final AuthorizationService authorization;
+    private final AuthorizationBlo authorization;
 
-    FeedbackBloImpl(FeedbackDao dao, AuthorizationService authorization) {
+    FeedbackBloImpl(FeedbackDao dao, AuthorizationBlo authorization) {
         this.dao = dao;
         this.authorization = authorization;
     }

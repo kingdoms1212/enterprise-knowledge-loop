@@ -1,22 +1,28 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
+// [S090] 2026-12-30 Base 구조(BaseDao), 목록은 권한 조건 SQL 한 번으로
 package com.ekl.core.issue.dao;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourceReadScope;
+import com.ekl.core.issue.IssueSummary;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.ReadAccess;
+import com.ekl.framework.dao.Table;
 import com.ekl.core.issue.IssueWorkspace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
+class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorkspaceDao {
     private static final String ROW = """
             i.id, i.issue_no, coalesce(case when i.pii_status = 'CLEANED' then i.clean_title end,
                                        case when i.pii_status is null then i.title end) as title,
@@ -32,22 +38,23 @@ class IssueWorkspaceDaoImpl implements IssueWorkspaceDao {
     private final JdbcClient jdbc;
 
     IssueWorkspaceDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("casework.issues", IssueSummary.class).secured());
         this.jdbc = jdbc;
     }
 
     @Override
-    public List<UUID> candidates(UUID organization, UUID after, int limit) {
-        return jdbc.sql("""
-                select id from casework.issues where organization_id = :org
-                   and (cast(:after as uuid) is null or id > :after)
-                 order by id limit :limit
-                """).param("org", organization).param("after", after).param("limit", limit).query(UUID.class).list();
-    }
-
-    @Override
-    public Optional<IssueWorkspace.Row> findRow(ResourceReadScope scope) {
-        return jdbc.sql("select " + ROW + FROM + READABLE).params(scope.sqlParameters())
-                .query((rs, index) -> row(rs)).optional();
+    public List<IssueWorkspace.Row> page(UUID organization, ReadAccess read, UUID after, int limit) {
+        var readable = readableBy("i", read);
+        var parameters = new HashMap<String, Object>(readable.parameters());
+        parameters.put("org", organization);
+        parameters.put("after", after);
+        parameters.put("limit", limit);
+        return queryList("select " + ROW + FROM + """
+                 where i.organization_id = :org and p.organization_id = :org
+                   and (cast(:after as uuid) is null or i.id > :after)
+                   and""" + readable.sql() + """
+                 order by i.id limit :limit
+                """, parameters, (rs, index) -> row(rs));
     }
 
     @Override

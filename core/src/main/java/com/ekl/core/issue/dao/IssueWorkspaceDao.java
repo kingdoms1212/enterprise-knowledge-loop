@@ -11,9 +11,9 @@ import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.core.issue.IssueWorkspace;
 
 public interface IssueWorkspaceDao {
-    List<UUID> candidates(UUID organization, UUID after, int limit);
+    /** One list page the READ filter allows, by id after {@code after}. */
+    List<IssueWorkspace.Row> page(UUID organization, com.ekl.framework.dao.ReadAccess read, UUID after, int limit);
 
-    Optional<IssueWorkspace.Row> findRow(ResourceReadScope scope);
 
     Optional<DetailRow> findDetail(ResourceReadScope scope);
 

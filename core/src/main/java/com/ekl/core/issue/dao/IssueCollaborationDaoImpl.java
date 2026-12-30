@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.issue.dao;
 
 import java.sql.ResultSet;
@@ -14,12 +15,18 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueCollaboration;
 import org.springframework.http.HttpStatus;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-class IssueCollaborationDaoImpl implements IssueCollaborationDao {
+class IssueCollaborationDaoImpl extends BaseDao<IssueCollaborationDaoImpl.TaskRow> implements IssueCollaborationDao {
+    /** A department task; its permission is the issue's. */
+    record TaskRow(UUID id, UUID issueId, UUID departmentId, String status, long rowVersion) {
+    }
+
     private static final String TASK = """
             select t.id, t.issue_id, t.department_id, d.name, t.task_type, t.required, t.status, t.request_note,
                    t.completion_note, t.due_at, t.assignee_id, t.row_version, history.reason
@@ -32,6 +39,7 @@ class IssueCollaborationDaoImpl implements IssueCollaborationDao {
     private final JdbcClient jdbc;
 
     IssueCollaborationDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("casework.issue_department_tasks", TaskRow.class).secured("issue_id"));
         this.jdbc = jdbc;
     }
 

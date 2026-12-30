@@ -6,6 +6,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S024] 2026-11-29 지식화를 종결 옵션으로
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.issue.dao;
 
 import java.util.List;
@@ -16,15 +17,19 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 import org.springframework.http.HttpStatus;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.issue.IssueSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-class IssueCommandDaoImpl implements IssueCommandDao {
+class IssueCommandDaoImpl extends BaseDao<IssueSummary> implements IssueCommandDao {
     private final JdbcClient jdbc;
 
     IssueCommandDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("casework.issues", IssueSummary.class).secured());
         this.jdbc = jdbc;
     }
 

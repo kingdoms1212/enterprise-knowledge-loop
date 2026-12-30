@@ -2,22 +2,27 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S071] 2026-12-28 작업을 임대로 잡고(모델을 기다리는 동안 잠금 없이) LLM 분류 제안·후보·결과 저장
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.issue.dao;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.issue.IssueSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class IssueIntakeJobDaoImpl implements IssueIntakeJobDao {
+class IssueIntakeJobDaoImpl extends BaseDao<IssueSummary> implements IssueIntakeJobDao {
     /** Longer than one model call (55 s) plus the wait for a generation slot. */
     private static final String LEASE = "120 seconds";
     private final JdbcClient jdbc;
 
     IssueIntakeJobDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("casework.issues", IssueSummary.class).secured());
         this.jdbc = jdbc;
     }
 

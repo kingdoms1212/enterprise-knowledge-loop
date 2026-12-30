@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.issue.dao;
 
 import java.util.Optional;
@@ -10,14 +11,18 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IntakeChange;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
+import com.ekl.core.issue.IssueSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class IssueIntakeDaoImpl implements IssueIntakeDao {
+class IssueIntakeDaoImpl extends BaseDao<IssueSummary> implements IssueIntakeDao {
     private final JdbcClient jdbc;
 
     IssueIntakeDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("casework.issues", IssueSummary.class).secured());
         this.jdbc = jdbc;
     }
 
