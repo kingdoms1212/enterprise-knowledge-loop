@@ -5,7 +5,7 @@ package com.ekl.core.knowledge.controller;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
 import com.ekl.core.knowledge.service.KnowledgeWorkspaceService;
 import jakarta.servlet.http.HttpServletRequest;

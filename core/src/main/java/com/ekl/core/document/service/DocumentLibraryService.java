@@ -6,12 +6,12 @@ import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.core.document.LibraryPage;
+import com.ekl.framework.page.CursorPage;
 
 public interface DocumentLibraryService {
-    LibraryPage<DocumentLibrary.DocumentRow> listDocuments(RequestActor actor, DocumentLibrary.View view,
+    CursorPage<DocumentLibrary.DocumentRow> listDocuments(RequestActor actor, DocumentLibrary.View view,
                                                            UUID folder, String cursor, int limit);
-    LibraryPage<DocumentLibrary.FolderRow> listFolders(RequestActor actor, UUID department, UUID parent,
+    CursorPage<DocumentLibrary.FolderRow> listFolders(RequestActor actor, UUID department, UUID parent,
                                                        String cursor, int limit);
     DocumentLibrary.Capabilities capabilities(RequestActor actor);
 }

@@ -5,7 +5,7 @@ package com.ekl.core.distribution.service;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.CurrentSession;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.distribution.DistributionInbox;
 import com.ekl.core.distribution.blo.DistributionInboxBlo;

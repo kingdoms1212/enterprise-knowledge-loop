@@ -6,12 +6,12 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.core.document.LibraryPage;
+import com.ekl.framework.page.CursorPage;
 
 public interface DocumentLibraryBlo {
-    LibraryPage<DocumentLibrary.DocumentRow> listDocuments(SessionContext session, DocumentLibrary.View view,
+    CursorPage<DocumentLibrary.DocumentRow> listDocuments(SessionContext session, DocumentLibrary.View view,
                                                            UUID folder, String cursor, int limit);
-    LibraryPage<DocumentLibrary.FolderRow> listFolders(SessionContext session, UUID department, UUID parent,
+    CursorPage<DocumentLibrary.FolderRow> listFolders(SessionContext session, UUID department, UUID parent,
                                                        String cursor, int limit);
     DocumentLibrary.Capabilities capabilities(SessionContext session);
 

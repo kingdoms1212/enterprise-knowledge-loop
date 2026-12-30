@@ -3,21 +3,17 @@
 // [S090] 2026-12-30 목록을 권한 조건 붙인 SQL 한 번으로(후보마다 판정·조회하던 N+1 없앰), Service 대신 공통 BLO
 package com.ekl.core.document.blo;
 
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
-import java.util.Base64;
-import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.core.document.LibraryPage;
+import com.ekl.framework.page.CursorPage;
+import com.ekl.framework.page.PageCursor;
 import com.ekl.core.document.dao.DocumentLibraryDao;
 import com.ekl.core.document.DocumentLibraryCursor;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The library lists. Core turns the user's READ rights into one SQL filter (the same ACL id sets the search uses), so
@@ -34,37 +30,34 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
     }
 
     @Override
-    public LibraryPage<DocumentLibrary.DocumentRow> listDocuments(SessionContext session, DocumentLibrary.View view,
+    public CursorPage<DocumentLibrary.DocumentRow> listDocuments(SessionContext session, DocumentLibrary.View view,
                                                                    UUID folder, String cursor, int limit) {
-        validateLimit(limit);
+        PageCursor.limit(limit);
         var after = decodeDocumentCursor(cursor);
         var department = dao.department(session).orElse(null);
         if (department == null || !authorization.hasRole(session, "READ", department) || !readableFolder(session, folder)) {
-            return new LibraryPage<>(List.of(), null);
+            return CursorPage.empty();
         }
         // One row more than the page tells whether a next page exists.
         var rows = dao.documents(session, department, view, folder, after, limit + 1, authorization.readFilter(session));
-        var page = rows.subList(0, Math.min(limit, rows.size()));
-        var items = page.stream().map(row -> new DocumentLibrary.DocumentRow(row.document(), row.classificationLevel(),
-                row.policyOrigin(), row.updatedAt())).toList();
-        return new LibraryPage<>(items, rows.size() > limit ? encodeDocumentCursor(page.getLast().cursor()) : null);
+        return CursorPage.of(rows, limit, row -> new DocumentLibrary.DocumentRow(row.document(), row.classificationLevel(),
+                row.policyOrigin(), row.updatedAt()), row -> PageCursor.encode(row.cursor().orderTime(), row.cursor().id()));
     }
 
     @Override
-    public LibraryPage<DocumentLibrary.FolderRow> listFolders(SessionContext session, UUID department, UUID parent,
+    public CursorPage<DocumentLibrary.FolderRow> listFolders(SessionContext session, UUID department, UUID parent,
                                                                String cursor, int limit) {
-        validateLimit(limit);
-        UUID after = cursor == null ? null : parseUuid(cursor);
+        PageCursor.limit(limit);
+        UUID after = PageCursor.id(cursor);
         if (department == null || !authorization.hasRole(session, "READ", null) || !readableFolder(session, parent)) {
-            return new LibraryPage<>(List.of(), null);
+            return CursorPage.empty();
         }
         var manage = authorization.hasRole(session, "DOCUMENT_MANAGE", department)
                 ? authorization.actionFilter(session, "DOCUMENT_MANAGE") : null;
         var rows = dao.folders(session.organizationId(), department, parent, after, limit + 1,
                 authorization.readFilter(session), manage);
-        var items = rows.subList(0, Math.min(limit, rows.size())).stream()
-                .map(row -> new DocumentLibrary.FolderRow(row.folder(), row.rowVersion(), row.manage())).toList();
-        return new LibraryPage<>(items, rows.size() > limit ? items.getLast().folder().id().toString() : null);
+        return CursorPage.of(rows, limit, row -> new DocumentLibrary.FolderRow(row.folder(), row.rowVersion(), row.manage()),
+                row -> row.folder().id().toString());
     }
 
     @Override
@@ -82,42 +75,18 @@ class DocumentLibraryBloImpl implements DocumentLibraryBlo {
         return result.allowed() && !result.emergency();
     }
 
-    private void validateLimit(int limit) {
-        if (limit < 1 || limit > 100) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-    }
 
-    private String encodeDocumentCursor(DocumentLibraryCursor cursor) {
-        var value = cursor.orderTime() + "|" + cursor.id();
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(value.getBytes(StandardCharsets.UTF_8));
-    }
 
     private DocumentLibraryCursor decodeDocumentCursor(String cursor) {
-        if (cursor == null) {
-            return null;
-        }
+        var value = PageCursor.decode(cursor, 2);
+        if (value == null) return null;
         try {
-            if (cursor.length() > 128) {
-                throw new IllegalArgumentException();
-            }
-            var value = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8).split("\\|", -1);
-            if (value.length != 2) {
-                throw new IllegalArgumentException();
-            }
             return new DocumentLibraryCursor(UUID.fromString(value[1]), OffsetDateTime.parse(value[0]));
         } catch (IllegalArgumentException | java.time.DateTimeException exception) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw PageCursor.invalid();
         }
     }
 
-    private UUID parseUuid(String value) {
-        try {
-            return UUID.fromString(value);
-        } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-    }
 
     @Override
     public boolean ownsDocument(SessionContext session, UUID document) {

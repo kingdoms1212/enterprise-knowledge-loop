@@ -13,9 +13,9 @@ import java.util.function.Function;
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.ReadFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.page.CursorPage;
+import com.ekl.framework.page.PageCursor;
 import com.ekl.framework.session.SessionContext;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 public final class AuthorizedPage {
     /** One page of rows the READ filter allows, by id after {@code after}. */
@@ -31,16 +31,13 @@ public final class AuthorizedPage {
     public static <T> CursorPage<T> filtered(SessionContext session, String cursor, int limit,
                                             AuthorizationBlo authorization, FilteredQuery<T> query,
                                             Function<T, UUID> idOf) {
-        if (limit < 1 || limit > 100) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-        UUID after = decode(cursor);
+        PageCursor.limit(limit);
+        UUID after = PageCursor.id(cursor);
         if (!authorization.hasRole(session, "READ", null)) {
-            return new CursorPage<>(List.of(), null);
+            return CursorPage.empty();
         }
         var rows = query.page(authorization.readFilter(session), after, limit + 1);
-        var items = rows.subList(0, Math.min(limit, rows.size()));
-        return new CursorPage<>(items, rows.size() > limit ? idOf.apply(items.getLast()).toString() : null);
+        return CursorPage.of(rows, limit, row -> row, row -> idOf.apply(row).toString());
     }
 
     private static final int BATCH_SIZE = 64;
@@ -72,12 +69,10 @@ public final class AuthorizedPage {
                                          Roles roles, Scopes readable,
                                          BiFunction<UUID, Integer, List<UUID>> candidates,
                                          Function<ResourceReadScope, Optional<T>> load) {
-        if (limit < 1 || limit > 100) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-        UUID after = decode(cursor);
+        PageCursor.limit(limit);
+        UUID after = PageCursor.id(cursor);
         if (!roles.hasRole(session, "READ", null)) {
-            return new CursorPage<>(List.of(), null);
+            return CursorPage.empty();
         }
         var items = new ArrayList<T>();
         UUID lastVisible = null;
@@ -105,11 +100,4 @@ public final class AuthorizedPage {
         }
     }
 
-    private static UUID decode(String cursor) {
-        try {
-            return cursor == null ? null : UUID.fromString(cursor);
-        } catch (IllegalArgumentException exception) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        }
-    }
 }

@@ -14,7 +14,7 @@ import java.util.UUID;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.session.CurrentSession;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.issue.blo.IssueWorkspaceBlo;
 import org.springframework.stereotype.Service;

@@ -3,7 +3,7 @@
 package com.ekl.core.distribution.controller;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.distribution.DistributionInbox;
 import com.ekl.core.distribution.service.DistributionInboxService;
 import jakarta.servlet.http.HttpServletRequest;

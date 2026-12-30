@@ -239,6 +239,21 @@ class LayerRulesTest {
      * Known violations still being removed, one per line {@code rule: violation} (known-violations.txt). A new
      * violation fails at once; when the list is empty every rule is strict.
      */
+    /**
+     * A list page is answered by the framework's CursorPage only: no own page record (a name ending in Page) outside
+     * com.ekl.framework. Helpers that build pages (AuthorizedPage, a final class) are not page types.
+     */
+    @Test
+    void pageTypesComeFromTheFramework() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (type.getPackageName().startsWith("com.ekl.framework.")) continue;
+            if (type.isRecord() && type.getSimpleName().endsWith("Page")) found.add(type.getName());
+        }
+        org.assertj.core.api.Assertions.assertThat(found).as("page record outside the framework").isEmpty();
+        System.out.println("ARCH|page-type|0 known violation(s) left");
+    }
+
     private static void check(String rule, Set<String> found) {
         var known = KNOWN.stream().filter(line -> line.startsWith(rule + ": "))
                 .map(line -> line.substring(rule.length() + 2)).collect(java.util.stream.Collectors.toSet());

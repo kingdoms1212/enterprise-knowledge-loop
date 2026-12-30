@@ -9,7 +9,7 @@ import java.util.UUID;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.core.document.LibraryPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.document.blo.DocumentLibraryBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -27,13 +27,13 @@ class DocumentLibraryServiceImpl implements DocumentLibraryService {
     }
 
     @Override
-    public LibraryPage<DocumentLibrary.DocumentRow> listDocuments(RequestActor actor, DocumentLibrary.View view,
+    public CursorPage<DocumentLibrary.DocumentRow> listDocuments(RequestActor actor, DocumentLibrary.View view,
                                                                   UUID folder, String cursor, int limit) {
         return blo.listDocuments(sessions.current(actor), view, folder, cursor, limit);
     }
 
     @Override
-    public LibraryPage<DocumentLibrary.FolderRow> listFolders(RequestActor actor, UUID department, UUID parent,
+    public CursorPage<DocumentLibrary.FolderRow> listFolders(RequestActor actor, UUID department, UUID parent,
                                                               String cursor, int limit) {
         return blo.listFolders(sessions.current(actor), department, parent, cursor, limit);
     }

@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.issue.IssueWorkspace;
 
 public interface IssueWorkspaceService {

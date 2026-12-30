@@ -6,7 +6,7 @@ import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.core.document.DocumentLibrary;
-import com.ekl.core.document.LibraryPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.document.service.DocumentLibraryService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -27,7 +27,7 @@ class DocumentLibraryController {
 
     @GetMapping("/documents")
     @PreAuthorize("isAuthenticated()")
-    public LibraryPage<DocumentLibrary.DocumentRow> documents(HttpServletRequest request, Authentication auth,
+    public CursorPage<DocumentLibrary.DocumentRow> documents(HttpServletRequest request, Authentication auth,
             @RequestParam(name = "view", defaultValue = "MY_DEPARTMENT") DocumentLibrary.View view,
             @RequestParam(name = "folder_id", required = false) UUID folder,
             @RequestParam(name = "cursor", required = false) String cursor,
@@ -37,7 +37,7 @@ class DocumentLibraryController {
 
     @GetMapping("/document-folders")
     @PreAuthorize("isAuthenticated()")
-    public LibraryPage<DocumentLibrary.FolderRow> folders(HttpServletRequest request, Authentication auth,
+    public CursorPage<DocumentLibrary.FolderRow> folders(HttpServletRequest request, Authentication auth,
             @RequestParam(name = "owner_department_id") UUID department,
             @RequestParam(name = "parent_id", required = false) UUID parent,
             @RequestParam(name = "cursor", required = false) String cursor,

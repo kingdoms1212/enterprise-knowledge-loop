@@ -6,7 +6,7 @@ package com.ekl.core.knowledge.blo;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.support.CursorPage;
+import com.ekl.framework.page.CursorPage;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
 
 public interface KnowledgeWorkspaceBlo {
