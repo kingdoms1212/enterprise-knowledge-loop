@@ -4,8 +4,9 @@
 // [S090] 2026-12-30 받는 사람마다의 저장점(NESTED)을 Service로: BLO는 트랜잭션을 열지 않음
 package com.ekl.core.distribution.service;
 
+import com.ekl.core.distribution.DistributionWork;
 import com.ekl.core.distribution.blo.DistributionDeliveryBlo;
-import com.ekl.core.distribution.dao.DistributionDeliveryDao;
+import com.ekl.core.distribution.dao.DistributionDao;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -42,7 +43,7 @@ class DistributionDeliveryServiceImpl implements DistributionDeliveryService {
     }
 
     /** Every current reader; a failure for one recipient is rolled back to its savepoint and recorded as FAILED. */
-    private boolean deliver(DistributionDeliveryDao.Work work) {
+    private boolean deliver(DistributionWork work) {
         var recipients = delivery.start(work).orElse(null);
         if (recipients == null) {
             return false;

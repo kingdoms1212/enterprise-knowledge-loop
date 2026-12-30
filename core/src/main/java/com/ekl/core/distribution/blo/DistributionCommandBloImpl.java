@@ -7,6 +7,8 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.distribution.blo;
 
+import com.ekl.core.distribution.TargetDepartment;
+import com.ekl.core.distribution.DistributionMember;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -21,7 +23,7 @@ import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.distribution.DistributionPlan;
 import com.ekl.core.distribution.DistributionPreview;
-import com.ekl.core.distribution.dao.DistributionCommandDao;
+import com.ekl.core.distribution.dao.DistributionDao;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -31,10 +33,10 @@ import org.springframework.web.server.ResponseStatusException;
 class DistributionCommandBloImpl implements DistributionCommandBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
-    private final DistributionCommandDao dao;
+    private final DistributionDao dao;
 
     DistributionCommandBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                               DistributionCommandDao dao) {
+                               DistributionDao dao) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -105,9 +107,9 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
         var departments = dao.expand(session.organizationId(), input.departments().stream().distinct().toList(),
                 Boolean.TRUE.equals(input.includeDescendants()), input.excluded() == null ? List.of() : input.excluded());
         if (departments.size() > 500) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        var members = departments.isEmpty() ? List.<DistributionCommandDao.Member>of()
+        var members = departments.isEmpty() ? List.<DistributionMember>of()
                 : dao.members(session.organizationId(),
-                        departments.stream().map(DistributionCommandDao.TargetDepartment::id).toList());
+                        departments.stream().map(TargetDepartment::id).toList());
         var people = new HashSet<UUID>();
         var readers = new HashSet<UUID>();
         var belowLevel = new HashSet<UUID>();

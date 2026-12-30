@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S090] 2026-12-30 Base 구조(BaseDao), 받은 배포 목록을 권한 조건 SQL 한 번으로
+// [S091] 2026-12-30 표 소유: 화면 조회만 하는 QueryDao(쓰기 없음)
 package com.ekl.core.distribution.dao;
 
 import java.time.OffsetDateTime;
@@ -11,14 +12,13 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.distribution.DistributionInbox;
 import com.ekl.core.knowledge.KnowledgeVersionSummary;
-import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.QueryDao;
 import com.ekl.framework.dao.ReadAccess;
-import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class DistributionInboxDaoImpl extends BaseDao<KnowledgeVersionSummary> implements DistributionInboxDao {
+class DistributionInboxDaoImpl extends QueryDao implements DistributionInboxDao {
     private static final String RECEIPTS = """
             from distribution.receipts r
             join distribution.receipt_bases b on b.distribution_id = r.distribution_id and b.user_id = r.user_id
@@ -35,16 +35,14 @@ class DistributionInboxDaoImpl extends BaseDao<KnowledgeVersionSummary> implemen
               and (v.expires_at is null or v.expires_at > statement_timestamp())
             """;
 
-    private final JdbcClient jdbc;
 
     DistributionInboxDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
-        this.jdbc = jdbc;
+        super(jdbc);
     }
 
     @Override
     public List<DistributionInbox.Item> page(SessionContext session, ReadAccess read, UUID after, int limit) {
-        var readable = readableBy("v", read);
+        var readable = readableBy("v.id", read);
         var parameters = new HashMap<String, Object>(readable.parameters());
         parameters.put("account", session.accountId());
         parameters.put("assignment", session.assignmentId());

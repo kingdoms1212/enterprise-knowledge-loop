@@ -10,57 +10,62 @@ import java.util.Optional;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.core.distribution.dao.DistributionDeliveryDao;
-import com.ekl.core.distribution.dao.DistributionDeliveryDao.Recipient;
-import com.ekl.core.distribution.dao.DistributionDeliveryDao.Work;
+import com.ekl.common.support.dao.OutboxDao;
+import com.ekl.core.distribution.dao.DistributionDao;
+import com.ekl.core.distribution.DistributionRecipient;
+import com.ekl.core.distribution.DistributionWork;
 import org.springframework.stereotype.Component;
 
 @Component
 class DistributionDeliveryBloImpl implements DistributionDeliveryBlo {
-    private final DistributionDeliveryDao dao;
+    private final DistributionDao dao;
     private final AuthorizationBlo authorization;
     private final CommandBlo commands;
+    private final OutboxDao jobs;
 
-    DistributionDeliveryBloImpl(DistributionDeliveryDao dao, AuthorizationBlo authorization, CommandBlo commands) {
+    DistributionDeliveryBloImpl(DistributionDao dao, AuthorizationBlo authorization, CommandBlo commands,
+                                OutboxDao jobs) {
         this.dao = dao;
+        this.jobs = jobs;
         this.authorization = authorization;
         this.commands = commands;
     }
 
     @Override
-    public Optional<Work> next() {
+    public Optional<DistributionWork> next() {
         return dao.nextReady();
     }
 
     @Override
-    public Optional<List<Recipient>> start(Work work) {
+    public Optional<List<DistributionRecipient>> start(DistributionWork work) {
         commands.lockWork(work.organizationId());
         return dao.lockReady(work) ? Optional.of(dao.candidates(work)) : Optional.empty();
     }
 
     @Override
-    public boolean readable(Work work, Recipient recipient) {
+    public boolean readable(DistributionWork work, DistributionRecipient recipient) {
         var read = authorization.checkRead(recipient.context(), work.versionId(), "KNOWLEDGE_VERSION");
         return read.allowed() && !read.emergency();
     }
 
     @Override
-    public void deliverTo(Work work, Recipient recipient) {
+    public void deliverTo(DistributionWork work, DistributionRecipient recipient) {
         dao.deliver(work, recipient);
     }
 
     @Override
-    public void failRecipient(Work work, Recipient recipient, String error) {
+    public void failRecipient(DistributionWork work, DistributionRecipient recipient, String error) {
         dao.failRecipient(work, recipient, error);
     }
 
     @Override
-    public void finish(Work work) {
+    public void finish(DistributionWork work) {
         dao.finish(work);
+        jobs.succeedDistribution(work.eventId());
     }
 
     @Override
-    public void fail(Work work, String code) {
-        dao.failWork(work, code);
+    public void fail(DistributionWork work, String code) {
+        jobs.failDistribution(work.eventId(), code);
     }
 }
