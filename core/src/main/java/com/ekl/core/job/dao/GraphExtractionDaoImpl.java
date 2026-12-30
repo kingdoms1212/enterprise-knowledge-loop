@@ -15,6 +15,7 @@ import com.ekl.core.ai.GraphExtractionPort.ExtractedGraph;
 import com.ekl.core.job.GraphExtractionJob;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -63,52 +64,52 @@ class GraphExtractionDaoImpl extends BaseDao<GraphRelation> implements GraphExtr
                 select exists (select 1 from knowledge.index_revisions where id = :revision and superseded_at is null)
                 """).param("revision", job.revision()).query(Boolean.class).single();
         if (!current) return false;
-        var inserted = jdbc.sql("""
-                insert into knowledge.graph_extractions (index_revision_id, organization_id, resource_id, resource_type,
-                    ontology_version, mode, entity_count, relation_count)
-                values (:revision, :org, :resource, :type, :ontology, :mode, :entities, :relations)
-                on conflict (index_revision_id) do nothing
-                """).param("revision", job.revision()).param("org", job.organization()).param("resource", job.resource())
-                .param("type", job.type()).param("ontology", com.ekl.core.ai.GraphExtractionPort.ONTOLOGY_VERSION)
-                .param("mode", graph.mode()).param("entities", graph.entities().size())
-                .param("relations", graph.relations().size()).update();
+        var inserted = owned("knowledge.graph_extractions").insertOrIgnore(Values.of()
+                .orNull("index_revision_id", job.revision())
+                .orNull("organization_id", job.organization())
+                .orNull("resource_id", job.resource())
+                .orNull("resource_type", job.type())
+                .orNull("ontology_version", com.ekl.core.ai.GraphExtractionPort.ONTOLOGY_VERSION)
+                .orNull("mode", graph.mode())
+                .orNull("entity_count", graph.entities().size())
+                .orNull("relation_count", graph.relations().size()), "index_revision_id");
         if (inserted == 0) return false;
         var ids = new ArrayList<UUID>();
         for (var entity : graph.entities()) {
             var name = entity.name().strip();
             var key = name.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
-            jdbc.sql("""
-                    insert into knowledge.graph_entities (organization_id, entity_type, name, name_key)
-                    values (:org, :type, :name, :key) on conflict (organization_id, entity_type, name_key) do nothing
-                    """).param("org", job.organization()).param("type", entity.type()).param("name", name)
-                    .param("key", key).update();
+            owned("knowledge.graph_entities").insertOrIgnore(Values.of()
+                    .orNull("organization_id", job.organization())
+                    .orNull("entity_type", entity.type())
+                    .orNull("name", name)
+                    .orNull("name_key", key), "organization_id", "entity_type", "name_key");
             var id = jdbc.sql("""
                     select id from knowledge.graph_entities
                      where organization_id = :org and entity_type = :type and name_key = :key
                     """).param("org", job.organization()).param("type", entity.type()).param("key", key)
                     .query(UUID.class).single();
             ids.add(id);
-            jdbc.sql("""
-                    insert into knowledge.graph_mentions (index_revision_id, entity_id) values (:revision, :entity)
-                    on conflict do nothing
-                    """).param("revision", job.revision()).param("entity", id).update();
+            owned("knowledge.graph_mentions").insertOrIgnore(Values.of()
+                    .orNull("index_revision_id", job.revision())
+                    .orNull("entity_id", id));
         }
         for (var relation : graph.relations()) {
             var from = ids.get(relation.from());
             var to = ids.get(relation.to());
             if (from.equals(to)) continue;
-            jdbc.sql("""
-                    insert into knowledge.graph_relations (organization_id, index_revision_id, from_entity_id,
-                        to_entity_id, relation_type)
-                    values (:org, :revision, :from, :to, :type) on conflict do nothing
-                    """).param("org", job.organization()).param("revision", job.revision()).param("from", from)
-                    .param("to", to).param("type", relation.type()).update();
+            insertOrIgnore(Values.of()
+                    .orNull("organization_id", job.organization())
+                    .orNull("index_revision_id", job.revision())
+                    .orNull("from_entity_id", from)
+                    .orNull("to_entity_id", to)
+                    .orNull("relation_type", relation.type()));
         }
         return true;
     }
 
     @Override
     public int closeReplaced() {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         return jdbc.sql("""
                 update knowledge.graph_relations r set valid_to = now()
                   from knowledge.index_revisions i

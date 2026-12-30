@@ -74,6 +74,7 @@ class AuditDaoImpl extends AppendOnlyDao<AuditEventSummary> implements AuditDao 
             after = "cast(:after as jsonb)";
             parameters.put("after", event.afterJson());
         }
+        // [고유 SQL] 감사 메타(after_meta)를 값마다 형식을 정해 jsonb_build_object로 만듦
         jdbc().sql("""
                 insert into audit.audit_events (organization_id, actor_id, actor_assignment_id, context_revision,
                     action, target_type, target_resource_id, decision, reason_code, request_id, before_meta, after_meta)

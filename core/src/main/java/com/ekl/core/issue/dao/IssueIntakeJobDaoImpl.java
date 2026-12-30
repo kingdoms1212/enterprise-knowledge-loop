@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.core.issue.AiAnalysis;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -75,30 +76,35 @@ class IssueIntakeJobDaoImpl extends BaseDao<AiAnalysis> implements IssueIntakeJo
 
     @Override
     public void analysis(OutboxLease event, IssueIntakeJobAnalysis analysis) {
-        jdbc.sql("""
-                insert into casework.ai_analyses (issue_id, task, status, output_json, model_version_id, prompt_version,
-                                                  request_id, references_json, error_code)
-                values (:issue, 'CLASSIFY', :status, cast(:output as jsonb),
-                        (select id from ops.model_versions where role = 'GENERATION' and name = :model and approved
-                          order by created_at desc limit 1),
-                        :prompt, :request, cast(:references as jsonb), :error)
-                """).param("issue", event.aggregateId()).param("status", analysis.status())
-                .param("output", analysis.outputJson()).param("model", analysis.model())
-                .param("prompt", analysis.promptVersion()).param("request", event.id())
-                .param("references", analysis.referencesJson()).param("error", analysis.errorCode()).update();
+        insert(Values.of("issue_id", event.aggregateId())
+                .and("task", "CLASSIFY")
+                .orNull("status", analysis.status())
+                .json("output_json", analysis.outputJson())
+                .orNull("model_version_id", approvedModel(analysis.model()))
+                .orNull("prompt_version", analysis.promptVersion())
+                .orNull("request_id", event.id())
+                .json("references_json", analysis.referencesJson())
+                .orNull("error_code", analysis.errorCode()));
     }
 
     @Override
     public UUID knowledgeDraftAnalysis(UUID issue, UUID request, String status, String outputJson, String model, String prompt,
                          String error) {
+        return insertReturning(Values.of("issue_id", issue)
+                .and("task", "KNOWLEDGE_DRAFT")
+                .orNull("status", status)
+                .json("output_json", outputJson)
+                .orNull("model_version_id", approvedModel(model))
+                .orNull("prompt_version", prompt)
+                .orNull("request_id", request)
+                .orNull("error_code", error), "id", UUID.class);
+    }
+
+    /** The latest approved generation model of this name (null when none), as the analysis row records it. */
+    private UUID approvedModel(String name) {
         return jdbc.sql("""
-                insert into casework.ai_analyses (issue_id, task, status, output_json, model_version_id, prompt_version,
-                                                  request_id, error_code)
-                values (:issue, 'KNOWLEDGE_DRAFT', :status, cast(:output as jsonb),
-                        (select id from ops.model_versions where role = 'GENERATION' and name = :model and approved
-                          order by created_at desc limit 1),
-                        :prompt, :request, :error) returning id
-                """).param("issue", issue).param("status", status).param("output", outputJson).param("model", model)
-                .param("prompt", prompt).param("request", request).param("error", error).query(UUID.class).single();
+                select id from ops.model_versions where role = 'GENERATION' and name = :model and approved
+                 order by created_at desc limit 1
+                """).param("model", name).query(UUID.class).optional().orElse(null);
     }
 }

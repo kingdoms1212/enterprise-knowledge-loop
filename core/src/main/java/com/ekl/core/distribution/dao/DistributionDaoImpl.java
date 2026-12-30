@@ -15,6 +15,7 @@ import com.ekl.framework.dao.ReadScope;
 import com.ekl.core.distribution.DistributionSummary;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import com.ekl.core.distribution.TargetDepartmentNode;
@@ -118,20 +119,22 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     @Override
     public void addTarget(UUID id, UUID version, UUID department) {
-        jdbc.sql("""
-                insert into distribution.distribution_targets (distribution_id, version_id, department_id, active)
-                values (:id, :version, :dept, true)
-                """).param("id", id).param("version", version).param("dept", department).update();
+        owned("distribution.distribution_targets").insert(Values.of()
+                .orNull("distribution_id", id)
+                .orNull("version_id", version)
+                .orNull("department_id", department)
+                .and("active", true));
     }
 
     @Override
     public void addTarget(UUID id, UUID version, UUID department, boolean includeDescendants, boolean excluded) {
-        jdbc.sql("""
-                insert into distribution.distribution_targets (distribution_id, version_id, department_id, active,
-                    include_descendants, excluded)
-                values (:id, :version, :dept, true, :descendants, :excluded)
-                """).param("id", id).param("version", version).param("dept", department)
-                .param("descendants", includeDescendants).param("excluded", excluded).update();
+        owned("distribution.distribution_targets").insert(Values.of()
+                .orNull("distribution_id", id)
+                .orNull("version_id", version)
+                .orNull("department_id", department)
+                .and("active", true)
+                .orNull("include_descendants", includeDescendants)
+                .orNull("excluded", excluded));
     }
 
     @Override
@@ -147,11 +150,13 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     @Override
     public void enqueuePlan(UUID id, UUID actor) {
-        var updated = jdbc.sql("""
-                update distribution.distributions set state = 'QUEUED', approved_by = :actor, queued_at = now(),
-                    state_changed_at = now(), row_version = row_version + 1
-                 where id = :id and state = 'PLANNED' and row_version = 0
-                """).param("id", id).param("actor", actor).update();
+        var updated = updateWhere(Values.of("state", "QUEUED")
+                .and("approved_by", actor)
+                .now("queued_at")
+                .now("state_changed_at")
+                .increment("row_version"), Values.of("id", id)
+                .and("state", "PLANNED")
+                .and("row_version", 0));
         // Only a real transition is recorded (review P3-3).
         if (updated > 0) transition(id, "PLANNED", "QUEUED", actor);
     }
@@ -185,10 +190,9 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     @Override
     public void bumpRevision(UUID id, long revision) {
-        jdbc.sql("""
-                update distribution.distributions set row_version = row_version + 1
-                 where id = :id and row_version = :revision
-                """).param("id", id).param("revision", revision).update();
+        updateWhere(Values.of()
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", revision));
     }
 
     @Override
@@ -213,6 +217,7 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     @Override
     public OffsetDateTime acknowledge(UUID id, UUID account) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 update distribution.receipts set acknowledged_at = coalesce(acknowledged_at, now())
                  where distribution_id = :id and user_id = :actor returning acknowledged_at
@@ -221,6 +226,7 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     @Override
     public void withdrawVersion(UUID organization, UUID version, UUID actor) {
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         jdbc.sql("""
                 with previous as (
                     select d.id, d.state from distribution.distributions d
@@ -238,6 +244,7 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
                 insert into distribution.distribution_state_transitions (distribution_id, from_state, to_state, actor_id)
                 select id, previous_state, state, :actor from changed
                 """).param("version", version).param("org", organization).param("actor", actor).update();
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update distribution.distribution_targets t set active = false
                   from distribution.distributions d, knowledge.knowledge_versions v, knowledge.knowledge k
@@ -298,21 +305,25 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
 
     private void createPlanRow(UUID id, UUID version, UUID actor, String reason, boolean acknowledgementRequired,
                                String trigger) {
-        jdbc.sql("""
-                insert into distribution.distributions (id, version_id, created_by, state, reason,
-                    acknowledgement_required, audience_policy, idempotency_key, trigger)
-                values (:id, :version, :actor, 'PLANNED', :reason, :ack, 'READABLE_ONLY', :key, :trigger)
-                """).param("id", id).param("version", version).param("actor", actor)
-                .param("reason", reason).param("ack", acknowledgementRequired)
-                .param("key", trigger + "/" + id).param("trigger", trigger).update();
+        insert(Values.of()
+                .orNull("id", id)
+                .orNull("version_id", version)
+                .orNull("created_by", actor)
+                .and("state", "PLANNED")
+                .orNull("reason", reason)
+                .orNull("acknowledgement_required", acknowledgementRequired)
+                .and("audience_policy", "READABLE_ONLY")
+                .orNull("idempotency_key", trigger + "/" + id)
+                .orNull("trigger", trigger));
         transition(id, null, "PLANNED", actor);
     }
 
     private void transition(UUID id, String previous, String next, UUID actor) {
-        jdbc.sql("""
-                insert into distribution.distribution_state_transitions (distribution_id, from_state, to_state, actor_id)
-                values (:id, :previous, :next, :actor)
-                """).param("id", id).param("previous", previous).param("next", next).param("actor", actor).update();
+        owned("distribution.distribution_state_transitions").insert(Values.of()
+                .orNull("distribution_id", id)
+                .orNull("from_state", previous)
+                .orNull("to_state", next)
+                .orNull("actor_id", actor));
     }
 
     @Override
@@ -371,11 +382,12 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
     @Override
     public void deliver(DistributionWork work, DistributionRecipient recipient) {
         var user = recipient.context().accountId();
-        jdbc.sql("""
-                insert into distribution.receipts (distribution_id, user_id, department_id, version_id)
-                values (:id, :user, :department, :version) on conflict (version_id, user_id) do nothing
-                """).param("id", work.distributionId()).param("user", user)
-                .param("department", recipient.departmentId()).param("version", work.versionId()).update();
+        owned("distribution.receipts").insertOrIgnore(Values.of()
+                .orNull("distribution_id", work.distributionId())
+                .orNull("user_id", user)
+                .orNull("department_id", recipient.departmentId())
+                .orNull("version_id", work.versionId()), "version_id", "user_id");
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into distribution.receipt_bases
                     (distribution_id, user_id, assignment_id, department_id, assignment_type)
@@ -385,6 +397,7 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
                 """).param("version", work.versionId()).param("user", user)
                 .param("assignment", recipient.context().assignmentId()).param("department", recipient.departmentId())
                 .param("type", recipient.assignmentType()).update();
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         jdbc.sql("""
                 insert into distribution.distribution_deliveries (distribution_id, user_id, department_id, state, attempts)
                 values (:id, :user, :department, 'DELIVERED', 1)
@@ -403,22 +416,23 @@ class DistributionDaoImpl extends BaseDao<DistributionSummary> implements Distri
                      when count(*) filter (where state = 'DELIVERED') = 0 then 'FAILED' else 'PARTIAL_FAILED' end
                   from distribution.distribution_deliveries where distribution_id = :id
                 """).param("id", work.distributionId()).query(String.class).single();
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update distribution.distributions set state = :state, state_changed_at = now(),
                     delivered_at = case when :state = 'FAILED' then null else coalesce(delivered_at, now()) end,
                     row_version = row_version + 1 where id = :id
                 """).param("id", work.distributionId()).param("state", state).update();
         if (!state.equals(work.previousState())) {
-            jdbc.sql("""
-                    insert into distribution.distribution_state_transitions (distribution_id, from_state, to_state)
-                    values (:id, :previous, :state)
-                    """).param("id", work.distributionId()).param("previous", work.previousState())
-                    .param("state", state).update();
+            owned("distribution.distribution_state_transitions").insert(Values.of()
+                    .orNull("distribution_id", work.distributionId())
+                    .orNull("from_state", work.previousState())
+                    .orNull("to_state", state));
         }
     }
 
     @Override
     public void failRecipient(DistributionWork work, DistributionRecipient recipient, String error) {
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         jdbc.sql("""
                 insert into distribution.distribution_deliveries
                     (distribution_id, user_id, department_id, state, attempts, last_error)

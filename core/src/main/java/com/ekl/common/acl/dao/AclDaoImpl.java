@@ -16,6 +16,7 @@ import com.ekl.common.acl.AclPolicy;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -31,15 +32,16 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
 
     @Override
     public void registerResource(ResourcePolicyRegistration r) {
-        jdbc.sql("""
-                insert into iam.secured_resources (id, organization_id, resource_type, owner_id)
-                values (:id, :org, :type, :actor)
-                """).param("id", r.resourceId()).param("org", r.organizationId())
-                .param("type", r.resourceType()).param("actor", r.actorId()).update();
+        owned("iam.secured_resources").insert(Values.of()
+                .orNull("id", r.resourceId())
+                .orNull("organization_id", r.organizationId())
+                .orNull("resource_type", r.resourceType())
+                .orNull("owner_id", r.actorId()));
     }
 
     @Override
     public boolean inherit(ResourcePolicyRegistration r) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         int inserted = jdbc.sql("""
                 insert into iam.resource_policies (resource_id, organization_id, owner_department_id, acl_id,
                     classification_level, sharing_scope, parent_resource_id, inherit_acl, department_scope_mode,
@@ -56,6 +58,7 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
                 .param("id", r.resourceId()).param("level", r.classification())
                 .param("parent", r.parentId()).param("org", r.organizationId()).param("dept", r.departmentId()).update();
         if (inserted == 1) {
+            // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
             jdbc.sql("""
                     insert into iam.resource_scope_values (resource_id, dimension, department_id, customer_id, project_id)
                     select :id, dimension, department_id, customer_id, project_id
@@ -67,22 +70,26 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
 
     @Override
     public void assignTemplate(ResourcePolicyRegistration r, PolicyRegistrationTemplate t, UUID acl, byte[] hash) {
-        jdbc.sql("""
-                insert into iam.resource_policies (resource_id, organization_id, owner_department_id, acl_id,
-                    classification_level, sharing_scope, inherit_acl, department_scope_mode, customer_scope_mode,
-                    project_scope_mode, effective_policy_hash, acl_origin, template_id, template_revision)
-                values (:id, :org, :dept, :acl, :level, :sharing, :inherit, :deptMode, :customerMode,
-                        :projectMode, :hash, 'TEMPLATE', :template, :revision)
-                """).param("id", r.resourceId()).param("org", r.organizationId()).param("dept", r.departmentId())
-                .param("acl", acl).param("level", r.classification()).param("sharing", t.sharing())
-                .param("inherit", t.inherit()).param("deptMode", t.departmentMode()).param("customerMode", t.customerMode())
-                .param("projectMode", t.projectMode()).param("hash", hash).param("template", t.id())
-                .param("revision", t.revision()).update();
+        insert(Values.of()
+                .orNull("resource_id", r.resourceId())
+                .orNull("organization_id", r.organizationId())
+                .orNull("owner_department_id", r.departmentId())
+                .orNull("acl_id", acl)
+                .orNull("classification_level", r.classification())
+                .orNull("sharing_scope", t.sharing())
+                .orNull("inherit_acl", t.inherit())
+                .orNull("department_scope_mode", t.departmentMode())
+                .orNull("customer_scope_mode", t.customerMode())
+                .orNull("project_scope_mode", t.projectMode())
+                .orNull("effective_policy_hash", hash)
+                .and("acl_origin", "TEMPLATE")
+                .orNull("template_id", t.id())
+                .orNull("template_revision", t.revision()));
         if ("RESTRICTED".equals(t.departmentMode())) {
-            jdbc.sql("""
-                    insert into iam.resource_scope_values (resource_id, dimension, department_id)
-                    values (:id, 'DEPARTMENT', :dept)
-                    """).param("id", r.resourceId()).param("dept", r.departmentId()).update();
+            owned("iam.resource_scope_values").insert(Values.of()
+                    .orNull("resource_id", r.resourceId())
+                    .and("dimension", "DEPARTMENT")
+                    .orNull("department_id", r.departmentId()));
         }
     }
 
@@ -102,40 +109,45 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
 
     @Override
     public void replaceAcl(ResourcePolicyRegistration r, UUID acl, byte[] hash) {
-        jdbc.sql("""
-                update iam.resource_policies set acl_id = :acl, effective_policy_hash = :hash,
-                    policy_revision = policy_revision + 1, row_version = row_version + 1, updated_at = now()
-                 where organization_id = :org and resource_id = :id
-                """).param("acl", acl).param("hash", hash).param("org", r.organizationId())
-                .param("id", r.resourceId()).update();
+        updateWhere(Values.of("acl_id", acl)
+                .and("effective_policy_hash", hash)
+                .increment("policy_revision")
+                .increment("row_version")
+                .now("updated_at"), Values.of("organization_id", r.organizationId())
+                .and("resource_id", r.resourceId()));
     }
 
     @Override
     public void moveTemplate(ResourcePolicyRegistration r, PolicyRegistrationTemplate t, UUID acl, byte[] hash) {
-        jdbc.sql("""
-                update iam.resource_policies set owner_department_id = :dept, acl_id = :acl, classification_level = :level,
-                    sharing_scope = :sharing, inherit_acl = :inherit, department_scope_mode = :deptMode,
-                    customer_scope_mode = :customerMode, project_scope_mode = :projectMode, effective_policy_hash = :hash,
-                    template_id = :template, template_revision = :revision,
-                    policy_revision = policy_revision + 1, row_version = row_version + 1, updated_at = now()
-                 where organization_id = :org and resource_id = :id and acl_origin = 'TEMPLATE'
-                """).param("id", r.resourceId()).param("org", r.organizationId()).param("dept", r.departmentId())
-                .param("acl", acl).param("level", r.classification()).param("sharing", t.sharing())
-                .param("inherit", t.inherit()).param("deptMode", t.departmentMode()).param("customerMode", t.customerMode())
-                .param("projectMode", t.projectMode()).param("hash", hash).param("template", t.id())
-                .param("revision", t.revision()).update();
-        jdbc.sql("delete from iam.resource_scope_values where resource_id = :id and dimension = 'DEPARTMENT'")
-                .param("id", r.resourceId()).update();
+        updateWhere(Values.of("owner_department_id", r.departmentId())
+                .and("acl_id", acl)
+                .and("classification_level", r.classification())
+                .and("sharing_scope", t.sharing())
+                .and("inherit_acl", t.inherit())
+                .and("department_scope_mode", t.departmentMode())
+                .and("customer_scope_mode", t.customerMode())
+                .and("project_scope_mode", t.projectMode())
+                .and("effective_policy_hash", hash)
+                .and("template_id", t.id())
+                .and("template_revision", t.revision())
+                .increment("policy_revision")
+                .increment("row_version")
+                .now("updated_at"), Values.of("organization_id", r.organizationId())
+                .and("resource_id", r.resourceId())
+                .and("acl_origin", "TEMPLATE"));
+        owned("iam.resource_scope_values").delete(Values.of("resource_id", r.resourceId())
+                .and("dimension", "DEPARTMENT"));
         if ("RESTRICTED".equals(t.departmentMode())) {
-            jdbc.sql("""
-                    insert into iam.resource_scope_values (resource_id, dimension, department_id)
-                    values (:id, 'DEPARTMENT', :dept)
-                    """).param("id", r.resourceId()).param("dept", r.departmentId()).update();
+            owned("iam.resource_scope_values").insert(Values.of()
+                    .orNull("resource_id", r.resourceId())
+                    .and("dimension", "DEPARTMENT")
+                    .orNull("department_id", r.departmentId()));
         }
     }
 
     @Override
     public void updatePolicy(UUID resource, UUID acl, UUID parent, String origin, boolean inherit, UUID direct, String reason) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update iam.resource_policies p set acl_id = :acl, parent_resource_id = :parent,
                     acl_origin = :origin, inherit_acl = :inherit, direct_acl_id = :direct, override_reason = :reason,
@@ -170,6 +182,7 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
 
     @Override
     public void transferBySuccession(UUID event, UUID successor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update iam.resource_policies p set owner_department_id = :successor, acl_origin = 'OVERRIDE',
                     inherit_acl = false, direct_acl_id = null, override_reason = 'Department succession without new access',
@@ -192,9 +205,9 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
 
     @Override
     public void touch(UUID resource, long expectedVersion) {
-        jdbc.sql("""
-                update iam.resource_policies set row_version = row_version + 1, updated_at = now()
-                 where resource_id = :id and row_version = :version
-                """).param("id", resource).param("version", expectedVersion).update();
+        updateWhere(Values.of()
+                .increment("row_version")
+                .now("updated_at"), Values.of("resource_id", resource)
+                .and("row_version", expectedVersion));
     }
 }

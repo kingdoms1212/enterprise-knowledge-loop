@@ -37,7 +37,12 @@ class DaoOwnershipTest {
             "(?i)\\b(?:insert\\s+into|update|delete\\s+from|merge\\s+into)\\s+([a-z_]+\\.[a-z_]+)\\b");
     private static final Pattern LOCK = Pattern.compile("(?i)\\bfor\\s+(?:no\\s+key\\s+)?update\\b");
 
+    private static final Pattern HAND_SQL = Pattern.compile("jdbc(?:\\(\\))?\\.sql\\(\\s*(?:\"\"\"|\")\\s*([a-zA-Z]+)");
+    private static final String OWN_SQL = "// [고유 SQL] ";
+
     private static final List<Dao> DAOS = new ArrayList<>();
+    /** Hand write SQL of owner DAOs: "Dao: reason" per statement, or "Dao:line (no reason)". */
+    private static final List<String> OWN = new ArrayList<>();
 
     record Dao(String name, String kind, Set<String> owned, Set<String> written, boolean locks) {
     }
@@ -55,11 +60,32 @@ class DaoOwnershipTest {
                 var written = new TreeSet<String>();
                 var write = WRITE.matcher(source);
                 while (write.find()) written.add(write.group(1).toLowerCase());
-                DAOS.add(new Dao(file.getFileName().toString().replace(".java", ""),
-                        kind.find() ? kind.group(1) : "none", owned, written, LOCK.matcher(source).find()));
+                var name = file.getFileName().toString().replace(".java", "");
+                var daoKind = kind.find() ? kind.group(1) : "none";
+                DAOS.add(new Dao(name, daoKind, owned, written, LOCK.matcher(source).find()));
+                if (daoKind.equals("BaseDao") || daoKind.equals("AppendOnlyDao")) ownSql(name, source);
             }
         }
         assertThat(DAOS).as("DAO sources under " + SOURCES.toAbsolutePath()).isNotEmpty();
+    }
+
+    /** Every hand insert/update/delete of an owner DAO carries {@code // [고유 SQL] <reason>} just above it. */
+    private static void ownSql(String dao, String source) {
+        var lines = source.split("\n", -1);
+        var found = HAND_SQL.matcher(source);
+        while (found.find()) {
+            var verb = found.group(1).toLowerCase();
+            if (!Set.of("insert", "update", "delete", "with", "merge").contains(verb)) continue;
+            if (verb.equals("with") && !source.substring(found.end(), Math.min(source.length(), found.end() + 4000))
+                    .split("\"\"\"", 2)[0].matches("(?is).*\\b(insert|update|delete)\\b.*")) continue;
+            int line = source.substring(0, found.start()).split("\n", -1).length - 1;
+            String reason = null;
+            for (int back = line - 1; back >= Math.max(0, line - 2); back--) {
+                var text = lines[back].strip();
+                if (text.startsWith(OWN_SQL)) reason = text.substring(OWN_SQL.length());
+            }
+            OWN.add(reason == null ? dao + ":" + (line + 1) + " (no reason)" : dao + ": " + reason);
+        }
     }
 
     private static void quoted(Pattern pattern, String source, Set<String> into, boolean list) {
@@ -119,6 +145,21 @@ class DaoOwnershipTest {
             }
         }
         assertThat(found).isEmpty();
+    }
+
+    /**
+     * Plain CRUD of an owned table goes through the Base (insert, insertOrIgnore, upsert, updateWhere,
+     * updateVersioned, deleteWhere, owned(table)...). Hand insert/update/delete SQL stays only where the Base cannot
+     * say it, and says why ({@code // [고유 SQL] <reason>}); the list is printed for review.
+     */
+    @Test
+    void handWriteSqlOfOwnerDaosSaysWhy() {
+        var missing = OWN.stream().filter(entry -> entry.endsWith("(no reason)")).toList();
+        var reasons = new TreeMap<String, Integer>();
+        OWN.stream().filter(entry -> !entry.endsWith("(no reason)"))
+                .forEach(entry -> reasons.merge(entry.substring(entry.indexOf(": ") + 2), 1, Integer::sum));
+        System.out.println("OWN-SQL|" + OWN.size() + "|" + reasons);
+        assertThat(missing).as("hand write SQL in an owner DAO without // [고유 SQL] <reason>").isEmpty();
     }
 
     /** For the report: kinds and owned tables. */

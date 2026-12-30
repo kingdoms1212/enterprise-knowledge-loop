@@ -17,6 +17,7 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.PipelineManagement;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -88,13 +89,15 @@ class PipelineManagementDaoImpl extends BaseDao<ActivePipeline> implements Pipel
 
     @Override
     public UUID switchTo(SessionContext session, UUID version, UUID previous, UUID run, String reason) {
-        var event = jdbc.sql("""
-                insert into ops.pipeline_activations (organization_id, pipeline_version_id, previous_pipeline_version_id,
-                    kind, gate_eval_run_id, reason, actor_account_id)
-                values (:org, :version, :previous, :kind, :run, :reason, :actor) returning id
-                """).param("org", session.organizationId()).param("version", version).param("previous", previous)
-                .param("kind", run == null ? "ROLLBACK" : "ACTIVATE").param("run", run).param("reason", reason)
-                .param("actor", session.accountId()).query(UUID.class).single();
+        var event = owned("ops.pipeline_activations").insertReturning(Values.of()
+                .orNull("organization_id", session.organizationId())
+                .orNull("pipeline_version_id", version)
+                .orNull("previous_pipeline_version_id", previous)
+                .orNull("kind", run == null ? "ROLLBACK" : "ACTIVATE")
+                .orNull("gate_eval_run_id", run)
+                .orNull("reason", reason)
+                .orNull("actor_account_id", session.accountId()), "id", UUID.class);
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         jdbc.sql("""
                 insert into ops.active_pipeline (organization_id, pipeline_version_id, switched_by, activation_id)
                 values (:org, :version, :actor, :activation)
@@ -149,13 +152,14 @@ class PipelineManagementDaoImpl extends BaseDao<ActivePipeline> implements Pipel
     @Override
     public UUID switchTriage(SessionContext session, String prompt, String previous, UUID run, String reason) {
         var kind = prompt == null ? "RULES" : run == null ? "ROLLBACK" : "ACTIVATE";
-        var id = jdbc.sql("""
-                insert into ops.triage_prompt_activations (organization_id, prompt_id, previous_prompt_id, kind,
-                    gate_eval_run_id, reason, actor_account_id)
-                values (:org, :prompt, :previous, :kind, :run, :reason, :actor) returning id
-                """).param("org", session.organizationId()).param("prompt", prompt).param("previous", previous)
-                .param("kind", kind).param("run", run).param("reason", reason)
-                .param("actor", session.accountId()).query(UUID.class).single();
+        var id = owned("ops.triage_prompt_activations").insertReturning(Values.of()
+                .orNull("organization_id", session.organizationId())
+                .orNull("prompt_id", prompt)
+                .orNull("previous_prompt_id", previous)
+                .orNull("kind", kind)
+                .orNull("gate_eval_run_id", run)
+                .orNull("reason", reason)
+                .orNull("actor_account_id", session.accountId()), "id", UUID.class);
         return id;
     }
 

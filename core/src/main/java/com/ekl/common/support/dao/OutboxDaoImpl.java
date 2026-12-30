@@ -10,6 +10,7 @@ import com.ekl.common.support.DocumentOutboxJob;
 import com.ekl.common.support.OutboxEvent;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import com.ekl.common.support.OutboxLease;
@@ -27,6 +28,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public UUID enqueue(String aggregateType, UUID aggregateId, long revision, String event, UUID actor, UUID version) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
                 values (:type, :id, :revision, :event, jsonb_strip_nulls(jsonb_build_object(
@@ -43,6 +45,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     private Optional<DocumentOutboxJob> claim(String aggregateType, String eventType) {
         var lease = UUID.randomUUID();
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         return jdbc.sql("""
                 with candidate as (
                     select event_id, attempts >= max_attempts as exhausted from ops.outbox
@@ -81,6 +84,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void finish(DocumentOutboxJob job, String state, String error) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update ops.outbox set state = :state, last_error_code = :error,
                     lease_owner = null, lease_until = null,
@@ -104,16 +108,19 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void requeue(UUID eventId) {
-        jdbc.sql("""
-                update ops.outbox set state = 'PENDING', available_at = now(), attempts = 0,
-                    lease_owner = null, lease_until = null, finished_at = null, last_error_code = null
-                 where event_id = :id
-                """).param("id", eventId).update();
+        updateWhere(Values.of("state", "PENDING")
+                .now("available_at")
+                .and("attempts", 0)
+                .orNull("lease_owner", null)
+                .orNull("lease_until", null)
+                .orNull("finished_at", null)
+                .orNull("last_error_code", null), Values.of("event_id", eventId));
     }
 
     @Override
     public Optional<OutboxLease> claimVoiceIntake() {
         var lease = UUID.randomUUID();
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         return jdbc.sql("""
                 with candidate as (
                     select event_id from ops.outbox
@@ -143,15 +150,16 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void finishVoiceIntake(OutboxLease event, String status, String error) {
-        jdbc.sql("""
-                update ops.outbox set state = :status, last_error_code = :error, lease_owner = null,
-                    lease_until = null, finished_at = now()
-                 where event_id = :id
-                """).param("id", event.id()).param("status", status).param("error", error).update();
+        updateWhere(Values.of("state", status)
+                .and("last_error_code", error)
+                .orNull("lease_owner", null)
+                .orNull("lease_until", null)
+                .now("finished_at"), Values.of("event_id", event.id()));
     }
 
     @Override
     public void retryVoiceIntakeLater(OutboxLease event, String error) {
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 update ops.outbox set state = 'RETRY_WAIT', last_error_code = :error, lease_owner = null,
                     lease_until = null, available_at = now() + make_interval(secs => :delay)
@@ -163,6 +171,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
     @Override
     public Optional<RequestedDraft> claimKnowledgeDraft() {
         var lease = UUID.randomUUID();
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         return jdbc.sql("""
                 with candidate as (
                     select event_id from ops.outbox
@@ -192,6 +201,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void finishKnowledgeDraft(UUID event) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update ops.outbox set state = 'SUCCEEDED', finished_at = now(), last_error_code = null,
                     lease_owner = null, lease_until = null
@@ -201,6 +211,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void failKnowledgeDraft(UUID event, String code) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update ops.outbox set last_error_code = :code, lease_owner = null, lease_until = null,
                     state = case when attempts >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
@@ -212,6 +223,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void completeKnowledgeDraftRequests(UUID id) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update ops.outbox set state = 'SUCCEEDED', finished_at = now(), last_error_code = null
                  where aggregate_id = :id and aggregate_type = 'ISSUE' and event_type = 'KnowledgeDraftRequested'
@@ -221,13 +233,14 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
 
     @Override
     public void succeedDistribution(UUID event) {
-        jdbc.sql("""
-                update ops.outbox set state = 'SUCCEEDED', attempts = attempts + 1, finished_at = now() where event_id = :event
-                """).param("event", event).update();
+        updateWhere(Values.of("state", "SUCCEEDED")
+                .increment("attempts")
+                .now("finished_at"), Values.of("event_id", event));
     }
 
     @Override
     public void failDistribution(UUID event, String code) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update ops.outbox set attempts = attempts + 1, last_error_code = :code,
                     state = case when attempts + 1 >= max_attempts then 'FAILED' else 'RETRY_WAIT' end,
@@ -241,6 +254,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
     public void enqueuePipelineReindex(SessionContext session) {
         // Content whose active revision already comes from the active pipeline and still matches (adopted from a
         // candidate index) needs no reindex.
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         jdbc.sql("""
                 with published as (
                     select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'PipelineDocumentReindex' as event
@@ -275,6 +289,7 @@ class OutboxDaoImpl extends BaseDao<OutboxEvent> implements OutboxDao {
     @Override
     public void enqueueCandidateIndex(SessionContext session, UUID version) {
         // What the active index serves today; the candidate must cover the same content (see EvaluationQueryDao.coverage).
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         jdbc.sql("""
                 with published as (
                     select 'DOCUMENT' as kind, r.id as resource, d.published_version_id as version, 'CandidateDocumentIndex' as event

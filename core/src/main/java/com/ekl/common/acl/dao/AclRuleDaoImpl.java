@@ -16,6 +16,7 @@ import com.ekl.framework.dao.QueryPage;
 import com.ekl.framework.dao.ReadAccess;
 import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,12 +35,12 @@ class AclRuleDaoImpl extends BaseDao<AclRuleSet> implements AclRuleDao {
 
     @Override
     public UUID store(UUID organization, UUID actor, String canonical, byte[] hash) {
-        jdbc.sql("""
-                insert into iam.acls (organization_id, canonical_hash, canonical_json, policy_version, created_by)
-                values (:org, :hash, cast(:canonical as jsonb), 1, :actor)
-                on conflict (organization_id, canonical_hash) do nothing
-                """).param("org", organization).param("hash", hash).param("canonical", canonical)
-                .param("actor", actor).update();
+        insertOrIgnore(Values.of()
+                .orNull("organization_id", organization)
+                .orNull("canonical_hash", hash)
+                .json("canonical_json", canonical)
+                .and("policy_version", 1)
+                .orNull("created_by", actor), "organization_id", "canonical_hash");
         return findBySearch(ReadAccess.organization(organization), Query.<AclRuleSet>all()
                 .where(SearchCondition.equalTo("canonical_hash", hash)).page(QueryPage.first(1)))
                 .getFirst().id();
@@ -47,6 +48,7 @@ class AclRuleDaoImpl extends BaseDao<AclRuleSet> implements AclRuleDao {
 
     @Override
     public void addRule(UUID acl, UUID principal, String action, String effect, UUID actor) {
+        // [고유 SQL] 고정 시각 상수를 넣음
         jdbc.sql("""
                 insert into iam.aces (acl_id, principal_id, action, effect, valid_from, created_by)
                 values (:acl, :principal, :action, :effect, timestamp with time zone '1970-01-01 00:00:00+00', :actor)
@@ -61,12 +63,14 @@ class AclRuleDaoImpl extends BaseDao<AclRuleSet> implements AclRuleDao {
         var id = store(session.organizationId(), session.accountId(), canonical,
                 CommandRules.digest("ACL-EDIT-v1", canonical));
         for (var entry : rules) {
-            jdbc.sql("""
-                    insert into iam.aces (acl_id, principal_id, action, effect, valid_from, expires_at, created_by)
-                    values (:acl, :principal, :action, :effect, :from, :until, :actor) on conflict do nothing
-                    """).param("acl", id).param("principal", entry.principalId()).param("action", entry.action())
-                    .param("effect", entry.effect()).param("from", entry.validFrom()).param("until", entry.expiresAt())
-                    .param("actor", session.accountId()).update();
+            owned("iam.aces").insertOrIgnore(Values.of()
+                    .orNull("acl_id", id)
+                    .orNull("principal_id", entry.principalId())
+                    .orNull("action", entry.action())
+                    .orNull("effect", entry.effect())
+                    .orNull("valid_from", entry.validFrom())
+                    .orNull("expires_at", entry.expiresAt())
+                    .orNull("created_by", session.accountId()));
         }
         return id;
     }
@@ -76,13 +80,15 @@ class AclRuleDaoImpl extends BaseDao<AclRuleSet> implements AclRuleDao {
         var canonical = json.writeValueAsString(entries);
         var id = store(organization, actor, canonical, CommandRules.digest("ACL-EMERGENCY-v1", canonical));
         for (var entry : entries) {
-            jdbc.sql("""
-                    insert into iam.aces (acl_id, principal_id, action, effect, valid_from, expires_at, created_by,
-                        emergency_grant_id)
-                    values (:acl, :principal, :action, :effect, :from, :until, :actor, :grant) on conflict do nothing
-                    """).param("acl", id).param("principal", entry.principalId()).param("action", entry.action())
-                    .param("effect", entry.effect()).param("from", entry.validFrom()).param("until", entry.expiresAt())
-                    .param("actor", actor).param("grant", entry.grant()).update();
+            owned("iam.aces").insertOrIgnore(Values.of()
+                    .orNull("acl_id", id)
+                    .orNull("principal_id", entry.principalId())
+                    .orNull("action", entry.action())
+                    .orNull("effect", entry.effect())
+                    .orNull("valid_from", entry.validFrom())
+                    .orNull("expires_at", entry.expiresAt())
+                    .orNull("created_by", actor)
+                    .orNull("emergency_grant_id", entry.grant()));
         }
         return id;
     }

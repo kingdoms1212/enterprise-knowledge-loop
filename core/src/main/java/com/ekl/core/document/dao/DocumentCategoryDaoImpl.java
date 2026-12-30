@@ -15,6 +15,7 @@ import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.core.document.DocumentCategorySuggestion;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -50,17 +51,20 @@ class DocumentCategoryDaoImpl extends BaseDao<DocumentCategorySuggestion> implem
 
     @Override
     public boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion) {
-        return jdbc.sql("""
-                insert into intake.document_category_suggestions (document_version_id, document_id, category, reason,
-                    flags, mode, model, prompt_version_id)
-                select :version, :document, :category, :reason, cast(:flags as text[]), :mode, :model, :prompt
-                 where exists (select 1 from intake.documents
+        // Only for the document's current version (a newer upload or disposal since the job started skips it).
+        boolean current = jdbc.sql("""
+                select exists (select 1 from intake.documents
                                 where id = :document and current_version_id = :version and disposed_at is null)
-                on conflict (document_version_id) do nothing
-                """).param("version", job.version()).param("document", job.document())
-                .param("category", suggestion.category()).param("reason", suggestion.reason())
-                .param("flags", suggestion.flags().toArray(String[]::new)).param("mode", suggestion.mode())
-                .param("model", suggestion.model()).param("prompt", suggestion.promptVersionId()).update() == 1;
+                """).param("document", job.document()).param("version", job.version()).query(Boolean.class).single();
+        if (!current) return false;
+        return insertOrIgnore(Values.of("document_version_id", job.version())
+                .orNull("document_id", job.document())
+                .orNull("category", suggestion.category())
+                .orNull("reason", suggestion.reason())
+                .orNull("flags", suggestion.flags().toArray(String[]::new))
+                .orNull("mode", suggestion.mode())
+                .orNull("model", suggestion.model())
+                .orNull("prompt_version_id", suggestion.promptVersionId()), "document_version_id") == 1;
     }
 
     @Override

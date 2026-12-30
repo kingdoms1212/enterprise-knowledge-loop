@@ -8,6 +8,7 @@ import com.ekl.common.folder.LockedFolder;
 import com.ekl.common.folder.FolderSummary;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import java.util.Optional;
@@ -35,22 +36,23 @@ class FolderDaoImpl extends BaseDao<FolderSummary> implements FolderDao {
 
     @Override
     public void add(UUID organization, UUID id, UUID department, UUID parent, String name, UUID actor) {
-        jdbc.sql("""
-                insert into intake.document_folders
-                  (id, organization_id, owner_department_id, parent_id, name, created_by)
-                values (:id, :org, :dept, :parent, :name, :actor)
-                """).param("id", id).param("org", organization).param("dept", department)
-                .param("parent", parent).param("name", name).param("actor", actor).update();
+        insert(Values.of()
+                .orNull("id", id)
+                .orNull("organization_id", organization)
+                .orNull("owner_department_id", department)
+                .orNull("parent_id", parent)
+                .orNull("name", name)
+                .orNull("created_by", actor));
     }
 
     @Override
     public void rename(UUID id, String name) {
-        jdbc.sql("update intake.document_folders set name = :name where id = :id")
-                .param("name", name).param("id", id).update();
+        updateWhere(Values.of("name", name), Values.of("id", id));
     }
 
     @Override
     public boolean archiveEmpty(UUID id, UUID actor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         return jdbc.sql("""
                 update intake.document_folders f set archived_at = now(), archived_by = :actor
                  where f.id = :id and not exists (select 1 from intake.document_folders child
@@ -61,8 +63,7 @@ class FolderDaoImpl extends BaseDao<FolderSummary> implements FolderDao {
 
     @Override
     public void move(UUID id, UUID parent) {
-        jdbc.sql("update intake.document_folders set parent_id = :parent where id = :id")
-                .param("parent", parent).param("id", id).update();
+        updateWhere(Values.of("parent_id", parent), Values.of("id", id));
     }
 
     @Override
@@ -73,6 +74,7 @@ class FolderDaoImpl extends BaseDao<FolderSummary> implements FolderDao {
 
     @Override
     public void transferBySuccession(UUID event, UUID successor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update intake.document_folders f set owner_department_id = :successor
                 from iam.succession_items item where item.event_id = :event and item.resource_id = f.id and item.state = 'RESOLVED'

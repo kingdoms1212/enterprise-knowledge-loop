@@ -85,6 +85,7 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
 
     @Override
     public void bumpPolicyEpoch(UUID organization) {
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         jdbc.sql("""
                 insert into iam.policy_epoch (organization_id) values (:org)
                 on conflict (organization_id) do update set revision = iam.policy_epoch.revision + 1,
@@ -94,6 +95,7 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
 
     @Override
     public boolean claim(SessionContext session, String operation, String key, byte[] hash) {
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         return jdbc.sql("""
                 insert into ops.idempotency_keys (actor_id, operation, idem_key, request_hash, state, expires_at)
                 values (:actor, :operation, :key, :hash, 'IN_PROGRESS', now() + interval '24 hours')
@@ -122,6 +124,7 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
 
     @Override
     public void complete(SessionContext session, String operation, String key, int status, CommandResult result) {
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 update ops.idempotency_keys set state = 'COMPLETED', response_status = :status,
                        response_ref = jsonb_build_object('id', cast(:id as uuid), 'job_id', cast(:job as uuid),

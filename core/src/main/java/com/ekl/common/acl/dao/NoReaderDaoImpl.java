@@ -15,6 +15,7 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.common.acl.NoReaderAlert;
 import com.ekl.framework.dao.Query;
 import com.ekl.framework.dao.ReadAccess;
@@ -56,19 +57,19 @@ class NoReaderDaoImpl extends BaseDao<NoReaderAlert> implements NoReaderDao {
 
     @Override
     public void open(UUID organization, UUID resource, String detectedBy, UUID sourceEvent) {
-        jdbc.sql("""
-                insert into iam.no_reader_alerts (organization_id, resource_id, detected_by, source_event_id)
-                values (:org, :id, :by, :event) on conflict do nothing
-                """).param("org", organization).param("id", resource).param("by", detectedBy)
-                .param("event", sourceEvent).update();
+        insertOrIgnore(Values.of()
+                .orNull("organization_id", organization)
+                .orNull("resource_id", resource)
+                .orNull("detected_by", detectedBy)
+                .orNull("source_event_id", sourceEvent));
     }
 
     @Override
     public void restore(UUID resource) {
-        jdbc.sql("""
-                update iam.no_reader_alerts set state = 'RESOLVED', resolution = 'READERS_RESTORED', resolved_at = now()
-                 where resource_id = :id and state = 'OPEN'
-                """).param("id", resource).update();
+        updateWhere(Values.of("state", "RESOLVED")
+                .and("resolution", "READERS_RESTORED")
+                .now("resolved_at"), Values.of("resource_id", resource)
+                .and("state", "OPEN"));
     }
 
     @Override
@@ -85,11 +86,12 @@ class NoReaderDaoImpl extends BaseDao<NoReaderAlert> implements NoReaderDao {
 
     @Override
     public void resolve(UUID id, String resolution, UUID actor, String note) {
-        jdbc.sql("""
-                update iam.no_reader_alerts set state = 'RESOLVED', resolution = :resolution, resolved_by = :actor,
-                    resolved_at = now(), note = :note
-                 where id = :id and state = 'OPEN'
-                """).param("resolution", resolution).param("actor", actor).param("note", note).param("id", id).update();
+        updateWhere(Values.of("state", "RESOLVED")
+                .and("resolution", resolution)
+                .and("resolved_by", actor)
+                .now("resolved_at")
+                .and("note", note), Values.of("id", id)
+                .and("state", "OPEN"));
     }
 
     private NoReaderRow row(ResultSet rs, int i) throws SQLException {

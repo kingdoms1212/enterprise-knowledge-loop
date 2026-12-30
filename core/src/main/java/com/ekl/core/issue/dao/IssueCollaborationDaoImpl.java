@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import com.ekl.core.issue.IssueDepartmentTask;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
@@ -106,6 +107,7 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements 
 
     @Override
     public UUID create(SessionContext session, UUID issueId, UUID primary, IssueCollaboration.Request input) {
+        // [고유 SQL] 조건이 붙은 충돌 처리
         return jdbc.sql("""
                 insert into casework.issue_department_tasks (organization_id, issue_id, requested_by_department_id,
                     requested_by_user_id, department_id, task_type, required, request_note, due_at)
@@ -121,6 +123,7 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements 
 
     @Override
     public void change(IssueCollaboration.Task task, String status, UUID assignee, String completion) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         int updated = jdbc.sql("""
                 update casework.issue_department_tasks set status = :status, assignee_id = :assignee,
                     requested_at = case when :status = 'REQUESTED' then now() else requested_at end,
@@ -137,35 +140,39 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements 
 
     @Override
     public void addTransition(UUID task, String from, String to, UUID actor, String reason) {
-        jdbc.sql("""
-                insert into casework.issue_department_task_transitions (task_id, from_status, to_status, actor_id, reason)
-                values (:task, :old, :status, :actor, :reason)
-                """).param("task", task).param("old", from).param("status", to).param("actor", actor)
-                .param("reason", reason).update();
+        owned("casework.issue_department_task_transitions").insert(Values.of()
+                .orNull("task_id", task)
+                .orNull("from_status", from)
+                .orNull("to_status", to)
+                .orNull("actor_id", actor)
+                .orNull("reason", reason));
     }
 
     @Override
     public UUID addOpinion(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Opinion opinion) {
-        var id = jdbc.sql("""
-                insert into casework.opinions (issue_id, author_id, department_id, stance, department_task_id)
-                values (:issueId, :actor, :department, :stance, :task) returning id
-                """).param("issueId", task.issueId()).param("actor", actor).param("department", task.departmentId())
-                .param("stance", opinion.stance()).param("task", task.id()).query(UUID.class).single();
-        jdbc.sql("""
-                insert into casework.opinion_revisions (opinion_id, revision_no, author_id, stance, body)
-                values (:id, 1, :actor, :stance, :body)
-                """).param("id", id).param("actor", actor).param("stance", opinion.stance())
-                .param("body", opinion.body()).update();
+        var id = owned("casework.opinions").insertReturning(Values.of()
+                .orNull("issue_id", task.issueId())
+                .orNull("author_id", actor)
+                .orNull("department_id", task.departmentId())
+                .orNull("stance", opinion.stance())
+                .orNull("department_task_id", task.id()), "id", UUID.class);
+        owned("casework.opinion_revisions").insert(Values.of()
+                .orNull("opinion_id", id)
+                .and("revision_no", 1)
+                .orNull("author_id", actor)
+                .orNull("stance", opinion.stance())
+                .orNull("body", opinion.body()));
         return id;
     }
 
     @Override
     public UUID addAction(IssueCollaboration.Task task, UUID actor, UUID decision, String description) {
-        return jdbc.sql("""
-                insert into casework.actions (issue_id, decision_id, assignee_id, description, department_task_id)
-                values (:issueId, :decision, :actor, :description, :task) returning id
-                """).param("issueId", task.issueId()).param("decision", decision).param("actor", actor)
-                .param("description", description).param("task", task.id()).query(UUID.class).single();
+        return owned("casework.actions").insertReturning(Values.of()
+                .orNull("issue_id", task.issueId())
+                .orNull("decision_id", decision)
+                .orNull("assignee_id", actor)
+                .orNull("description", description)
+                .orNull("department_task_id", task.id()), "id", UUID.class);
     }
 
     @Override

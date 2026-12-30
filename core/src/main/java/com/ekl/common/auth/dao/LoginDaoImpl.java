@@ -16,6 +16,7 @@ import com.ekl.framework.dao.Query;
 import com.ekl.framework.dao.ReadAccess;
 import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.common.auth.LoginAttempt;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -39,6 +40,7 @@ class LoginDaoImpl extends BaseDao<LoginAttempt> implements LoginDao {
 
     @Override
     public void recordFailure(UUID organizationId, byte[] subject, int maxFailures, long windowSeconds, long lockSeconds) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into iam.login_attempts (organization_id, subject_hash, failures, first_failed_at)
                 select :org, :subject, 1, now() where exists (select 1 from iam.organizations where id = :org)
@@ -49,6 +51,7 @@ class LoginDaoImpl extends BaseDao<LoginAttempt> implements LoginDao {
                                            then now() else iam.login_attempts.first_failed_at end,
                     updated_at = now()
                 """).param("org", organizationId).param("subject", subject).param("window", windowSeconds).update();
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 update iam.login_attempts set locked_until = now() + make_interval(secs => :lock), failures = 0,
                     first_failed_at = null, updated_at = now()
@@ -59,7 +62,7 @@ class LoginDaoImpl extends BaseDao<LoginAttempt> implements LoginDao {
 
     @Override
     public void clearFailures(UUID organizationId, byte[] subject) {
-        jdbc.sql("delete from iam.login_attempts where organization_id = :org and subject_hash = :subject")
-                .param("org", organizationId).param("subject", subject).update();
+        deleteWhere(Values.of("organization_id", organizationId)
+                .and("subject_hash", subject));
     }
 }

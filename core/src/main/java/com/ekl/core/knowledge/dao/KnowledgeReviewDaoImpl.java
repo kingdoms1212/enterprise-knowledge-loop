@@ -23,6 +23,7 @@ import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.core.knowledge.ApprovalLine;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -131,19 +132,21 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
 
     @Override
     public void agree(Pending step, UUID actor, String reason) {
-        jdbc.sql("""
-                insert into knowledge.approval_step_decisions (step_id, line_id, decision, reason, decided_by)
-                values (:step, :line, 'APPROVE', :reason, :actor)
-                """).param("step", step.id()).param("line", step.line()).param("reason", reason).param("actor", actor).update();
-        jdbc.sql("""
-                update knowledge.approval_line_steps set state = 'APPROVED', decided_by = :actor,
-                    decided_at = now(), row_version = row_version + 1 where id = :step
-                """).param("step", step.id()).param("actor", actor).update();
+        owned("knowledge.approval_step_decisions").insert(Values.of()
+                .orNull("step_id", step.id())
+                .orNull("line_id", step.line())
+                .and("decision", "APPROVE")
+                .orNull("reason", reason)
+                .orNull("decided_by", actor));
+        owned("knowledge.approval_line_steps").update(Values.of("state", "APPROVED")
+                .and("decided_by", actor)
+                .now("decided_at")
+                .increment("row_version"), Values.of("id", step.id()));
         if (earlierStepsDone(step.line())) {
-            jdbc.sql("""
-                    update knowledge.approval_line_steps set state = 'OPEN', row_version = row_version + 1
-                     where line_id = :line and step_kind = 'FINAL' and state = 'PENDING'
-                    """).param("line", step.line()).update();
+            owned("knowledge.approval_line_steps").update(Values.of("state", "OPEN")
+                    .increment("row_version"), Values.of("line_id", step.line())
+                    .and("step_kind", "FINAL")
+                    .and("state", "PENDING"));
         }
     }
 
@@ -179,6 +182,7 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
     public UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets,
                        List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> adds,
                        List<com.ekl.core.knowledge.KnowledgeReview.Adjustment> excludes) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         var submission = jdbc.sql("""
                 insert into knowledge.submissions (version_id, submission_no, submitted_by, content_hash, acl_hash,
                     effective_policy_hash, source_revisions_hash, distribution_targets_hash)
@@ -187,6 +191,7 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
                 """).param("id", version.id()).param("author", author).param("content", version.contentHash())
                 .param("acl", version.aclHash()).param("policy", version.policyHash()).param("sources", sources)
                 .param("targets", targets).query(UUID.class).single();
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         var line = jdbc.sql("""
                 insert into knowledge.approval_lines (organization_id, version_id, line_no, drafter_id,
                     submission_id, state, submitted_at, issue_id)
@@ -195,6 +200,7 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
                 from knowledge.approval_lines where version_id = :version returning id
                 """).param("org", organization).param("version", version.id()).param("author", author)
                 .param("submission", submission).query(UUID.class).single();
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         int agreements = jdbc.sql("""
                 insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
                     step_kind, department_id, state, task_id)
@@ -205,17 +211,19 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
                  order by t.department_id, t.id
                 """).param("org", organization).param("line", line).param("version", version.id()).update();
         for (var exclude : excludes) {
-            var excluded = jdbc.sql("""
-                    update knowledge.approval_line_steps set state = 'EXCLUDED', excluded_reason = :reason,
-                        excluded_by = :author, excluded_at = now()
-                     where line_id = :line and step_kind = 'AGREE' and origin = 'AUTO' and department_id = :department
-                    """).param("reason", exclude.reason()).param("author", author).param("line", line)
-                    .param("department", exclude.department()).update();
+            var excluded = owned("knowledge.approval_line_steps").update(Values.of("state", "EXCLUDED")
+                    .and("excluded_reason", exclude.reason())
+                    .and("excluded_by", author)
+                    .now("excluded_at"), Values.of("line_id", line)
+                    .and("step_kind", "AGREE")
+                    .and("origin", "AUTO")
+                    .and("department_id", exclude.department()));
             if (excluded == 0) throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT);
             agreements -= excluded;
         }
         for (var add : adds) {
+            // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
             agreements += jdbc.sql("""
                     insert into knowledge.approval_line_steps (organization_id, line_id, step_order, step_kind,
                         department_id, state, origin, added_reason)
@@ -225,12 +233,13 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
                     """).param("org", organization).param("line", line).param("department", add.department())
                     .param("reason", add.reason()).update();
         }
-        return jdbc.sql("""
-                insert into knowledge.approval_line_steps (organization_id, line_id, step_order,
-                    step_kind, department_id, state) values (:org, :line, 2, 'FINAL', :department, :state) returning id
-                """).param("org", organization).param("line", line).param("department", version.department())
-                .param("state", agreements == 0 ? "OPEN" : "PENDING")
-                .query(UUID.class).single();
+        return owned("knowledge.approval_line_steps").insertReturning(Values.of()
+                .orNull("organization_id", organization)
+                .orNull("line_id", line)
+                .and("step_order", 2)
+                .and("step_kind", "FINAL")
+                .orNull("department_id", version.department())
+                .orNull("state", agreements == 0 ? "OPEN" : "PENDING"), "id", UUID.class);
     }
 
     @Override
@@ -269,6 +278,7 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
 
     @Override
     public void recordDecision(Version version, Pending step, UUID actor, String decision, String reason) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         var review = jdbc.sql("""
                 insert into knowledge.reviews (version_id, submission_id, reviewer_id, decision, reason,
                     content_hash, acl_hash, effective_policy_hash, source_revisions_hash, distribution_targets_hash)
@@ -282,19 +292,21 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
             case "RETURN" -> "RETURNED";
             default -> "REJECTED";
         };
-        jdbc.sql("""
-                insert into knowledge.approval_step_decisions (step_id, line_id, decision, reason, decided_by, review_id)
-                values (:step, :line, :decision, :reason, :actor, :review)
-                """).param("step", step.id()).param("line", step.line()).param("decision", decision)
-                .param("reason", reason).param("actor", actor).param("review", review).update();
-        jdbc.sql("""
-                update knowledge.approval_line_steps set state = :closed, decided_by = :actor,
-                    decided_at = now(), row_version = row_version + 1 where id = :step
-                """).param("closed", closed).param("actor", actor).param("step", step.id()).update();
-        jdbc.sql("""
-                update knowledge.approval_lines set state = :closed, closed_at = now(), row_version = row_version + 1
-                where id = :line
-                """).param("closed", closed).param("line", step.line()).update();
+        owned("knowledge.approval_step_decisions").insert(Values.of()
+                .orNull("step_id", step.id())
+                .orNull("line_id", step.line())
+                .orNull("decision", decision)
+                .orNull("reason", reason)
+                .orNull("decided_by", actor)
+                .orNull("review_id", review));
+        owned("knowledge.approval_line_steps").update(Values.of("state", closed)
+                .and("decided_by", actor)
+                .now("decided_at")
+                .increment("row_version"), Values.of("id", step.id()));
+        updateWhere(Values.of("state", closed)
+                .now("closed_at")
+                .increment("row_version"), Values.of("id", step.line()));
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update knowledge.approval_line_steps set state = 'CANCELLED', row_version = row_version + 1
                 where line_id = :line and state in ('OPEN','PENDING')
@@ -377,13 +389,13 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
 
     @Override
     public void withdraw(Version version, UUID line, UUID actor, String reason) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update knowledge.approval_line_steps set state = 'CANCELLED', row_version = row_version + 1
                  where line_id = :line and state in ('OPEN', 'PENDING')
                 """).param("line", line).update();
-        jdbc.sql("""
-                update knowledge.approval_lines set state = 'WITHDRAWN', closed_at = now(), row_version = row_version + 1
-                 where id = :line
-                """).param("line", line).update();
+        updateWhere(Values.of("state", "WITHDRAWN")
+                .now("closed_at")
+                .increment("row_version"), Values.of("id", line));
     }
 }

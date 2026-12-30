@@ -42,6 +42,7 @@ class DirectoryDaoImpl extends BaseDao<Principal> implements DirectoryDao {
 
     @Override
     public UUID userPrincipal(UUID organization, UUID account) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into iam.principals (organization_id, kind, user_id, person_id)
                 select u.organization_id, 'USER', u.id, u.person_id from iam.users u
@@ -54,6 +55,7 @@ class DirectoryDaoImpl extends BaseDao<Principal> implements DirectoryDao {
 
     @Override
     public void closeDepartment(UUID organization, UUID department) {
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 update iam.departments set active = false, valid_to = statement_timestamp() where organization_id = :org and id = :source
                 """).param("org", organization).param("source", department).update();
@@ -61,6 +63,7 @@ class DirectoryDaoImpl extends BaseDao<Principal> implements DirectoryDao {
 
     @Override
     public boolean setDuty(UUID organization, UUID department, String duty) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         return jdbc.sql("update iam.departments set duty = :duty where id = :id and organization_id = :org and active")
                 .param("duty", duty).param("id", department).param("org", organization).update() == 1;
     }

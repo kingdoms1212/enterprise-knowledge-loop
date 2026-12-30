@@ -20,6 +20,7 @@ import java.util.UUID;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import com.ekl.core.knowledge.KnowledgeCandidate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -72,6 +73,7 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements Kn
 
     @Override
     public void createCandidate(String signal, List<UUID> cases) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         var id = jdbc.sql("""
                 insert into casework.knowledge_candidates (signal, department_id, dedup_key)
                 select :signal, department_id, :key from casework.issues where id = :first returning id
@@ -79,8 +81,9 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements Kn
                 .param("key", signal + ":" + String.join(",", cases.stream().map(UUID::toString).sorted().toList()))
                 .query(UUID.class).single();
         for (var issueId : cases) {
-            jdbc.sql("insert into casework.knowledge_candidate_issues (candidate_id, issue_id) values (:id, :case)")
-                    .param("id", id).param("case", issueId).update();
+            owned("casework.knowledge_candidate_issues").insert(Values.of()
+                    .orNull("candidate_id", id)
+                    .orNull("issue_id", issueId));
         }
     }
 
@@ -103,6 +106,7 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements Kn
 
     @Override
     public void createImprovementCandidate(UUID version) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into casework.knowledge_candidates (signal, department_id, dedup_key, knowledge_version_id)
                 select 'IMPROVEMENT_FEEDBACK', p.owner_department_id, 'IMPROVEMENT_FEEDBACK:' || p.resource_id, p.resource_id
@@ -130,10 +134,10 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements Kn
 
     @Override
     public void promoteRevision(UUID candidate, long version, UUID revision) {
-        jdbc.sql("""
-                update casework.knowledge_candidates set status = 'PROMOTED', promoted_version_id = :revision,
-                    row_version = row_version + 1 where id = :id and row_version = :version
-                """).param("revision", revision).param("id", candidate).param("version", version).update();
+        updateWhere(Values.of("status", "PROMOTED")
+                .and("promoted_version_id", revision)
+                .increment("row_version"), Values.of("id", candidate)
+                .and("row_version", version));
     }
 
     @Override
@@ -174,18 +178,18 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements Kn
 
     @Override
     public void promote(UUID candidate, long version, UUID issueId) {
-        jdbc.sql("""
-                update casework.knowledge_candidates set status = 'PROMOTED', promoted_issue_id = :case,
-                    row_version = row_version + 1 where id = :id and row_version = :version
-                """).param("case", issueId).param("id", candidate).param("version", version).update();
+        updateWhere(Values.of("status", "PROMOTED")
+                .and("promoted_issue_id", issueId)
+                .increment("row_version"), Values.of("id", candidate)
+                .and("row_version", version));
     }
 
     @Override
     public void dismiss(UUID candidate, long version, String reason) {
-        jdbc.sql("""
-                update casework.knowledge_candidates set status = 'DISMISSED', dismissed_reason = :reason,
-                    row_version = row_version + 1 where id = :id and row_version = :version
-                """).param("reason", reason).param("id", candidate).param("version", version).update();
+        updateWhere(Values.of("status", "DISMISSED")
+                .and("dismissed_reason", reason)
+                .increment("row_version"), Values.of("id", candidate)
+                .and("row_version", version));
     }
 
     @Override

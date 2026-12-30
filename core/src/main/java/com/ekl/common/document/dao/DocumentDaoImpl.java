@@ -17,6 +17,7 @@ import com.ekl.common.document.DocumentVersionSummary;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.ReadScope;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -84,14 +85,16 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
 
     @Override
     public void create(UUID id, UUID department, UUID folder, String title) {
-        jdbc.sql("""
-                insert into intake.documents (id, title, owner_department_id, folder_id)
-                values (:id, :title, :dept, :folder)
-                """).param("id", id).param("title", title).param("dept", department).param("folder", folder).update();
+        insert(Values.of()
+                .orNull("id", id)
+                .orNull("title", title)
+                .orNull("owner_department_id", department)
+                .orNull("folder_id", folder));
     }
 
     @Override
     public void addVersion(UUID id, UUID version, String blob, byte[] hash, String mime, UUID actor) {
+        // [고유 SQL] 하위 질의로 대상이나 값을 정함
         jdbc.sql("""
                 insert into intake.document_versions (id, document_id, version_no, blob_key, sha256, mime, created_by)
                 values (:version, :id,
@@ -103,10 +106,9 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
 
     @Override
     public void replaceCurrent(UUID id, UUID version, long revision) {
-        jdbc.sql("""
-                update intake.documents set current_version_id = :version, row_version = row_version + 1
-                where id = :id and row_version = :revision
-                """).param("id", id).param("version", version).param("revision", revision).update();
+        updateWhere(Values.of("current_version_id", version)
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", revision));
     }
 
     @Override
@@ -120,23 +122,24 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
     @Override
     public void publish(UUID id, UUID version, UUID actor, long revision) {
         retirePublishedVersion(id);
-        jdbc.sql("""
-                update intake.document_versions set publish_state = 'PUBLISHED', published_by = :actor, published_at = now()
-                where id = :version and document_id = :id
-                """).param("id", id).param("version", version).param("actor", actor).update();
-        jdbc.sql("""
-                update intake.documents set published_version_id = :version, active_index_revision_id = null,
-                    row_version = row_version + 1 where id = :id and row_version = :revision
-                """).param("id", id).param("version", version).param("revision", revision).update();
+        owned("intake.document_versions").update(Values.of("publish_state", "PUBLISHED")
+                .and("published_by", actor)
+                .now("published_at"), Values.of("id", version)
+                .and("document_id", id));
+        updateWhere(Values.of("published_version_id", version)
+                .orNull("active_index_revision_id", null)
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", revision));
     }
 
     @Override
     public boolean unpublish(UUID id, UUID version, long revision) {
-        int updated = jdbc.sql("""
-                update intake.documents set published_version_id = null, active_index_revision_id = null,
-                    row_version = row_version + 1
-                 where id = :id and published_version_id = :version and row_version = :revision
-                """).param("id", id).param("version", version).param("revision", revision).update();
+        int updated = updateWhere(Values.of()
+                .orNull("published_version_id", null)
+                .orNull("active_index_revision_id", null)
+                .increment("row_version"), Values.of("id", id)
+                .and("published_version_id", version)
+                .and("row_version", revision));
         if (updated == 0) {
             return false;
         }
@@ -147,16 +150,20 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
     @Override
     public void retire(UUID id, UUID actor, String reason, long revision) {
         retirePublishedVersion(id);
-        jdbc.sql("""
-                update intake.documents set published_version_id = null, active_index_revision_id = null,
-                    disposed_at = now(), disposed_by = :actor, disposal_reason = :reason, row_version = row_version + 1
-                where id = :id and row_version = :revision
-                """).param("id", id).param("actor", actor).param("reason", reason).param("revision", revision).update();
+        updateWhere(Values.of()
+                .orNull("published_version_id", null)
+                .orNull("active_index_revision_id", null)
+                .now("disposed_at")
+                .and("disposed_by", actor)
+                .and("disposal_reason", reason)
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", revision));
     }
 
     /** A failed parse of the current version waits for the parser again. */
     @Override
     public boolean resetFailedParse(UUID document, UUID version) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         return jdbc.sql("""
                 update intake.document_versions v set parse_status = 'PENDING', parse_result = null
                   from intake.documents d where d.id = :resource and d.current_version_id = :version
@@ -165,20 +172,19 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
     }
 
     private void retirePublishedVersion(UUID id) {
-        jdbc.sql("""
-                update intake.document_versions set publish_state = 'RETIRED'
-                where document_id = :id and publish_state = 'PUBLISHED'
-                """).param("id", id).update();
+        owned("intake.document_versions").update(Values.of("publish_state", "RETIRED"), Values.of("document_id", id)
+                .and("publish_state", "PUBLISHED"));
     }
 
     @Override
     public void move(UUID id, UUID folder) {
-        jdbc.sql("update intake.documents set folder_id = :parent, row_version = row_version + 1 where id = :id")
-                .param("parent", folder).param("id", id).update();
+        updateWhere(Values.of("folder_id", folder)
+                .increment("row_version"), Values.of("id", id));
     }
 
     @Override
     public void transferBySuccession(UUID event, UUID successor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update intake.documents d set owner_department_id = :successor, row_version = row_version + 1
                 from iam.succession_items item where item.event_id = :event and item.resource_id = d.id and item.state = 'RESOLVED'
@@ -196,6 +202,7 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
 
     @Override
     public boolean decideCategory(UUID document, String category, String expected, String overrideReason, UUID actor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         return jdbc.sql("""
                 update intake.documents
                    set category = :category, category_decided_by = :actor, category_decided_at = now(),
@@ -211,24 +218,22 @@ class DocumentDaoImpl extends BaseDao<DocumentRow> implements DocumentDao {
                 select id from intake.documents where id = :document and disposed_at is null for update
                 """).param("document", document).query(UUID.class).optional();
         if (active.isPresent()) {
-            jdbc.sql("""
-                    update intake.document_versions set parse_status = :status, parse_result = cast(:result as jsonb)
-                    where id = :version and document_id = :document and parse_status = 'PENDING'
-                    """).param("status", status).param("result", result).param("version", version)
-                    .param("document", document).update();
+            owned("intake.document_versions").update(Values.of("parse_status", status)
+                    .json("parse_result", result), Values.of("id", version)
+                    .and("document_id", document)
+                    .and("parse_status", "PENDING"));
         }
     }
 
     @Override
     public void activateIndex(UUID document, UUID version, UUID revision) {
-        jdbc.sql("""
-                update intake.documents set active_index_revision_id = :revision
-                where id = :document and published_version_id = :version
-                """).param("revision", revision).param("document", document).param("version", version).update();
+        updateWhere(Values.of("active_index_revision_id", revision), Values.of("id", document)
+                .and("published_version_id", version));
     }
 
     @Override
     public void adoptPipelineIndex(UUID organization, UUID version) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update intake.documents d set active_index_revision_id = i.id
                   from iam.secured_resources r, iam.resource_policies p, knowledge.index_revisions i

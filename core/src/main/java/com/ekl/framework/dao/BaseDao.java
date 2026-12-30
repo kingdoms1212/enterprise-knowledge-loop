@@ -120,12 +120,7 @@ public abstract class BaseDao<T extends Record> extends TableAccess<T> implement
             if (!columns().contains(column) || column.equals(version) || column.equals(table().idColumn())) {
                 throw new IllegalArgumentException(table().qualifiedName() + ": cannot set " + column);
             }
-            if (value == Values.NOW) {
-                assignments.add(column + " = now()");
-            } else {
-                assignments.add(column + " = :" + column);
-                parameters.put(column, value);
-            }
+            assignments.add(column + " = " + TableWriter.expression(column, value, column, parameters));
         });
         assignments.add(version + " = " + version + " + 1");
         parameters.put("__id", id);

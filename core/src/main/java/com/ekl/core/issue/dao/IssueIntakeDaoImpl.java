@@ -75,10 +75,11 @@ class IssueIntakeDaoImpl extends BaseDao<SourceDataset> implements IssueIntakeDa
 
     @Override
     public void provenance(UUID dataset, UUID issue, String externalId) {
-        jdbc.sql("""
-                insert into intake.data_provenance (dataset_id, issue_id, source_record_key, review_status)
-                values (:dataset, :voice, :externalId, 'PENDING')
-                """).param("dataset", dataset).param("voice", issue).param("externalId", externalId).update();
+        owned("intake.data_provenance").insert(Values.of()
+                .orNull("dataset_id", dataset)
+                .orNull("issue_id", issue)
+                .orNull("source_record_key", externalId)
+                .and("review_status", "PENDING"));
     }
 
 }

@@ -41,6 +41,7 @@ class PolicyChangeDaoImpl extends BaseDao<PolicyChangeRequest> implements Policy
 
     @Override
     public UUID propose(SessionContext session, PolicyChangeResource resource, String type, String hash, String payload, String reason) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into iam.policy_change_requests (organization_id, target_resource_id, change_type, is_expansion,
                     expected_revision, change_hash, payload, reason, requested_by)
@@ -92,12 +93,13 @@ class PolicyChangeDaoImpl extends BaseDao<PolicyChangeRequest> implements Policy
     @Override
     public void decide(SessionContext session, PolicyChangeProposal request, String state, String reason) {
         if (!"INVALIDATED".equals(state)) {
-            jdbc.sql("""
-                    insert into iam.policy_change_approvals
-                        (request_id, approver_id, approval_kind, change_hash, decision, reason)
-                    values (:id, :actor, 'POLICY', :hash, :decision, :reason)
-                    """).param("id", request.id()).param("actor", session.accountId()).param("hash", request.hash())
-                    .param("decision", "APPLIED".equals(state) ? "APPROVE" : "REJECT").param("reason", reason).update();
+            owned("iam.policy_change_approvals").insert(Values.of()
+                    .orNull("request_id", request.id())
+                    .orNull("approver_id", session.accountId())
+                    .and("approval_kind", "POLICY")
+                    .orNull("change_hash", request.hash())
+                    .orNull("decision", "APPLIED".equals(state) ? "APPROVE" : "REJECT")
+                    .orNull("reason", reason));
         }
         // The request was locked (for update) by lockProposal in this transaction, so its version still holds.
         // A pending request has no applied_at yet, so only an applied one sets it.

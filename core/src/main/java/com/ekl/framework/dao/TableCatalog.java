@@ -81,6 +81,7 @@ class TableCatalog implements SmartInitializingSingleton {
         }
         for (var dao : daos) {
             dao.prepare(columns.getOrDefault(dao.table().qualifiedName(), Set.of()));
+            dao.prepareOwned(columns);
         }
         LOG.info("Prepared base SQL for {} DAOs on {} tables ({} owned in all)", daos.size(), names.size(), owners.size());
     }

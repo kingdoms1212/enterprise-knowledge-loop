@@ -24,6 +24,7 @@ import com.ekl.core.retrieval.EmbeddingModel;
 import com.ekl.common.acl.port.IndexPolicyPort;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
@@ -124,6 +125,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
     @Override
     public void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge,
                                   boolean publish) {
+        // [고유 SQL] 충돌 때 저장된 값으로 계산해 고침(계산 upsert)
         var run = jdbc.sql("""
                 insert into ops.pipeline_runs
                      (pipeline_version_id, source_kind, source_id, policy_revision, idempotency_key,
@@ -140,6 +142,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
         // and only then marks the keyword index READY, so the revision is not searched with untokenized text.
         boolean kiwi = jdbc.sql("select chunk_config ->> 'keyword' = 'kiwi' from ops.pipeline_versions where id = :pipeline")
                 .param("pipeline", source.pipeline()).query(Boolean.class).optional().orElse(null) == Boolean.TRUE;
+        // [고유 SQL] 여러 행을 한 문장으로 넣음
         jdbc.sql("""
                 insert into knowledge.chunks
                     (id, index_revision_id, ordinal, text, text_hash, source_locator,
@@ -151,11 +154,9 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
                 """).param("chunks", json.writeValueAsString(chunks)).param("revision", revision)
                 .param("run", run).param("acl", source.acl()).param("epoch", source.epoch()).param("kiwi", kiwi).update();
         boolean vectorReady = writeVectors(source.pipeline(), chunks);
-        jdbc.sql("""
-                update knowledge.index_revisions set keyword_state = :keyword, vector_state = :vector, chunk_count = :count
-                 where id = :revision
-                """).param("revision", revision).param("count", chunks.size()).param("keyword", kiwi ? "WRITING" : "READY")
-                .param("vector", vectorReady ? "READY" : "PENDING").update();
+        updateWhere(Values.of("keyword_state", kiwi ? "WRITING" : "READY")
+                .and("vector_state", vectorReady ? "READY" : "PENDING")
+                .and("chunk_count", chunks.size()), Values.of("id", revision));
         if (!publish) supersedeOlderCandidates(revision, source.pipeline(), knowledge ? null : job.document(), source.version());
     }
 
@@ -164,6 +165,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
      * version or policy revision). Revisions that are active for search are never touched here.
      */
     private void supersedeOlderCandidates(UUID revision, UUID pipeline, UUID document, UUID version) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.index_revisions i set superseded_at = now()
                  where i.pipeline_version_id = :pipeline and i.id <> :revision and i.superseded_at is null
@@ -215,6 +217,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
     }
 
     private void insertVectors(EmbeddingModel selected, Map<UUID, String> vectors) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into knowledge.chunk_embeddings (chunk_id, embedding_model_version_id, dims, embedding)
                 select cast(entry.key as uuid), :model, :dimensions, cast(entry.value as vector)
@@ -267,11 +270,11 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
     @Override
     public boolean completeTokens(PendingTokens pending, Map<UUID, String> tokens) {
         // Same guard as vectors: a revision superseded while Kiwi ran keeps its state and is not searched.
-        var updated = jdbc.sql("""
-                update knowledge.index_revisions set keyword_state = 'READY'
-                 where id = :revision and keyword_state = 'WRITING' and superseded_at is null
-                """).param("revision", pending.revision()).update();
+        var updated = updateWhere(Values.of("keyword_state", "READY"), Values.of("id", pending.revision())
+                .and("keyword_state", "WRITING")
+                .isNull("superseded_at"));
         if (updated == 1) {
+            // [고유 SQL] 다른 표와 엮어 고침(update-from)
             jdbc.sql("""
                     update knowledge.chunks c set search_tokens = entry.value
                       from jsonb_each_text(cast(:rows as jsonb)) as entry
@@ -284,16 +287,16 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
     @Override
     public boolean completeVectors(PendingVectors pending, Map<UUID, String> vectors) {
         // A revision superseded while the model was running keeps its state; its chunks are no longer searched.
-        var updated = jdbc.sql("""
-                update knowledge.index_revisions set vector_state = 'READY'
-                 where id = :revision and vector_state = 'PENDING' and superseded_at is null
-                """).param("revision", pending.revision()).update();
+        var updated = updateWhere(Values.of("vector_state", "READY"), Values.of("id", pending.revision())
+                .and("vector_state", "PENDING")
+                .isNull("superseded_at"));
         if (updated == 1) insertVectors(pending.model(), vectors);
         return updated == 1;
     }
 
     @Override
     public void supersedeOtherKnowledgeRevisions(UUID version) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.index_revisions i set superseded_at = now()
                   from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
@@ -306,14 +309,14 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
 
     @Override
     public void retireKnowledge(UUID version) {
-        jdbc.sql("""
-                update knowledge.index_revisions set superseded_at = now()
-                 where version_id = :version and superseded_at is null
-                """).param("version", version).update();
+        updateWhere(Values.of()
+                .now("superseded_at"), Values.of("version_id", version)
+                .isNull("superseded_at"));
     }
 
     @Override
     public void supersedeInactive(UUID document) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.index_revisions i set superseded_at = now()
                 from intake.documents d
@@ -330,6 +333,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
     /** Policy changes reach the index revision and chunks here, so the index tables keep one writer. */
     @Override
     public void syncPolicies(UUID organization, List<UUID> changed) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.index_revisions i set policy_revision = p.policy_revision,
                     effective_policy_hash = p.effective_policy_hash,
@@ -338,6 +342,7 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
                  where p.organization_id = :org and p.resource_id in (:ids)
                    and i.id = d.active_index_revision_id and i.superseded_at is null
                 """).param("org", organization).param("ids", changed).update();
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.chunks c set acl_id = p.acl_id, policy_epoch = e.revision
                   from intake.documents d join iam.resource_policies p on p.resource_id = d.id

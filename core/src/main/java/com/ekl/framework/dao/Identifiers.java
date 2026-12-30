@@ -20,6 +20,15 @@ final class Identifiers {
         return name;
     }
 
+    /** {@code schema.table}, both parts plain names. */
+    static String requireQualified(String name) {
+        var parts = name == null ? new String[0] : name.split("\\.");
+        if (parts.length != 2 || !valid(parts[0]) || !valid(parts[1])) {
+            throw new IllegalArgumentException("not a table name: " + name);
+        }
+        return name;
+    }
+
     /** camelCase record component name to snake_case column name. */
     static String column(String component) {
         var out = new StringBuilder();

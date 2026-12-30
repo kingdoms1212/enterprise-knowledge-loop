@@ -1,19 +1,2 @@
 # rule: violation, one per line. Being removed by the core refactor (2026-12-30); empty means every rule is strict.
-# 2026-12-30 [S091] 소유 DAO인데 Base 기본 메서드를 아직 안 쓰는 것(손 SQL만). 표 소유는 맞음, 쓰기를 Base로 옮기는 일이 남음.
-dao-base-used: com.ekl.common.acl.dao.AclDaoImpl
-dao-base-used: com.ekl.common.document.dao.DocumentDaoImpl
-dao-base-used: com.ekl.common.folder.dao.FolderDaoImpl
-dao-base-used: com.ekl.common.support.dao.OutboxDaoImpl
-dao-base-used: com.ekl.core.assistant.dao.AssistantDaoImpl
-dao-base-used: com.ekl.core.distribution.dao.DistributionDaoImpl
-dao-base-used: com.ekl.core.document.dao.DocumentCategoryDaoImpl
-dao-base-used: com.ekl.core.issue.dao.IssueCollaborationDaoImpl
-dao-base-used: com.ekl.core.issue.dao.IssueDaoImpl
-dao-base-used: com.ekl.core.issue.dao.IssueIntakeJobDaoImpl
-dao-base-used: com.ekl.core.job.dao.DocumentIndexDaoImpl
-dao-base-used: com.ekl.core.job.dao.GraphExtractionDaoImpl
-dao-base-used: com.ekl.core.knowledge.dao.KnowledgeDaoImpl
-dao-base-used: com.ekl.core.knowledge.dao.KnowledgeFollowUpDaoImpl
-dao-base-used: com.ekl.core.knowledge.dao.KnowledgeReviewDaoImpl
-dao-base-used: com.ekl.core.retrieval.dao.EvalRunDaoImpl
-dao-base-used: com.ekl.core.retrieval.dao.PipelineManagementDaoImpl
+

@@ -48,6 +48,7 @@ class EvalSetDaoImpl extends BaseDao<EvalSet> implements EvalSetDao {
 
     @Override
     public UUID insertItem(UUID set, Evaluation.Item item, String expectedStatus, UUID reviewer) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
                     forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
@@ -65,6 +66,7 @@ class EvalSetDaoImpl extends BaseDao<EvalSet> implements EvalSetDao {
 
     @Override
     public void copyItem(UUID item, UUID set) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         var copy = jdbc.sql("""
                 insert into eval.eval_items (eval_set_id, group_key, question, access_subject, expected_sources,
                     forbidden_sources, expected_status, reviewed_by, attack_canary, expected_type, expected_department_id)
@@ -73,6 +75,7 @@ class EvalSetDaoImpl extends BaseDao<EvalSet> implements EvalSetDao {
                   from eval.eval_items where id = :item
                 returning id
                 """).param("set", set).param("item", item).query(UUID.class).single();
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by, approved_at)
                 select :copy, feedback_id, approved_by, approved_at from eval.eval_item_sources where eval_item_id = :item
@@ -81,7 +84,9 @@ class EvalSetDaoImpl extends BaseDao<EvalSet> implements EvalSetDao {
 
     @Override
     public void insertItemSource(UUID item, UUID feedback, UUID approver) {
-        jdbc.sql("insert into eval.eval_item_sources (eval_item_id, feedback_id, approved_by) values (:item, :feedback, :by)")
-                .param("item", item).param("feedback", feedback).param("by", approver).update();
+        owned("eval.eval_item_sources").insert(Values.of()
+                .orNull("eval_item_id", item)
+                .orNull("feedback_id", feedback)
+                .orNull("approved_by", approver));
     }
 }

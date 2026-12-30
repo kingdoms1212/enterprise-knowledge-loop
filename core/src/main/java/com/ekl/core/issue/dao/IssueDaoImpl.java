@@ -17,6 +17,7 @@ import com.ekl.core.issue.IssueCollaboration;
 import com.ekl.core.issue.IssueSummary;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import java.util.List;
@@ -57,6 +58,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void confirmTriage(SessionContext session, TriagedIssue issue, String fromState) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         int updated = jdbc.sql("""
                 update casework.issues set state = 'OPEN', handler_id = :handler, department_id = :dept,
                     type_final = :type, urgency_final = :urgency, triage_override_reason = :reason,
@@ -68,15 +70,16 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
                 .param("reason", issue.overrideReason()).param("actor", session.accountId())
                 .param("version", issue.version()).update();
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        jdbc.sql("""
-                insert into casework.issue_assignments (issue_id, handler_id, assigned_by)
-                values (:id, :handler, :actor)
-                """).param("id", issue.id()).param("handler", issue.handler()).param("actor", session.accountId()).update();
-        jdbc.sql("""
-                insert into casework.issue_state_transitions (issue_id, from_state, to_state, actor_id, reason)
-                values (:id, :from, 'OPEN', :actor, :reason)
-                """).param("id", issue.id()).param("from", fromState).param("actor", session.accountId())
-                .param("reason", issue.overrideReason()).update();
+        owned("casework.issue_assignments").insert(Values.of()
+                .orNull("issue_id", issue.id())
+                .orNull("handler_id", issue.handler())
+                .orNull("assigned_by", session.accountId()));
+        owned("casework.issue_state_transitions").insert(Values.of()
+                .orNull("issue_id", issue.id())
+                .orNull("from_state", fromState)
+                .and("to_state", "OPEN")
+                .orNull("actor_id", session.accountId())
+                .orNull("reason", issue.overrideReason()));
     }
 
     @Override
@@ -98,11 +101,13 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public UUID addLink(SessionContext session, UUID from, UUID to, String type, String note) {
-        return jdbc.sql("""
-                insert into casework.issue_links (organization_id, from_issue_id, to_issue_id, link_type, note, created_by)
-                values (:org, :from, :to, :type, :note, :actor) returning id
-                """).param("org", session.organizationId()).param("from", from).param("to", to).param("type", type)
-                .param("note", note).param("actor", session.accountId()).query(UUID.class).single();
+        return owned("casework.issue_links").insertReturning(Values.of()
+                .orNull("organization_id", session.organizationId())
+                .orNull("from_issue_id", from)
+                .orNull("to_issue_id", to)
+                .orNull("link_type", type)
+                .orNull("note", note)
+                .orNull("created_by", session.accountId()), "id", UUID.class);
     }
 
     @Override
@@ -116,19 +121,20 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void removeLink(UUID link, UUID actor, String reason) {
-        jdbc.sql("""
-                update casework.issue_links set removed_at = now(), removed_by = :actor, removed_reason = :reason
-                 where id = :id and removed_at is null
-                """).param("id", link).param("actor", actor).param("reason", reason).update();
+        owned("casework.issue_links").update(Values.of()
+                .now("removed_at")
+                .and("removed_by", actor)
+                .and("removed_reason", reason), Values.of("id", link)
+                .isNull("removed_at"));
     }
 
     @Override
     public void closeDuplicate(UUID id, String state, long version, UUID actor, String note) {
-        int updated = jdbc.sql("""
-                update casework.issues set state = 'CLOSED', closed_reason = 'DUPLICATE', close_note = :note,
-                    row_version = row_version + 1
-                 where id = :id and row_version = :version
-                """).param("id", id).param("note", note).param("version", version).update();
+        int updated = updateWhere(Values.of("state", "CLOSED")
+                .and("closed_reason", "DUPLICATE")
+                .and("close_note", note)
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", version));
         if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
         transition(id, state, "CLOSED", actor, note);
     }
@@ -153,6 +159,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void setKnowledge(UUID issueId, long version, boolean enabled, UUID actor) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update casework.issues set knowledge_requested = :enabled,
                     knowledge_requested_by = case when :enabled then cast(:actor as uuid) end,
@@ -163,8 +170,8 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void bumpVersion(UUID issueId) {
-        jdbc.sql("update casework.issues set row_version = row_version + 1 where id = :id")
-                .param("id", issueId).update();
+        updateWhere(Values.of()
+                .increment("row_version"), Values.of("id", issueId));
     }
 
     @Override
@@ -206,12 +213,13 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void changeHandler(UUID issueId, UUID handler, UUID actor, String reason) {
-        jdbc.sql("update casework.issues set handler_id = :handler, row_version = row_version + 1 where id = :id")
-                .param("handler", handler).param("id", issueId).update();
-        jdbc.sql("""
-                insert into casework.issue_assignments (issue_id, handler_id, assigned_by, reason)
-                values (:id, :handler, :actor, :reason)
-                """).param("id", issueId).param("handler", handler).param("actor", actor).param("reason", reason).update();
+        updateWhere(Values.of("handler_id", handler)
+                .increment("row_version"), Values.of("id", issueId));
+        owned("casework.issue_assignments").insert(Values.of()
+                .orNull("issue_id", issueId)
+                .orNull("handler_id", handler)
+                .orNull("assigned_by", actor)
+                .orNull("reason", reason));
     }
 
     @Override
@@ -231,6 +239,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public UUID addDecision(UUID id, UUID actor, UUID previous, UUID analysis, String decision, String reason) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into casework.human_decisions (issue_id, revision_no, supersedes_id, analysis_id,
                     decision, reason, decided_by)
@@ -244,11 +253,10 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     @Override
     public void recordDecision(UUID id, LockedIssue row, UUID decision, UUID actor) {
         var next = "IN_ACTION".equals(row.state()) ? "IN_ACTION" : "DECIDED";
-        jdbc.sql("""
-                update casework.issues set current_decision_id = :decision, state = :state, row_version = row_version + 1
-                 where id = :id and row_version = :version
-                """).param("id", id).param("decision", decision).param("state", next)
-                .param("version", row.version()).update();
+        updateWhere(Values.of("current_decision_id", decision)
+                .and("state", next)
+                .increment("row_version"), Values.of("id", id)
+                .and("row_version", row.version()));
         if (!next.equals(row.state())) {
             transition(id, row.state(), next, actor, null);
         }
@@ -256,12 +264,13 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void addOutcome(UUID id, UUID decision, IssueChange.Outcome outcome) {
-        jdbc.sql("""
-                insert into casework.outcomes (issue_id, decision_id, result, summary, applicability, limitations)
-                values (:id, :decision, :result, :summary, :applicability, :limitations)
-                """).param("id", id).param("decision", decision).param("result", outcome.result())
-                .param("summary", outcome.summary()).param("applicability", outcome.applicability())
-                .param("limitations", outcome.limitations()).update();
+        owned("casework.outcomes").insert(Values.of()
+                .orNull("issue_id", id)
+                .orNull("decision_id", decision)
+                .orNull("result", outcome.result())
+                .orNull("summary", outcome.summary())
+                .orNull("applicability", outcome.applicability())
+                .orNull("limitations", outcome.limitations()));
     }
 
     @Override
@@ -298,18 +307,21 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     @Override
     public void recordReference(UUID id, UUID actor, UUID decision, IssueChange.Reference reference,
                                 PublishedSource source) {
-        jdbc.sql("""
-                insert into casework.issue_references (issue_id, reference_type, document_version_id, knowledge_version_id,
-                    selection_origin, usage_type, reason, added_by, policy_hash_at_use)
-                values (:id, :type, :document, :knowledge, 'USER_SELECTED', 'APPLIED', :reason, :actor, :hash)
-                on conflict do nothing
-                """).param("id", id).param("type", reference.document() == null ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
-                .param("document", reference.document()).param("knowledge", reference.knowledge())
-                .param("reason", reference.reason()).param("actor", actor).param("hash", source.policyHash()).update();
+        owned("casework.issue_references").insertOrIgnore(Values.of()
+                .orNull("issue_id", id)
+                .orNull("reference_type", reference.document() == null ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
+                .orNull("document_version_id", reference.document())
+                .orNull("knowledge_version_id", reference.knowledge())
+                .and("selection_origin", "USER_SELECTED")
+                .and("usage_type", "APPLIED")
+                .orNull("reason", reference.reason())
+                .orNull("added_by", actor)
+                .orNull("policy_hash_at_use", source.policyHash()));
     }
 
     @Override
     public void close(UUID id, LockedIssue row, UUID actor, UUID decision, String type, String note, boolean knowledge) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update casework.issues set state = 'CLOSED', closed_reason = 'COMPLETED',
                     close_type = :type, close_note = :note, current_decision_id = :decision, row_version = row_version + 1,
@@ -325,19 +337,20 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     /** A voice intake whose personal data check failed goes back to RECEIVED for another check. */
     @Override
     public boolean resetFailedVoiceIntake(UUID issue) {
-        return jdbc.sql("""
-                update casework.issues set pii_status = 'PENDING', state = 'RECEIVED',
-                  row_version = row_version + 1 where id = :resource and state = 'QUARANTINED'
-                  and pii_status = 'FAILED'
-                """).param("resource", issue).update() == 1;
+        return updateWhere(Values.of("pii_status", "PENDING")
+                .and("state", "RECEIVED")
+                .increment("row_version"), Values.of("id", issue)
+                .and("state", "QUARANTINED")
+                .and("pii_status", "FAILED")) == 1;
     }
 
     private void transition(UUID id, String from, String to, UUID actor, String reason) {
-        jdbc.sql("""
-                insert into casework.issue_state_transitions (issue_id, from_state, to_state, actor_id, reason)
-                values (:id, :from, :to, :actor, :reason)
-                """).param("id", id).param("from", from).param("to", to)
-                .param("actor", actor).param("reason", reason).update();
+        owned("casework.issue_state_transitions").insert(Values.of()
+                .orNull("issue_id", id)
+                .orNull("from_state", from)
+                .orNull("to_state", to)
+                .orNull("actor_id", actor)
+                .orNull("reason", reason));
     }
 
     @Override
@@ -364,6 +377,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     /** The version moves once, when the cleaned text first appears; a retried job writes the same text again. */
     @Override
     public void voiceCleaned(UUID issue, String title, String body) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update casework.issues set clean_title = :title, clean_text = :body, pii_status = 'CLEANED',
                     cleaning_config = 'voice-pattern-v1', state = 'CLEANING',
@@ -375,18 +389,16 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     /** Only the state moves: the cleaned text a reader saw at this version is unchanged. */
     @Override
     public void voiceAnalyzed(UUID issue, String state) {
-        jdbc.sql("""
-                update casework.issues set state = :state where id = :id and state = 'CLEANING'
-                """).param("state", state).param("id", issue).update();
+        updateWhere(Values.of("state", state), Values.of("id", issue)
+                .and("state", "CLEANING"));
     }
 
     @Override
     public void quarantineVoice(UUID issue, String piiStatus) {
-        jdbc.sql("""
-                update casework.issues set pii_status = :status, state = 'QUARANTINED',
-                    cleaning_config = 'voice-pattern-v1', row_version = row_version + 1
-                 where id = :id
-                """).param("status", piiStatus).param("id", issue).update();
+        updateWhere(Values.of("pii_status", piiStatus)
+                .and("state", "QUARANTINED")
+                .and("cleaning_config", "voice-pattern-v1")
+                .increment("row_version"), Values.of("id", issue));
     }
 
     @Override
@@ -411,6 +423,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void knowledgeRequested(UUID id, UUID actor) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update casework.issues set knowledge_requested = true, knowledge_requested_by = :actor,
                     knowledge_requested_at = now(), row_version = row_version + 1
@@ -420,6 +433,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void requireApplicability(UUID outcome, String applicability) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update casework.outcomes set applicability = :scope, row_version = row_version + 1
                  where id = :id and state = 'DRAFT' and nullif(btrim(applicability), '') is null
@@ -428,11 +442,12 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public UUID addNoActionOutcome(ClosedCase source, String applicability) {
-        return jdbc.sql("""
-                insert into casework.outcomes (issue_id, decision_id, result, summary, applicability)
-                values (:issueId, :decision, 'NO_ACTION', :summary, :applicability) returning id
-                """).param("issueId", source.id()).param("decision", source.decision())
-                .param("summary", source.note()).param("applicability", applicability).query(UUID.class).single();
+        return owned("casework.outcomes").insertReturning(Values.of()
+                .orNull("issue_id", source.id())
+                .orNull("decision_id", source.decision())
+                .and("result", "NO_ACTION")
+                .orNull("summary", source.note())
+                .orNull("applicability", applicability), "id", UUID.class);
     }
 
     @Override
@@ -455,22 +470,30 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
     @Override
     public void createVoice(SessionContext s, UUID id, UUID department, String channel, String externalId, byte[] hash,
                             IntakeChange.Intake input, String blob, UUID dataset) {
-        jdbc.sql("""
-                insert into casework.issues (id, organization_id, title, kind, channel, external_id, dedup_key, raw_blob_key,
-                    received_department_id, customer_id, product_code, received_at, urgency_hint, raw_classification,
-                    state, pii_status, created_by, dataset_id)
-                values (:id, :org, :title, :kind, :channel, :externalId, :hash, :blob, :dept, :customer, :product,
-                    :received, :urgency, 3, 'RECEIVED', 'PENDING', :actor, :dataset)
-                """).param("id", id).param("org", s.organizationId()).param("title", input.title()).param("kind",
-                        "INTERNAL_MANUAL".equals(channel) ? "INTERNAL_PROPOSAL" : "EXTERNAL_VOC")
-                .param("channel", channel).param("externalId", externalId).param("hash", hash).param("blob", blob)
-                .param("dept", department).param("customer", input.customerId()).param("product", input.productCode())
-                .param("received", input.receivedAt()).param("urgency", input.urgency()).param("actor", s.accountId())
-                .param("dataset", dataset).update();
+        insert(Values.of()
+                .orNull("id", id)
+                .orNull("organization_id", s.organizationId())
+                .orNull("title", input.title())
+                .orNull("kind", "INTERNAL_MANUAL".equals(channel) ? "INTERNAL_PROPOSAL" : "EXTERNAL_VOC")
+                .orNull("channel", channel)
+                .orNull("external_id", externalId)
+                .orNull("dedup_key", hash)
+                .orNull("raw_blob_key", blob)
+                .orNull("received_department_id", department)
+                .orNull("customer_id", input.customerId())
+                .orNull("product_code", input.productCode())
+                .orNull("received_at", input.receivedAt())
+                .orNull("urgency_hint", input.urgency())
+                .and("raw_classification", 3)
+                .and("state", "RECEIVED")
+                .and("pii_status", "PENDING")
+                .orNull("created_by", s.accountId())
+                .orNull("dataset_id", dataset));
     }
 
     @Override
     public UUID addTaskReference(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Reference reference, byte[] policyHash) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into casework.issue_references (issue_id, department_task_id, reference_type, document_version_id,
                     knowledge_version_id, selection_origin, usage_type, reason, added_by, policy_hash_at_use)
@@ -486,6 +509,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public void verifyOutcome(UUID version, UUID actor) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update casework.outcomes o set state = 'VERIFIED', verified_by = :actor, verified_at = now(),
                     evidence_revision_hash = s.source_revisions_hash, row_version = o.row_version + 1
@@ -499,6 +523,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
 
     @Override
     public java.util.List<UUID> clearKnowledgeRequests(UUID version) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 update casework.issues c set knowledge_requested = false, knowledge_requested_by = null,
                     knowledge_requested_at = null, row_version = c.row_version + 1

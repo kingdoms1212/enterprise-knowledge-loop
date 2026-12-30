@@ -12,6 +12,7 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import java.util.Optional;
@@ -42,28 +43,29 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void retire(UUID id, UUID version, long revision, String reason) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set state = 'RETIRED', retired_reason = 'RETIRED',
-                    retire_note = :reason, row_version = row_version + 1
-                 where id = :version and row_version = :revision
-                """).param("version", version).param("reason", reason).param("revision", revision).update();
-        jdbc.sql("""
-                update knowledge.knowledge set active_version_id = null, active_index_revision_id = null,
-                    row_version = row_version + 1 where id = :id and active_version_id = :version
-                """).param("id", id).param("version", version).update();
+        updateWhere(Values.of("state", "RETIRED")
+                .and("retired_reason", "RETIRED")
+                .and("retire_note", reason)
+                .increment("row_version"), Values.of("id", version)
+                .and("row_version", revision));
+        owned("knowledge.knowledge").update(Values.of()
+                .orNull("active_version_id", null)
+                .orNull("active_index_revision_id", null)
+                .increment("row_version"), Values.of("id", id)
+                .and("active_version_id", version));
     }
 
     @Override
     public void editDraft(UUID version, long revision, UUID actor, String body, byte[] hash) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set body = :body, content_hash = :hash,
-                    row_version = row_version + 1 where id = :version and row_version = :revision
-                """).param("version", version).param("revision", revision).param("body", body)
-                .param("hash", hash).update();
-        jdbc.sql("""
-                insert into knowledge.knowledge_version_edits (version_id, editor_id, body, content_hash)
-                values (:version, :actor, :body, :hash)
-                """).param("version", version).param("actor", actor).param("body", body).param("hash", hash).update();
+        updateWhere(Values.of("body", body)
+                .and("content_hash", hash)
+                .increment("row_version"), Values.of("id", version)
+                .and("row_version", revision));
+        owned("knowledge.knowledge_version_edits").insert(Values.of()
+                .orNull("version_id", version)
+                .orNull("editor_id", actor)
+                .orNull("body", body)
+                .orNull("content_hash", hash));
     }
 
     @Override
@@ -82,6 +84,7 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void addRelatedSource(UUID version, UUID documentVersion, UUID document, String locator) {
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 insert into knowledge.knowledge_sources (version_id, document_version_id, source_locator, source_role)
                 values (:version, :document, jsonb_build_object('location', cast(:locator as text)), 'RELATED')
@@ -90,6 +93,7 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public Optional<UUID> removeRelatedSource(UUID version, UUID source) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         var document = jdbc.sql("""
                 delete from knowledge.knowledge_sources s using intake.document_versions dv
                  where s.id = :source and s.version_id = :version and s.source_role = 'RELATED'
@@ -101,29 +105,31 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void touch(UUID version, long revision) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set row_version = row_version + 1
-                 where id = :id and row_version = :revision
-                """).param("id", version).param("revision", revision).update();
+        updateWhere(Values.of()
+                .increment("row_version"), Values.of("id", version)
+                .and("row_version", revision));
     }
 
     @Override
     public void createDraft(SessionContext session, UUID knowledge, UUID version, NewKnowledge input, byte[] contentHash) {
-        jdbc.sql("""
-                insert into knowledge.knowledge (id, organization_id, title, owner_id)
-                values (:id, :org, :title, :actor)
-                """).param("id", knowledge).param("org", session.organizationId()).param("title", input.title())
-                .param("actor", session.accountId()).update();
-        jdbc.sql("""
-                insert into knowledge.knowledge_versions (id, knowledge_id, version_no, kind, body, content_hash,
-                    created_by)
-                values (:version, :id, 1, :kind, :body, :hash, :actor)
-                """).param("version", version).param("id", knowledge).param("kind", input.kind())
-                .param("body", input.body()).param("hash", contentHash).param("actor", session.accountId()).update();
+        owned("knowledge.knowledge").insert(Values.of()
+                .orNull("id", knowledge)
+                .orNull("organization_id", session.organizationId())
+                .orNull("title", input.title())
+                .orNull("owner_id", session.accountId()));
+        insert(Values.of()
+                .orNull("id", version)
+                .orNull("knowledge_id", knowledge)
+                .and("version_no", 1)
+                .orNull("kind", input.kind())
+                .orNull("body", input.body())
+                .orNull("content_hash", contentHash)
+                .orNull("created_by", session.accountId()));
     }
 
     @Override
     public void addSource(UUID version, NewKnowledge.Source source, SourcePolicy policy) {
+        // [고유 SQL] SQL 함수로 값을 계산
         jdbc.sql("""
                 insert into knowledge.knowledge_sources (version_id, document_version_id, issue_id,
                     outcome_id, source_locator, source_role)
@@ -148,6 +154,7 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void insertRevision(UUID knowledge, UUID published, UUID revision, UUID actor) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into knowledge.knowledge_versions (id, knowledge_id, version_no, kind, body, content_hash,
                     created_by, revised_from_id)
@@ -157,6 +164,7 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
                   from knowledge.knowledge_versions v where v.id = :published
                 """).param("revision", revision).param("knowledge", knowledge).param("actor", actor)
                 .param("published", published).update();
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into knowledge.knowledge_sources (version_id, document_version_id, issue_id, outcome_id,
                     source_locator, source_role)
@@ -167,12 +175,14 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void recordReuse(UUID knowledgeVersion, UUID issue, UUID decision, String reason, UUID actor) {
-        jdbc.sql("""
-                insert into knowledge.knowledge_reuse (knowledge_version_id, target_issue_id, target_decision_id,
-                    use_type, reason, recorded_by, idempotency_key)
-                values (:knowledge, :id, :decision, 'APPLIED', :reason, :actor, :key)
-                """).param("knowledge", knowledgeVersion).param("id", issue).param("decision", decision)
-                .param("reason", reason).param("actor", actor).param("key", issue + "/close").update();
+        owned("knowledge.knowledge_reuse").insert(Values.of()
+                .orNull("knowledge_version_id", knowledgeVersion)
+                .orNull("target_issue_id", issue)
+                .orNull("target_decision_id", decision)
+                .and("use_type", "APPLIED")
+                .orNull("reason", reason)
+                .orNull("recorded_by", actor)
+                .orNull("idempotency_key", issue + "/close"));
     }
 
     @Override
@@ -182,23 +192,23 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void registerDraftOrigin(UUID id, UUID version, String draftedBy, UUID analysis) {
-        jdbc.sql("""
-                insert into knowledge.issue_draft_origins (issue_id, version_id, drafted_by, ai_analysis_id)
-                values (:id, :version, :by, :analysis)
-                """).param("id", id).param("version", version).param("by", draftedBy).param("analysis", analysis)
-                .update();
+        owned("knowledge.issue_draft_origins").insert(Values.of()
+                .orNull("issue_id", id)
+                .orNull("version_id", version)
+                .orNull("drafted_by", draftedBy)
+                .orNull("ai_analysis_id", analysis));
     }
 
     @Override
     public void setReviewDue(UUID version, long expected, java.time.OffsetDateTime next) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set review_due_at = :next, row_version = row_version + 1
-                 where id = :id and row_version = :expected
-                """).param("next", next).param("id", version).param("expected", expected).update();
+        updateWhere(Values.of("review_due_at", next)
+                .increment("row_version"), Values.of("id", version)
+                .and("row_version", expected));
     }
 
     @Override
     public void markInReview(UUID version, UUID author) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.knowledge_versions set state = 'REVIEW',
                     current_submission_id = (select id from knowledge.submissions where version_id = :id
@@ -210,6 +220,7 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void publish(UUID version) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update knowledge.knowledge_versions set state = 'PUBLISHED', published_at = now(),
                     review_due_at = case when expires_at is null or expires_at > now() + make_interval(days => 180)
@@ -220,14 +231,16 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void returnToDraft(UUID version) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
-                    submitted_by = null, submitted_at = null, row_version = row_version + 1 where id = :id
-                """).param("id", version).update();
+        updateWhere(Values.of("state", "DRAFT")
+                .orNull("current_submission_id", null)
+                .orNull("submitted_by", null)
+                .orNull("submitted_at", null)
+                .increment("row_version"), Values.of("id", version));
     }
 
     @Override
     public void activateIndex(UUID version, UUID revision) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.knowledge k set active_version_id = v.id, active_index_revision_id = :revision
                 from knowledge.knowledge_versions v where v.id = :version and k.id = v.knowledge_id
@@ -240,14 +253,14 @@ class KnowledgeDaoImpl extends BaseDao<KnowledgeVersionSummary> implements Knowl
 
     @Override
     public void deactivateIndex(UUID version) {
-        jdbc.sql("""
-                update knowledge.knowledge set active_version_id = null, active_index_revision_id = null
-                 where active_version_id = :version
-                """).param("version", version).update();
+        owned("knowledge.knowledge").update(Values.of()
+                .orNull("active_version_id", null)
+                .orNull("active_index_revision_id", null), Values.of("active_version_id", version));
     }
 
     @Override
     public void adoptPipelineIndex(UUID organization, UUID version) {
+        // [고유 SQL] 다른 표와 엮어 고침(update-from)
         jdbc.sql("""
                 update knowledge.knowledge k set active_index_revision_id = i.id
                   from iam.resource_policies p, knowledge.index_revisions i

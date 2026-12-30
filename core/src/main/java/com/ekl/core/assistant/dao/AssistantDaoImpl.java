@@ -23,6 +23,7 @@ import com.ekl.framework.session.SessionContext;
 import org.springframework.dao.DuplicateKeyException;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -53,6 +54,7 @@ class AssistantDaoImpl extends BaseDao<AssistantRun> implements AssistantDao {
 
     @Override
     public void abandonStale(UUID issue, UUID actor, Duration age) {
+        // [고유 SQL] 같음이 아닌 조건(목록·범위·부정)
         jdbc.sql("""
                 update ops.assistant_runs set state = 'FAILED', stop_reason = 'ABANDONED', finished_at = now()
                  where issue_id = :issue and actor_account_id = :actor and state = 'RUNNING'
@@ -63,13 +65,15 @@ class AssistantDaoImpl extends BaseDao<AssistantRun> implements AssistantDao {
     @Override
     public boolean start(UUID id, SessionContext session, UUID issue, long epoch, long issueVersion, String prompt) {
         try {
-            jdbc.sql("""
-                    insert into ops.assistant_runs (id, organization_id, issue_id, actor_account_id, actor_assignment_id,
-                        policy_epoch, issue_version, prompt_version)
-                    values (:id, :org, :issue, :actor, :assignment, :epoch, :version, :prompt)
-                    """).param("id", id).param("org", session.organizationId()).param("issue", issue)
-                    .param("actor", session.accountId()).param("assignment", session.assignmentId())
-                    .param("epoch", epoch).param("version", issueVersion).param("prompt", prompt).update();
+            insert(Values.of()
+                    .orNull("id", id)
+                    .orNull("organization_id", session.organizationId())
+                    .orNull("issue_id", issue)
+                    .orNull("actor_account_id", session.accountId())
+                    .orNull("actor_assignment_id", session.assignmentId())
+                    .orNull("policy_epoch", epoch)
+                    .orNull("issue_version", issueVersion)
+                    .orNull("prompt_version", prompt));
             return true;
         } catch (DuplicateKeyException running) {
             return false;
@@ -78,35 +82,42 @@ class AssistantDaoImpl extends BaseDao<AssistantRun> implements AssistantDao {
 
     @Override
     public void addStep(UUID run, StepRow step) {
-        jdbc.sql("""
-                insert into ops.assistant_steps (run_id, step_no, kind, tool, argument, outcome, results, flags, latency_ms)
-                values (:run, :step, :kind, :tool, :argument, :outcome, cast(:results as jsonb), :flags, :latency)
-                """).param("run", run).param("step", step.step()).param("kind", step.kind()).param("tool", step.tool())
-                .param("argument", step.argument()).param("outcome", step.outcome()).param("results", step.results())
-                .param("flags", step.flags().toArray(String[]::new)).param("latency", step.latencyMs()).update();
+        owned("ops.assistant_steps").insert(Values.of()
+                .orNull("run_id", run)
+                .orNull("step_no", step.step())
+                .orNull("kind", step.kind())
+                .orNull("tool", step.tool())
+                .orNull("argument", step.argument())
+                .orNull("outcome", step.outcome())
+                .json("results", step.results())
+                .orNull("flags", step.flags().toArray(String[]::new))
+                .orNull("latency_ms", step.latencyMs()));
     }
 
     @Override
     public void finish(UUID run, String state, String stopReason, int steps, String model) {
-        jdbc.sql("""
-                update ops.assistant_runs set state = :state, stop_reason = :reason, steps = :steps, model = :model,
-                       finished_at = now()
-                 where id = :run and state = 'RUNNING'
-                """).param("run", run).param("state", state).param("reason", stopReason).param("steps", steps)
-                .param("model", model).update();
+        updateWhere(Values.of("state", state)
+                .and("stop_reason", stopReason)
+                .and("steps", steps)
+                .and("model", model)
+                .now("finished_at"), Values.of("id", run)
+                .and("state", "RUNNING"));
     }
 
     @Override
     public void addProposal(UUID id, UUID run, SessionContext session, UUID issue, String kind, String before,
                             String after, String reason, String evidence, long issueVersion) {
-        jdbc.sql("""
-                insert into ops.assistant_proposals (id, run_id, organization_id, issue_id, kind, before_value,
-                    after_value, reason, evidence, issue_version)
-                values (:id, :run, :org, :issue, :kind, cast(:before as jsonb), cast(:after as jsonb), :reason,
-                    cast(:evidence as jsonb), :version)
-                """).param("id", id).param("run", run).param("org", session.organizationId()).param("issue", issue)
-                .param("kind", kind).param("before", before).param("after", after).param("reason", reason)
-                .param("evidence", evidence).param("version", issueVersion).update();
+        owned("ops.assistant_proposals").insert(Values.of()
+                .orNull("id", id)
+                .orNull("run_id", run)
+                .orNull("organization_id", session.organizationId())
+                .orNull("issue_id", issue)
+                .orNull("kind", kind)
+                .json("before_value", before)
+                .json("after_value", after)
+                .orNull("reason", reason)
+                .json("evidence", evidence)
+                .orNull("issue_version", issueVersion));
     }
 
     @Override
@@ -144,11 +155,11 @@ class AssistantDaoImpl extends BaseDao<AssistantRun> implements AssistantDao {
 
     @Override
     public void decide(UUID id, String state, UUID actor, String note) {
-        jdbc.sql("""
-                update ops.assistant_proposals set state = :state, decided_by = :actor, decided_at = now(),
-                       decision_note = :note
-                 where id = :id and state = 'PROPOSED'
-                """).param("id", id).param("state", state).param("actor", actor).param("note", note).update();
+        owned("ops.assistant_proposals").update(Values.of("state", state)
+                .and("decided_by", actor)
+                .now("decided_at")
+                .and("decision_note", note), Values.of("id", id)
+                .and("state", "PROPOSED"));
     }
 
     private static final String PROPOSAL = """

@@ -8,6 +8,7 @@ import java.util.UUID;
 import com.ekl.core.retrieval.EvalRun;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -22,21 +23,22 @@ class EvalRunDaoImpl extends BaseDao<EvalRun> implements EvalRunDao {
 
     @Override
     public UUID startRun(UUID set, UUID pipeline, String environment, UUID startedBy, String triagePrompt) {
-        return jdbc.sql("""
-                insert into eval.eval_runs (eval_set_id, pipeline_version_id, environment_json, started_by, triage_prompt_id)
-                values (:set, :pipeline, cast(:environment as jsonb), :by, :prompt) returning id
-                """).param("set", set).param("pipeline", pipeline).param("environment", environment).param("by", startedBy)
-                .param("prompt", triagePrompt).query(UUID.class).single();
+        return insertReturning(Values.of()
+                .orNull("eval_set_id", set)
+                .orNull("pipeline_version_id", pipeline)
+                .json("environment_json", environment)
+                .orNull("started_by", startedBy)
+                .orNull("triage_prompt_id", triagePrompt), "id", UUID.class);
     }
 
     @Override
     public void finishRun(UUID run, String verdict, String metrics, String criteria, int leaks, boolean securityPassed) {
-        jdbc.sql("""
-                update eval.eval_runs set verdict = :verdict, metrics = cast(:metrics as jsonb),
-                       gate_criteria = cast(:criteria as jsonb), acl_leak_count = :leaks, security_passed = :security,
-                       finished_at = now()
-                 where id = :id and verdict = 'PENDING'
-                """).param("id", run).param("verdict", verdict).param("metrics", metrics).param("criteria", criteria)
-                .param("leaks", leaks).param("security", securityPassed).update();
+        updateWhere(Values.of("verdict", verdict)
+                .json("metrics", metrics)
+                .json("gate_criteria", criteria)
+                .and("acl_leak_count", leaks)
+                .and("security_passed", securityPassed)
+                .now("finished_at"), Values.of("id", run)
+                .and("verdict", "PENDING"));
     }
 }

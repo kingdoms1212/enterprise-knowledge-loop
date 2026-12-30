@@ -55,6 +55,7 @@ class FeedbackDaoImpl extends AppendOnlyDao<AnswerFeedback> implements FeedbackD
 
     @Override
     public UUID insert(UUID author, FeedbackRow row) {
+        // [고유 SQL] 고친 행을 돌려받음(returning)
         return jdbc.sql("""
                 insert into ops.feedback (rag_request_id, issue_id, knowledge_version_id, author_id, rating,
                                           target_kind, reason_code, reason)

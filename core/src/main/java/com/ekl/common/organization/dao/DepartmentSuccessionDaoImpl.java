@@ -81,11 +81,12 @@ class DepartmentSuccessionDaoImpl extends BaseDao<OrgChangeEvent> implements Dep
         var id = insertReturning(Values.of("organization_id", session.organizationId()).and("change_type", "ABOLISH")
                 .and("department_id", input.source()).and("effective_at", input.effectiveAt())
                 .and("requested_by", session.accountId()), "id", UUID.class);
-        jdbc.sql("""
-                insert into iam.department_successions (event_id, organization_id, from_department_id, to_department_id, created_by)
-                values (:id, :org, :source, :successor, :actor)
-                """).param("id", id).param("org", session.organizationId()).param("source", input.source())
-                .param("successor", input.successor()).param("actor", session.accountId()).update();
+        owned("iam.department_successions").insert(Values.of()
+                .orNull("event_id", id)
+                .orNull("organization_id", session.organizationId())
+                .orNull("from_department_id", input.source())
+                .orNull("to_department_id", input.successor())
+                .orNull("created_by", session.accountId()));
         return id;
     }
 
@@ -99,15 +100,17 @@ class DepartmentSuccessionDaoImpl extends BaseDao<OrgChangeEvent> implements Dep
 
     @Override
     public void approve(SessionContext session, UUID id, String kind, String comment) {
-        jdbc.sql("""
-                insert into iam.org_change_approvals (event_id, organization_id, approver_id, approval_kind, comment)
-                values (:id, :org, :actor, :kind, :comment)
-                """).param("id", id).param("org", session.organizationId()).param("actor", session.accountId())
-                .param("kind", kind).param("comment", comment).update();
+        owned("iam.org_change_approvals").insert(Values.of()
+                .orNull("event_id", id)
+                .orNull("organization_id", session.organizationId())
+                .orNull("approver_id", session.accountId())
+                .orNull("approval_kind", kind)
+                .orNull("comment", comment));
     }
 
     @Override
     public void transition(SessionContext session, UUID event, String state, Integer count, Integer highClass, String hash) {
+        // [고유 SQL] 값이 조건에 따라 달라짐(case)
         jdbc.sql("""
                 update iam.org_change_events set status = :state, row_version = row_version + 1,
                     status_changed_by = :actor, status_changed_at = now(),
@@ -128,6 +131,7 @@ class DepartmentSuccessionDaoImpl extends BaseDao<OrgChangeEvent> implements Dep
 
     @Override
     public void apply(SessionContext session, DepartmentSuccession.Event event) {
+        // [고유 SQL] 다른 표에서 골라 넣음(insert-select)
         jdbc.sql("""
                 insert into iam.succession_items (event_id, organization_id, resource_id, resource_type,
                     classification_level, source_department_id, successor_department_id)
@@ -141,6 +145,7 @@ class DepartmentSuccessionDaoImpl extends BaseDao<OrgChangeEvent> implements Dep
 
     /** Items whose whole folder tree is low risk (level 0-1, not blocked, not overridden) move to the successor. */
     private void resolveLowRiskItems(UUID organization, DepartmentSuccession.Event event) {
+        // [고유 SQL] 여러 단계(CTE)를 한 문장으로 씀
         jdbc.sql("""
                 with recursive tree(root, id) as (
                     select f.id, f.id from intake.document_folders f where f.organization_id = :org

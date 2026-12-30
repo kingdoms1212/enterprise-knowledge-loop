@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 Base 구조: BaseDao·AppendOnlyDao의 공통 부분(표 정보, 칸 목록, 기본 SQL, record 변환)
+// [S093] 2026-12-31 주 표·딸린 표의 기본 쓰기는 TableWriter로(insert 문도 같은 것을 씀)
 package com.ekl.framework.dao;
 
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ public abstract class TableAccess<T extends Record> {
     private volatile Set<String> tableColumns;
     private volatile String selectList;
     private volatile String organizationCondition;
+    private volatile Map<String, Set<String>> ownedColumns = Map.of();
 
     protected TableAccess(JdbcClient jdbc, Table<T> table) {
         this.jdbc = jdbc;
@@ -62,6 +64,52 @@ public abstract class TableAccess<T extends Record> {
                 + (organizationCondition() == null ? "true" : organizationCondition())
                 + (table().access() == Table.Access.SECURED ? " and <permission(t." + table().resourceColumn() + ")>" : "")
                 + " order by <order> limit <size <= " + QueryPage.MAX_SIZE + "> offset <offset>";
+    }
+
+    /** Called once by TableCatalog with the columns of every table this DAO owns (main table included). */
+    void prepareOwned(Map<String, Set<String>> columns) {
+        var owned = new HashMap<String, Set<String>>();
+        for (var name : table.ownedTables()) owned.put(name, Set.copyOf(columns.getOrDefault(name, Set.of())));
+        this.ownedColumns = Map.copyOf(owned);
+    }
+
+    /** Basic writes of the main table. */
+    protected TableWriter writer() {
+        return new TableWriter(jdbc, table.qualifiedName(), this::columns);
+    }
+
+    /** Basic writes of a child table this DAO declared with {@link Table#owns(String...)}. */
+    protected TableWriter owned(String name) {
+        if (!table.ownedTables().contains(name)) {
+            throw new IllegalArgumentException(name + " is not owned by " + getClass().getName());
+        }
+        return new TableWriter(jdbc, name, () -> {
+            var columns = ownedColumns.get(name);
+            if (columns == null || columns.isEmpty()) {
+                throw new IllegalStateException(name + ": not prepared yet (server still starting)");
+            }
+            return columns;
+        });
+    }
+
+    /** {@code insert ... on conflict (conflict) do nothing} on the main table. */
+    protected int insertOrIgnore(Values values, String... conflict) {
+        return writer().insertOrIgnore(values, conflict);
+    }
+
+    /** {@code insert ... on conflict (conflict) do update set <replace> = excluded.<replace>} on the main table. */
+    protected int upsert(Values values, List<String> conflict, String... replace) {
+        return writer().upsert(values, conflict, replace);
+    }
+
+    /** {@code update main table set <set> where <where>} without a version check (see BaseDao.updateVersioned). */
+    protected int updateWhere(Values set, Values where) {
+        return writer().update(set, where);
+    }
+
+    /** {@code delete from main table where <where>}. */
+    protected int deleteWhere(Values where) {
+        return writer().delete(where);
     }
 
     /** Called once by TableCatalog with the columns information_schema lists for the table. */
@@ -233,37 +281,12 @@ public abstract class TableAccess<T extends Record> {
 
     /** Like {@link #insertValues}, returning {@code column} of the new row ({@code returning column}). */
     protected <R> R insertReturning(Values values, String column, Class<R> type) {
-        var statement = insertStatement(values);
-        return jdbc.sql(statement.sql() + " returning " + Identifiers.require(column)).params(statement.parameters())
-                .query(type).single();
+        return writer().insertReturning(values, column, type);
     }
 
     /** {@code insert into table (columns) values (...)}; null values are left to the column default. */
     int insertValues(Values values) {
-        var statement = insertStatement(values);
-        return jdbc.sql(statement.sql()).params(statement.parameters()).update();
-    }
-
-    private Statement insertStatement(Values values) {
-        if (values.isEmpty()) throw new IllegalArgumentException("nothing to insert");
-        var names = new ArrayList<String>();
-        var placeholders = new ArrayList<String>();
-        var parameters = new HashMap<String, Object>();
-        values.asMap().forEach((column, value) -> {
-            if (!columns().contains(column)) {
-                throw new IllegalArgumentException(table.qualifiedName() + " has no column " + column);
-            }
-            if (value == null) return;
-            names.add(column);
-            if (value == Values.NOW) {
-                placeholders.add("now()");
-            } else {
-                placeholders.add(":" + column);
-                parameters.put(column, value);
-            }
-        });
-        return new Statement("insert into " + table.qualifiedName() + " (" + String.join(", ", names) + ") values ("
-                + String.join(", ", placeholders) + ")", parameters);
+        return writer().insert(values);
     }
 
     static String escapeLike(String value) {
