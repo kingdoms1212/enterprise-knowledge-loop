@@ -8,20 +8,23 @@ package com.ekl.core.job.blo;
 import java.util.Optional;
 
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 import com.ekl.core.job.dao.DocumentIndexDao;
-import com.ekl.core.job.dao.DocumentOutboxDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.common.support.dao.OutboxDao;
 import org.springframework.stereotype.Component;
 
 @Component
 class DocumentIndexJobBloImpl implements DocumentIndexJobBlo {
-    private final DocumentOutboxDao jobs;
+    private final OutboxDao jobs;
     private final DocumentIndexDao dao;
+    private final KnowledgeDao knowledgeRecords;
     private final DocumentIndexBlo index;
     private final CommandBlo commands;
 
-    DocumentIndexJobBloImpl(DocumentOutboxDao jobs, DocumentIndexDao dao, DocumentIndexBlo index,
-                            CommandBlo commands) {
+    DocumentIndexJobBloImpl(OutboxDao jobs, DocumentIndexDao dao, DocumentIndexBlo index,
+                            CommandBlo commands, KnowledgeDao knowledgeRecords) {
+        this.knowledgeRecords = knowledgeRecords;
         this.jobs = jobs;
         this.dao = dao;
         this.index = index;
@@ -47,7 +50,10 @@ class DocumentIndexJobBloImpl implements DocumentIndexJobBlo {
             return;
         }
         if ("IndexRetire".equals(eventType)) {
-            if (knowledge) dao.retireKnowledge(job.document());
+            if (knowledge) {
+                knowledgeRecords.deactivateIndex(job.document());
+                dao.retireKnowledge(job.document());
+            }
             else dao.supersedeInactive(job.document());
             jobs.finish(job, "SUCCEEDED", null);
             return;

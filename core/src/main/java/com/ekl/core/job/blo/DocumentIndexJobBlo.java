@@ -5,7 +5,7 @@ package com.ekl.core.job.blo;
 
 import java.util.Optional;
 
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 
 /** Outbox steps of an index job: claim, index or retire under the organization lock, retry. */
 public interface DocumentIndexJobBlo {

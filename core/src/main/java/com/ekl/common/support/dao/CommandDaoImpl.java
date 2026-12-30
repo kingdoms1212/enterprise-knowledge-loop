@@ -3,6 +3,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 중복 방지 키와 권한 세대 표의 유일한 쓰기 DAO, 작업 대기열 넣기는 OutboxDao로
 package com.ekl.common.support.dao;
 
 import java.sql.SQLException;
@@ -14,20 +15,31 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
-import com.ekl.core.job.JobSummary;
+import java.util.Optional;
+
+import com.ekl.common.support.IdempotencyKey;
 import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Query;
+import com.ekl.framework.dao.QueryPage;
+import com.ekl.framework.dao.ReadAccess;
+import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-class CommandDaoImpl extends BaseDao<JobSummary> implements CommandDao {
+/**
+ * The search-eligibility gate and work locks (advisory, no table), the organization's policy epoch and the
+ * idempotency keys of commands. Owner of {@code ops.idempotency_keys} and {@code iam.policy_epoch}.
+ */
+class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
     private final JdbcClient jdbc;
     private final String lockTimeout;
 
     CommandDaoImpl(JdbcClient jdbc, @Value("${ekl.gate.lock-timeout:5s}") String lockTimeout) {
-        super(jdbc, Table.of("ops.outbox", JobSummary.class).open().organization(null).id("event_id").version(null));
+        super(jdbc, Table.of("ops.idempotency_keys", IdempotencyKey.class).open().organization(null).id(null).version(null)
+                .owns("iam.policy_epoch"));
         this.jdbc = jdbc;
         this.lockTimeout = lockTimeout;
     }
@@ -81,17 +93,6 @@ class CommandDaoImpl extends BaseDao<JobSummary> implements CommandDao {
     }
 
     @Override
-    public UUID enqueue(String aggregateType, UUID aggregateId, long revision, String event, UUID actor, UUID version) {
-        return jdbc.sql("""
-                insert into ops.outbox (aggregate_type, aggregate_id, aggregate_revision, event_type, payload)
-                values (:type, :id, :revision, :event, jsonb_strip_nulls(jsonb_build_object(
-                    'actor_id', cast(:actor as uuid), 'version_id', cast(:version as uuid))))
-                returning event_id
-                """).param("type", aggregateType).param("id", aggregateId).param("revision", revision)
-                .param("event", event).param("actor", actor).param("version", version).query(UUID.class).single();
-    }
-
-    @Override
     public boolean claim(SessionContext session, String operation, String key, byte[] hash) {
         return jdbc.sql("""
                 insert into ops.idempotency_keys (actor_id, operation, idem_key, request_hash, state, expires_at)
@@ -129,5 +130,16 @@ class CommandDaoImpl extends BaseDao<JobSummary> implements CommandDao {
                 """).param("actor", session.accountId()).param("operation", operation).param("key", key)
                 .param("status", status).param("id", result.id()).param("job", result.jobId())
                 .param("revision", result.rowVersion()).update();
+    }
+
+    @Override
+    public Optional<Integer> findMatchingResponseStatus(UUID actorId, String operation, String key, byte[] requestHash) {
+        return findBySearch(ReadAccess.byKey(), Query.<IdempotencyKey>all()
+                .where(SearchCondition.equalTo("actor_id", actorId))
+                .where(SearchCondition.equalTo("operation", operation)).where(SearchCondition.equalTo("idem_key", key))
+                .where(SearchCondition.equalTo("request_hash", requestHash))
+                .where(SearchCondition.equalTo("state", "COMPLETED")).where(SearchCondition.afterNow("expires_at"))
+                .where(SearchCondition.notNull("response_status")).page(QueryPage.first(1)))
+                .stream().findFirst().map(IdempotencyKey::responseStatus);
     }
 }

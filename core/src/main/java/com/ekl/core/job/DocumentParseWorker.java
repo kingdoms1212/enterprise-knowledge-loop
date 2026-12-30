@@ -12,6 +12,7 @@ import java.util.UUID;
 import com.ekl.common.document.port.DocumentParsingPort;
 import com.ekl.common.document.port.DocumentParsingPort.ParseRequest;
 import com.ekl.common.document.port.DocumentParsingPort.ParsedDocument;
+import com.ekl.common.support.DocumentOutboxJob;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.job.service.DocumentParseJobService;

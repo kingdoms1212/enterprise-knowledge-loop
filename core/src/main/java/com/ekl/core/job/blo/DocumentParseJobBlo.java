@@ -6,7 +6,7 @@ package com.ekl.core.job.blo;
 import java.util.Optional;
 
 import com.ekl.common.document.port.DocumentParsingPort.ParsedDocument;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 
 /** Outbox steps of a parse job: claim, read the input, record success or failure under the job's lease. */
 public interface DocumentParseJobBlo {

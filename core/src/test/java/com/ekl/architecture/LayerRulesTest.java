@@ -1,5 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 호출 방향(Service → BLO → DAO)과 Base 구조를 구조 시험으로 고정
+// [S092] 2026-12-30 다른 객체의 Service·BLO·DAO 인터페이스 안 타입 참조 금지(오가는 데이터는 모델 패키지 top-level record로)
+// [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 package com.ekl.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -18,8 +20,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * 계층 규칙. 트랜잭션은 Service에서만 열고, BLO는 Service를 부르지 않으며, Service는 다른 Service를 부르지 않는다.
- * 여러 객체를 엮는 일은 Service가 자기 BLO와 다른 객체의 BLO를 불러 한다. dao 패키지의 DAO는 BaseDao나
- * AppendOnlyDao를 상속한다(검색·권한 판정·정책 그래프처럼 묶지 않기로 한 것만 예외).
+ * 여러 객체를 엮는 일은 Service가 자기 BLO와 다른 객체의 BLO를 불러 한다. dao 패키지의 DAO는 BaseDao·
+ * AppendOnlyDao(표 하나의 소유 DAO)나 QueryDao(여러 표를 읽기만)를 상속한다(검색·권한 판정·정책 그래프처럼 묶지
+ * 않기로 한 것만 예외). 소유 DAO의 행 레코드 T는 DAO 안이 아니라 도메인 패키지의 top-level 레코드이고, DAO마다
+ * 다르며, 그 DAO(또는 그 DAO를 부르는 쪽)가 Base의 기본 메서드로 실제로 쓴다(형식만 맞춘 상속 금지).
  */
 class LayerRulesTest {
     /** DAOs that stay outside the Base structure (design decision 2026-12-30). */
@@ -97,10 +101,115 @@ class LayerRulesTest {
             if (DAO_EXCEPTIONS.contains(type.getName())) continue;
             boolean base = type.getAllRawSuperclasses().stream().anyMatch(parent ->
                     parent.getName().equals("com.ekl.framework.dao.BaseDao")
-                            || parent.getName().equals("com.ekl.framework.dao.AppendOnlyDao"));
+                            || parent.getName().equals("com.ekl.framework.dao.AppendOnlyDao")
+                            || parent.getName().equals("com.ekl.framework.dao.QueryDao"));
             if (!base) found.add(type.getName());
         }
         check("dao-base", found);
+    }
+
+    /** Owner DAOs: the row record is a top-level record of the domain package, and no two DAOs share it. */
+    @Test
+    void ownerRowTypeIsATopLevelDomainRecordOfItsOwn() {
+        var found = new TreeSet<String>();
+        var owners = new java.util.TreeMap<String, List<String>>();
+        for (var type : ownerDaos()) {
+            var row = rowType(type);
+            if (row == null) {
+                found.add(type.getName() + " has no row type");
+                continue;
+            }
+            if (row.getEnclosingClass().isPresent()) found.add(type.getName() + " declares its row type inside");
+            if (row.getPackageName().endsWith(".dao")) found.add(type.getName() + " keeps its row type in a dao package");
+            if (!row.isRecord()) found.add(type.getName() + " row type is not a record");
+            owners.computeIfAbsent(row.getName(), key -> new ArrayList<>()).add(type.getSimpleName());
+        }
+        owners.forEach((row, daos) -> {
+            if (daos.size() > 1) found.add(row + " is the row type of " + daos);
+        });
+        check("dao-row-type", found);
+    }
+
+    /**
+     * Owner DAOs use what they inherit: the DAO itself, or a caller through its interface, uses a Base method that
+     * reads or writes the row type (not only hand SQL under a Base class name).
+     */
+    @Test
+    void ownerDaosUseTheirBase() {
+        var used = new TreeSet<String>();
+        for (var type : classes) {
+            for (var call : type.getMethodCallsFromSelf()) {
+                if (!BASE_METHODS.contains(call.getName())) continue;
+                var owner = call.getTargetOwner();
+                used.add(owner.getName());
+            }
+        }
+        var found = new TreeSet<String>();
+        for (var type : ownerDaos()) {
+            boolean self = used.contains(type.getName());
+            boolean viaInterface = type.getRawInterfaces().stream().anyMatch(api -> used.contains(api.getName()));
+            if (!self && !viaInterface) found.add(type.getName());
+        }
+        check("dao-base-used", found);
+    }
+
+    /**
+     * Service, BLO and DAO classes do not use a type declared inside another object's Service, BLO or DAO
+     * interface (or class): data that crosses objects or layers is a top-level record of the model package. A
+     * type nested in the class itself (or in its own interface: XxxDaoImpl may use XxxDao.Row) is allowed, and so are
+     * the framework's own base types (Table.Access and the like), which belong to no business object.
+     */
+    @Test
+    void noTypeNestedInAnotherObjectsInterface() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (!(inLayer(type, "service") || inLayer(type, "blo") || inLayer(type, "dao"))) continue;
+            if (type.getPackageName().startsWith("com.ekl.framework.")) continue;
+            var self = outerClass(type);
+            for (var dependency : type.getDirectDependenciesFromSelf()) {
+                var target = dependency.getTargetClass();
+                if (target.isArray()) target = target.getBaseComponentType();
+                if (target.getEnclosingClass().isEmpty()) continue;
+                var holder = outerClass(target);
+                if (holder.getPackageName().startsWith("com.ekl.framework.")) continue;
+                if (!(inLayer(holder, "service") || inLayer(holder, "blo") || inLayer(holder, "dao"))) continue;
+                if (holder.equals(self) || ownInterface(self, holder)) continue;
+                found.add(outer(type) + " -> " + target.getName().substring("com.ekl.".length()));
+            }
+        }
+        check("nested-type", found);
+    }
+
+    /** XxxDaoImpl and XxxDao, XxxBloImpl and XxxBlo, XxxServiceImpl and XxxService are one object. */
+    private static boolean ownInterface(JavaClass self, JavaClass holder) {
+        return self.getRawInterfaces().stream().anyMatch(api -> api.equals(holder))
+                || holder.getRawInterfaces().stream().anyMatch(api -> api.equals(self));
+    }
+
+    private static final Set<String> BASE_METHODS = Set.of("findReadable", "findBySearch", "countBySearch", "insert",
+            "insertReturning", "updateVersioned", "delete", "lockForUpdate", "findById", "append");
+
+    private static List<JavaClass> ownerDaos() {
+        var owners = new ArrayList<JavaClass>();
+        for (var type : classes) {
+            if (!inLayer(type, "dao") || !type.isAnnotatedWith("org.springframework.stereotype.Repository")) continue;
+            var parent = type.getRawSuperclass();
+            if (parent.isEmpty()) continue;
+            var name = parent.get().getName();
+            if (name.equals("com.ekl.framework.dao.BaseDao") || name.equals("com.ekl.framework.dao.AppendOnlyDao")) {
+                owners.add(type);
+            }
+        }
+        return owners;
+    }
+
+    private static JavaClass rowType(JavaClass dao) {
+        var parent = dao.getSuperclass();
+        if (parent.isEmpty() || !(parent.get() instanceof com.tngtech.archunit.core.domain.JavaParameterizedType generic)) {
+            return null;
+        }
+        var arguments = generic.getActualTypeArguments();
+        return arguments.isEmpty() ? null : arguments.get(0).toErasure();
     }
 
     /**

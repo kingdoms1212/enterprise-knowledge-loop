@@ -4,6 +4,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 package com.ekl.common.support.dao;
 
+import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
@@ -14,8 +15,9 @@ public interface CommandDao {
     void lockOrganizationForQuery(UUID organization);
     void lockWork(UUID organization);
     void bumpPolicyEpoch(UUID organization);
-    UUID enqueue(String aggregateType, UUID aggregateId, long revision, String event, UUID actor, UUID version);
     boolean claim(SessionContext session, String operation, String key, byte[] hash);
     CommandResult replay(SessionContext session, String operation, String key, byte[] hash);
     void complete(SessionContext session, String operation, String key, int status, CommandResult result);
+
+    Optional<Integer> findMatchingResponseStatus(UUID actorId, String operation, String key, byte[] requestHash);
 }

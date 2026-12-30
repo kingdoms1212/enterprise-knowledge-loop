@@ -3,6 +3,7 @@
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 package com.ekl.common.auth.blo;
 
+import com.ekl.common.auth.AccountCredential;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
+import com.ekl.common.auth.dao.AccountQueryDao;
 import com.ekl.common.auth.dao.LoginDao;
 import com.ekl.framework.session.SessionStore;
 import com.ekl.framework.session.StoredSessionContext;
@@ -117,7 +119,7 @@ class SessionContextCacheTest {
                 return List.of(new AssignmentSummary(FIRST, DEPARTMENT, "Support", "PRIMARY"));
             }
         };
-        return new LoginBloImpl(database, sessions, new com.ekl.framework.session.CurrentSession(sessions, database, recheck),
+        return new LoginBloImpl(database, database, sessions, new com.ekl.framework.session.CurrentSession(sessions, database, recheck),
                 assignments, passwords, 5, 900, 300);
     }
 
@@ -125,7 +127,7 @@ class SessionContextCacheTest {
         return new LoginIdentity(ORG, ACCOUNT, EMPLOYMENT, 7);
     }
 
-    private static final class Database implements LoginDao {
+    private static final class Database implements LoginDao, AccountQueryDao {
         final AtomicInteger checks = new AtomicInteger();
         boolean accountValid = true;
         boolean assignmentValid = true;
@@ -143,7 +145,7 @@ class SessionContextCacheTest {
             return DEPARTMENT.equals(departmentId) ? List.of(ACCOUNT) : List.of();
         }
 
-        @Override public Optional<Credential> findLocalCredential(UUID organizationId, String employeeNumber) { return Optional.empty(); }
+        @Override public Optional<AccountCredential> findLocalCredential(UUID organizationId, String employeeNumber) { return Optional.empty(); }
         @Override public boolean locked(UUID organizationId, byte[] subject) { return false; }
         @Override public void recordFailure(UUID organizationId, byte[] subject, int max, long window, long lock) { }
         @Override public void clearFailures(UUID organizationId, byte[] subject) { }

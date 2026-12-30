@@ -13,6 +13,11 @@ import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.job.JobOperations;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.common.document.dao.DocumentDao;
+import com.ekl.common.support.dao.OutboxDao;
+import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.job.dao.JobOperationsDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -23,11 +28,20 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
     private final JobOperationsDao dao;
+    private final OutboxDao outbox;
+    private final DocumentDao documents;
+    private final IssueDao issues;
+    private final AuditDao audit;
 
-    JobOperationsBloImpl(AuthorizationBlo auth, CommandBlo commands, JobOperationsDao dao) {
+    JobOperationsBloImpl(AuthorizationBlo auth, CommandBlo commands, JobOperationsDao dao, OutboxDao outbox,
+                         DocumentDao documents, IssueDao issues, AuditDao audit) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
+        this.outbox = outbox;
+        this.documents = documents;
+        this.issues = issues;
+        this.audit = audit;
     }
 
     @Override
@@ -53,7 +67,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     @Override
     public JobOperations.Job find(SessionContext session, UUID id) {
         requireRetryRole(session);
-        return dao.find(session.organizationId(), id, false)
+        return dao.find(session.organizationId(), id)
                 .filter(job -> authorized(session, job.resourceId(), job.resourceType(), "READ"))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
@@ -63,7 +77,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
         requireRetryRole(session);
         var reason = CommandRules.required(request.reason(), 1000);
         commands.lockWork(session.organizationId());
-        var job = dao.find(session.organizationId(), id, false)
+        var job = dao.find(session.organizationId(), id)
                 .filter(candidate -> authorized(session, candidate.resourceId(), candidate.resourceType(), "READ"))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         String writePermission = "DOCUMENT".equals(job.resourceType()) ? "DOCUMENT_MANAGE" : "WRITE";
@@ -71,13 +85,31 @@ class JobOperationsBloImpl implements JobOperationsBlo {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         return commands.once(session, "POST /jobs/" + id + "/retry", key, CommandRules.digest(reason), 202, () -> {
-            if (!"FAILED".equals(job.state()) || dao.find(session.organizationId(), id, true)
-                    .filter(current -> "FAILED".equals(current.state())).isEmpty() || !dao.resetSource(job)) {
+            if (!"FAILED".equals(job.state()) || outbox.lock(id).isEmpty() || dao.find(session.organizationId(), id)
+                    .filter(current -> "FAILED".equals(current.state())).isEmpty() || !resetSource(job)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT);
             }
-            dao.requeue(session, id, reason);
+            outbox.requeue(id);
+            audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "RETRY_JOB", "OUTBOX", id)
+                    .reason("MANUAL_RETRY").after("reason", reason));
             return new CommandResult(job.resourceId(), id, null);
         });
+    }
+
+    /** The source of a failed job is ready for another attempt (a write only where the job's source failed). */
+    private boolean resetSource(JobOperations.Job job) {
+        return switch (job.aggregateType() + "/" + job.event()) {
+            case "DOCUMENT/ParseRequested" -> documents.resetFailedParse(job.resourceId(), job.version());
+            case "DOCUMENT/IndexRequested", "DOCUMENT/PipelineDocumentReindex", "DOCUMENT/CandidateDocumentIndex" ->
+                    dao.documentIndexable(job.resourceId(), job.version());
+            case "KNOWLEDGE_VERSION/KnowledgeIndexRequested", "KNOWLEDGE_VERSION/PipelineKnowledgeReindex",
+                 "KNOWLEDGE_VERSION/CandidateKnowledgeIndex" -> dao.knowledgePublished(job.resourceId());
+            case "DISTRIBUTION/DistributionRequested", "DISTRIBUTION/DistributionRedeliveryRequested" ->
+                    dao.distributionRetryable(job.id());
+            case "ISSUE/KnowledgeDraftRequested" -> dao.knowledgeDraftPending(job.resourceId());
+            case "ISSUE/VoiceIntakeRequested" -> issues.resetFailedVoiceIntake(job.resourceId());
+            default -> false;
+        };
     }
 
     private boolean authorized(SessionContext session, UUID id, String type, String permission) {

@@ -4,6 +4,7 @@
 // [S090] 2026-12-30 시작 단계가 질문 확인(open)과 시작(start)으로 나뉘어도 모델 호출 동안 트랜잭션이 없음을 확인
 package com.ekl.core.retrieval.service;
 
+import com.ekl.core.retrieval.blo.DocumentQueryFlow;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -94,33 +95,33 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Flow open(Request request) {
+        public DocumentQueryFlow open(Request request) {
             call("open");
-            return new Flow();
+            return new DocumentQueryFlow();
         }
 
         @Override
-        public void start(Flow flow, SessionContext session) {
+        public void start(DocumentQueryFlow flow, SessionContext session) {
             call("start");
         }
 
         @Override
-        public void understand(Flow flow) {
+        public void understand(DocumentQueryFlow flow) {
             call("understand");
         }
 
         @Override
-        public void retrieve(Flow flow, com.ekl.framework.session.SessionCheck recheck) {
+        public void retrieve(DocumentQueryFlow flow, com.ekl.framework.session.SessionCheck recheck) {
             call("retrieve");
         }
 
         @Override
-        public void rerank(Flow flow) {
+        public void rerank(DocumentQueryFlow flow) {
             call("rerank");
         }
 
         @Override
-        public Prepared select(Flow flow, boolean retry, com.ekl.framework.session.SessionCheck recheck) {
+        public Prepared select(DocumentQueryFlow flow, boolean retry, com.ekl.framework.session.SessionCheck recheck) {
             call(retry ? "select(retry)" : "select(last)");
             if (retry && moves-- > 0) return null;
             return new Prepared(UUID.randomUUID(), 0, new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
@@ -151,7 +152,7 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(Flow flow, com.ekl.framework.session.SessionCheck recheck) {
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, com.ekl.framework.session.SessionCheck recheck) {
             throw new UnsupportedOperationException();
         }
 

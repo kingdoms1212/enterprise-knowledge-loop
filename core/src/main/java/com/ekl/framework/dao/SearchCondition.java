@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 Base 구조: 검색 조건 객체(칸·조건·정렬·쪽)
+// [S091] 2026-12-30 표 소유: null 아님, 데이터베이스 시각 이후(유효 기간) 조건
 package com.ekl.framework.dao;
 
 import java.util.Collection;
@@ -18,7 +19,11 @@ public record SearchCondition(QueryColumn column, Operator operator, List<Object
         /** {@code column like 'value%'}: the value is a prefix, its % and _ are matched literally */
         STARTS_WITH,
         /** {@code column is null} */
-        IS_NULL
+        IS_NULL,
+        /** {@code column is not null} */
+        NOT_NULL,
+        /** {@code column > now()}: still valid at the transaction time (expiry, lease, lock) */
+        AFTER_NOW
     }
 
     public SearchCondition {
@@ -28,7 +33,7 @@ public record SearchCondition(QueryColumn column, Operator operator, List<Object
         int expected = switch (operator) {
             case EQUALS, STARTS_WITH -> 1;
             case BETWEEN -> 2;
-            case IS_NULL -> 0;
+            case IS_NULL, NOT_NULL, AFTER_NOW -> 0;
             case IN -> -1;
         };
         if (expected >= 0 && values.size() != expected) {
@@ -57,5 +62,13 @@ public record SearchCondition(QueryColumn column, Operator operator, List<Object
 
     public static SearchCondition isNull(String column) {
         return new SearchCondition(QueryColumn.of(column), Operator.IS_NULL, List.of());
+    }
+
+    public static SearchCondition notNull(String column) {
+        return new SearchCondition(QueryColumn.of(column), Operator.NOT_NULL, List.of());
+    }
+
+    public static SearchCondition afterNow(String column) {
+        return new SearchCondition(QueryColumn.of(column), Operator.AFTER_NOW, List.of());
     }
 }

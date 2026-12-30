@@ -1,7 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 Base 구조: 표 정보로 기본 SQL을 서버 시작 때 만듦
+// [S091] 2026-12-30 표 소유: 이 DAO만 쓰는 하위 표(owns)
 package com.ekl.framework.dao;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -13,6 +16,10 @@ import java.util.Objects;
  * <p>{@code secured()}: rows are permission-controlled resources, every read carries the permission condition.
  * {@code open()}: organization data without a resource policy (job runs, settings), reads are limited to the
  * organization only.
+ *
+ * <p>The DAO that declares a table owns it: every insert, update, delete and row lock of the table is in that DAO
+ * and no other DAO declares it. {@link #owns(String...)} names the child tables (history, items, links) the same DAO
+ * writes along with the main one. Reads that join many tables and write nothing are {@link QueryDao}s.
  */
 public final class Table<T extends Record> {
     public enum Access { SECURED, OPEN, APPEND_ONLY }
@@ -26,9 +33,10 @@ public final class Table<T extends Record> {
     private final String organizationColumn;
     private final String versionColumn;
     private final String liveWhenNull;
+    private final List<String> owned;
 
     private Table(String schema, String name, Class<T> type, Access access, String idColumn, String resourceColumn,
-                  String organizationColumn, String versionColumn, String liveWhenNull) {
+                  String organizationColumn, String versionColumn, String liveWhenNull, List<String> owned) {
         this.schema = schema;
         this.name = name;
         this.type = type;
@@ -38,6 +46,7 @@ public final class Table<T extends Record> {
         this.organizationColumn = organizationColumn;
         this.versionColumn = versionColumn;
         this.liveWhenNull = liveWhenNull;
+        this.owned = List.copyOf(owned);
     }
 
     /** {@code qualifiedName} is {@code schema.table}. Choose {@link #secured()} or {@link #open()} next. */
@@ -48,7 +57,7 @@ public final class Table<T extends Record> {
             throw new IllegalArgumentException("schema.table expected: " + qualifiedName);
         }
         return new Table<>(qualifiedName.substring(0, dot), qualifiedName.substring(dot + 1),
-                Objects.requireNonNull(type), null, "id", "id", "organization_id", "row_version", null);
+                Objects.requireNonNull(type), null, "id", "id", "organization_id", "row_version", null, List.of());
     }
 
     /** Rows are secured resources; the resource policy is keyed by the id column. */
@@ -99,7 +108,33 @@ public final class Table<T extends Record> {
     }
 
     private Table<T> with(Access access, String id, String resource, String organization, String version, String live) {
-        return new Table<>(schema, name, type, access, id, resource, organization, version, live);
+        return new Table<>(schema, name, type, access, id, resource, organization, version, live, owned);
+    }
+
+    /**
+     * Child tables only this DAO writes (state history, items, links of the main row). Each is {@code schema.table}
+     * and must exist; no other DAO may declare or own it.
+     */
+    public Table<T> owns(String... tables) {
+        var next = new ArrayList<>(owned);
+        for (var table : tables) {
+            var dot = table.indexOf('.');
+            if (dot < 1 || !Identifiers.valid(table.substring(0, dot)) || !Identifiers.valid(table.substring(dot + 1))
+                    || table.equals(qualifiedName()) || next.contains(table)) {
+                throw new IllegalArgumentException(qualifiedName() + ": cannot own " + table);
+            }
+            next.add(table);
+        }
+        return new Table<>(schema, name, type, access, idColumn, resourceColumn, organizationColumn, versionColumn,
+                liveWhenNull, next);
+    }
+
+    /** The main table and the child tables this DAO owns. */
+    public List<String> ownedTables() {
+        var all = new ArrayList<String>();
+        all.add(qualifiedName());
+        all.addAll(owned);
+        return List.copyOf(all);
     }
 
     public String qualifiedName() {

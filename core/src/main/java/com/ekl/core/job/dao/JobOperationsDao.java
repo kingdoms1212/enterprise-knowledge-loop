@@ -11,8 +11,10 @@ import com.ekl.core.job.JobOperations;
 
 public interface JobOperationsDao {
     List<JobOperations.Job> recent(UUID organization);
-    Optional<JobOperations.Job> find(UUID organization, UUID id, boolean lock);
+    Optional<JobOperations.Job> find(UUID organization, UUID id);
     List<JobOperations.Distribution> distributions(UUID organization);
-    boolean resetSource(JobOperations.Job job);
-    void requeue(SessionContext session, UUID id, String reason);
+    boolean documentIndexable(UUID resource, UUID version);
+    boolean knowledgePublished(UUID resource);
+    boolean distributionRetryable(UUID event);
+    boolean knowledgeDraftPending(UUID issue);
 }

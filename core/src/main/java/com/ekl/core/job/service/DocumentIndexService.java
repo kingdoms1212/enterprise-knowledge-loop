@@ -5,7 +5,7 @@ package com.ekl.core.job.service;
 
 import java.util.Optional;
 
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 
 public interface DocumentIndexService {
     Optional<DocumentOutboxJob> claim(String eventType);

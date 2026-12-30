@@ -5,9 +5,8 @@ package com.ekl.core.job.dao;
 
 import java.util.Optional;
 
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 
-public interface DocumentParseJobDao extends DocumentOutboxDao {
+public interface DocumentParseJobDao {
     Optional<DocumentOutboxJob.Input> input(DocumentOutboxJob job);
-    void updateDocument(DocumentOutboxJob job, String status, String result);
 }

@@ -13,7 +13,7 @@ import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.PendingTokens;
 import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.job.DocumentIndexJob.Source;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 
 public interface DocumentIndexDao {
     Optional<UUID> organization(UUID document);
@@ -35,4 +35,7 @@ public interface DocumentIndexDao {
     Optional<PendingVectors> nextPendingVectors(List<UUID> skipped);
     boolean completeVectors(PendingVectors pending, Map<UUID, String> vectors);
     void supersedeInactive(UUID document);
+
+    /** Other revisions of this knowledge version on the active pipeline are no longer searched. */
+    void supersedeOtherKnowledgeRevisions(UUID version);
 }

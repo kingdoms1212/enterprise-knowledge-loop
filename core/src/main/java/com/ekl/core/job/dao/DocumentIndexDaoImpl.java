@@ -4,6 +4,7 @@
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 색인 판·조각·벡터·실행 기록의 소유 DAO(문서·지식의 현재 색인 지정은 DocumentDao·KnowledgeDao)
 package com.ekl.core.job.dao;
 
 import java.util.LinkedHashMap;
@@ -11,14 +12,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.core.job.IndexRevision;
 
 import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.Source;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 import com.ekl.core.job.DocumentIndexJob.PendingTokens;
 import com.ekl.core.job.DocumentIndexJob.PendingVectors;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
+import com.ekl.common.acl.port.IndexPolicyPort;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -26,15 +29,13 @@ import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
-class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> implements DocumentIndexDao {
-    /** An index revision (system table: no organization column, no row version). */
-    record RevisionRow(UUID id, UUID versionId, UUID documentId, String vectorState, String keywordState, Boolean ready) {
-    }
+class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentIndexDao, IndexPolicyPort {
     private final JdbcClient jdbc;
     private final JsonMapper json;
 
     DocumentIndexDaoImpl(JdbcClient jdbc, JsonMapper json) {
-        super(jdbc, Table.of("knowledge.index_revisions", RevisionRow.class).open().organization(null).version(null));
+        super(jdbc, Table.of("knowledge.index_revisions", IndexRevision.class).open().organization(null).version(null)
+                .owns("knowledge.chunks", "knowledge.chunk_embeddings", "ops.pipeline_runs"));
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -156,8 +157,6 @@ class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> imp
                 """).param("revision", revision).param("count", chunks.size()).param("keyword", kiwi ? "WRITING" : "READY")
                 .param("vector", vectorReady ? "READY" : "PENDING").update();
         if (!publish) supersedeOlderCandidates(revision, source.pipeline(), knowledge ? null : job.document(), source.version());
-        else if (knowledge) publishKnowledge(source.version(), revision);
-        else publishDocument(job.document(), source.version(), revision);
     }
 
     /**
@@ -293,23 +292,8 @@ class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> imp
         return updated == 1;
     }
 
-    private void publishDocument(UUID document, UUID version, UUID revision) {
-        jdbc.sql("""
-                update intake.documents set active_index_revision_id = :revision
-                where id = :document and published_version_id = :version
-                """).param("revision", revision).param("document", document).param("version", version).update();
-        supersedeInactive(document);
-    }
-
-    private void publishKnowledge(UUID version, UUID revision) {
-        jdbc.sql("""
-                update knowledge.knowledge k set active_version_id = v.id, active_index_revision_id = :revision
-                from knowledge.knowledge_versions v where v.id = :version and k.id = v.knowledge_id
-                  and (v.effective_from is null or v.effective_from <= statement_timestamp())
-                  and (v.expires_at is null or v.expires_at > statement_timestamp())
-                  and not exists (select 1 from knowledge.knowledge_versions current_version
-                                   where current_version.id = k.active_version_id and current_version.version_no > v.version_no)
-                """).param("version", version).param("revision", revision).update();
+    @Override
+    public void supersedeOtherKnowledgeRevisions(UUID version) {
         jdbc.sql("""
                 update knowledge.index_revisions i set superseded_at = now()
                   from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
@@ -322,10 +306,6 @@ class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> imp
 
     @Override
     public void retireKnowledge(UUID version) {
-        jdbc.sql("""
-                update knowledge.knowledge set active_version_id = null, active_index_revision_id = null
-                 where active_version_id = :version
-                """).param("version", version).update();
         jdbc.sql("""
                 update knowledge.index_revisions set superseded_at = now()
                  where version_id = :version and superseded_at is null
@@ -345,5 +325,24 @@ class DocumentIndexDaoImpl extends BaseDao<DocumentIndexDaoImpl.RevisionRow> imp
                                                     join iam.secured_resources r on r.organization_id = a.organization_id
                                                    where r.id = d.id))
                 """).param("document", document).update();
+    }
+
+    /** Policy changes reach the index revision and chunks here, so the index tables keep one writer. */
+    @Override
+    public void syncPolicies(UUID organization, List<UUID> changed) {
+        jdbc.sql("""
+                update knowledge.index_revisions i set policy_revision = p.policy_revision,
+                    effective_policy_hash = p.effective_policy_hash,
+                    security_metadata = i.security_metadata || jsonb_build_object('acl_id', p.acl_id)
+                  from intake.documents d join iam.resource_policies p on p.resource_id = d.id
+                 where p.organization_id = :org and p.resource_id in (:ids)
+                   and i.id = d.active_index_revision_id and i.superseded_at is null
+                """).param("org", organization).param("ids", changed).update();
+        jdbc.sql("""
+                update knowledge.chunks c set acl_id = p.acl_id, policy_epoch = e.revision
+                  from intake.documents d join iam.resource_policies p on p.resource_id = d.id
+                  join iam.policy_epoch e on e.organization_id = p.organization_id
+                 where p.organization_id = :org and p.resource_id in (:ids) and c.index_revision_id = d.active_index_revision_id
+                """).param("org", organization).param("ids", changed).update();
     }
 }

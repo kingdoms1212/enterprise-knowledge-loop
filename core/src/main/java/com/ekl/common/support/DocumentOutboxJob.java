@@ -2,7 +2,7 @@
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
-package com.ekl.core.job;
+package com.ekl.common.support;
 
 import java.util.UUID;
 

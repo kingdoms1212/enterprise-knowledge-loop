@@ -14,8 +14,10 @@ import java.util.UUID;
 
 import com.ekl.core.job.DocumentIndexJob.Chunk;
 import com.ekl.core.job.DocumentIndexJob.Source;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
+import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.core.job.dao.DocumentIndexDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -23,10 +25,14 @@ import tools.jackson.databind.json.JsonMapper;
 class DocumentIndexBloImpl implements DocumentIndexBlo {
     private static final int MAX_CHARS = 1000;
     private final DocumentIndexDao dao;
+    private final DocumentDao documents;
+    private final KnowledgeDao knowledgeRecords;
     private final JsonMapper json;
 
-    DocumentIndexBloImpl(DocumentIndexDao dao, JsonMapper json) {
+    DocumentIndexBloImpl(DocumentIndexDao dao, DocumentDao documents, KnowledgeDao knowledgeRecords, JsonMapper json) {
         this.dao = dao;
+        this.documents = documents;
+        this.knowledgeRecords = knowledgeRecords;
         this.json = json;
     }
 
@@ -48,6 +54,14 @@ class DocumentIndexBloImpl implements DocumentIndexBlo {
             throw new IllegalStateException("Current parse result has no searchable text");
         }
         dao.writeKeywordIndex(job, source, revision, chunks, knowledge, publish);
+        if (!publish) return;
+        if (knowledge) {
+            knowledgeRecords.activateIndex(source.version(), revision);
+            dao.supersedeOtherKnowledgeRevisions(source.version());
+        } else {
+            documents.activateIndex(job.document(), source.version(), revision);
+            dao.supersedeInactive(job.document());
+        }
     }
 
     private void appendChunks(UUID revision, ArrayList<Chunk> chunks, String text, Map<String, Integer> locator) {

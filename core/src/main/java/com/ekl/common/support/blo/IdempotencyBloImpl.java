@@ -5,14 +5,14 @@ package com.ekl.common.support.blo;
 import java.util.Optional;
 import java.util.UUID;
 
-import com.ekl.common.support.dao.IdempotencyDao;
+import com.ekl.common.support.dao.CommandDao;
 import org.springframework.stereotype.Component;
 
 @Component
 class IdempotencyBloImpl implements IdempotencyBlo {
-    private final IdempotencyDao dao;
+    private final CommandDao dao;
 
-    IdempotencyBloImpl(IdempotencyDao dao) {
+    IdempotencyBloImpl(CommandDao dao) {
         this.dao = dao;
     }
 

@@ -6,24 +6,30 @@ package com.ekl.core.job.blo;
 import java.util.Optional;
 
 import com.ekl.common.document.port.DocumentParsingPort.ParsedDocument;
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.document.dao.DocumentDao;
+import com.ekl.common.support.DocumentOutboxJob;
+import com.ekl.common.support.dao.OutboxDao;
 import com.ekl.core.job.dao.DocumentParseJobDao;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class DocumentParseJobBloImpl implements DocumentParseJobBlo {
+    private final OutboxDao jobs;
     private final DocumentParseJobDao dao;
+    private final DocumentDao documents;
     private final JsonMapper json;
 
-    DocumentParseJobBloImpl(DocumentParseJobDao dao, JsonMapper json) {
+    DocumentParseJobBloImpl(OutboxDao jobs, DocumentParseJobDao dao, DocumentDao documents, JsonMapper json) {
+        this.jobs = jobs;
         this.dao = dao;
+        this.documents = documents;
         this.json = json;
     }
 
     @Override
     public Optional<DocumentOutboxJob> claim() {
-        return dao.claim("ParseRequested");
+        return jobs.claim("ParseRequested");
     }
 
     @Override
@@ -33,25 +39,25 @@ class DocumentParseJobBloImpl implements DocumentParseJobBlo {
 
     @Override
     public void succeed(DocumentOutboxJob job, ParsedDocument result) {
-        if (!dao.lockLease(job)) {
+        if (!jobs.lockLease(job)) {
             return;
         }
         if (result != null) {
-            dao.updateDocument(job, result.status().name(), result.segments().isEmpty()
+            documents.recordParse(job.document(), job.version(), result.status().name(), result.segments().isEmpty()
                     ? null : json.writeValueAsString(result.segments()));
         }
-        dao.finish(job, "SUCCEEDED", null);
+        jobs.finish(job, "SUCCEEDED", null);
     }
 
     @Override
     public void fail(DocumentOutboxJob job, String code, boolean retryable) {
-        if (!dao.lockLease(job)) {
+        if (!jobs.lockLease(job)) {
             return;
         }
         boolean retry = retryable && job.attempts() < job.maxAttempts();
         if (!retry) {
-            dao.updateDocument(job, "FAILED", null);
+            documents.recordParse(job.document(), job.version(), "FAILED", null);
         }
-        dao.finish(job, retry ? "RETRY_WAIT" : "FAILED", code);
+        jobs.finish(job, retry ? "RETRY_WAIT" : "FAILED", code);
     }
 }

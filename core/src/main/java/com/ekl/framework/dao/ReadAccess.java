@@ -16,6 +16,24 @@ public interface ReadAccess {
     /** The READ condition on the resource {@code resourceExpression} and its policy, or null for organization only. */
     Condition condition(String resourceExpression);
 
+    /**
+     * No organization: for system tables without an organization column (idempotency keys, the job queue), whose
+     * rows the caller narrows by key. A table with an organization column refuses it.
+     */
+    static ReadAccess byKey() {
+        return new ReadAccess() {
+            @Override
+            public UUID organizationId() {
+                return null;
+            }
+
+            @Override
+            public Condition condition(String resourceExpression) {
+                return null;
+            }
+        };
+    }
+
     /** Organization only: allowed for open and append-only tables, refused by secured ones. */
     static ReadAccess organization(UUID organizationId) {
         Objects.requireNonNull(organizationId);

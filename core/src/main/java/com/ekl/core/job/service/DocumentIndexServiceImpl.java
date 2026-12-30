@@ -7,7 +7,7 @@ package com.ekl.core.job.service;
 
 import java.util.Optional;
 
-import com.ekl.core.job.DocumentOutboxJob;
+import com.ekl.common.support.DocumentOutboxJob;
 import com.ekl.core.job.blo.DocumentIndexJobBlo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

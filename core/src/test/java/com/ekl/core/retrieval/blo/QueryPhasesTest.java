@@ -136,12 +136,12 @@ class QueryPhasesTest {
     }
 
     private Q blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
-                                     List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors) {
+                                     List<com.ekl.core.retrieval.DocumentNeighbor> neighbors) {
         return blo(procedureSlot, categories, neighborChars, neighbors, false, List.of());
     }
 
     private Q blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
-                                     List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors,
+                                     List<com.ekl.core.retrieval.DocumentNeighbor> neighbors,
                                      boolean slotFromContext, List<Hit> graphNeighbors) {
         AuthorizationBlo authorization = stub(AuthorizationBlo.class, (name, args) -> switch (name) {
             case "searchFilter" -> new SearchFilter(ORG, Set.of(ACL), Set.of(ACL), Set.of(), Map.of(), Map.of(), 0,
@@ -183,26 +183,26 @@ class QueryPhasesTest {
 
     /** The phases as the Service runs them, with the asker's session for every re-check. */
     private record Q(DocumentQueryBloImpl blo, QuerySelection selection) {
-        DocumentQueryBlo.Flow start(com.ekl.framework.session.RequestActor actor, Request request) {
+        DocumentQueryFlow start(com.ekl.framework.session.RequestActor actor, Request request) {
             var flow = blo.open(request);
             blo.start(flow, actor.context());
             return flow;
         }
 
-        void understand(DocumentQueryBlo.Flow flow) {
+        void understand(DocumentQueryFlow flow) {
             blo.understand(flow);
         }
 
-        void retrieve(com.ekl.framework.session.RequestActor actor, DocumentQueryBlo.Flow flow) {
+        void retrieve(com.ekl.framework.session.RequestActor actor, DocumentQueryFlow flow) {
             blo.retrieve(flow, actor::context);
         }
 
-        void rerank(DocumentQueryBlo.Flow flow) {
+        void rerank(DocumentQueryFlow flow) {
             blo.rerank(flow);
         }
 
         com.ekl.core.retrieval.DocumentQuery.Prepared select(com.ekl.framework.session.RequestActor actor,
-                                                             DocumentQueryBlo.Flow flow, boolean retry) {
+                                                             DocumentQueryFlow flow, boolean retry) {
             return blo.select(flow, retry, actor::context);
         }
 
@@ -280,11 +280,11 @@ class QueryPhasesTest {
         var other = doc("다른 문서", false);
         var first = UUID.randomUUID();
         var neighbors = List.of(
-                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), last.chunk(), 3, 0, last.text()),
-                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), middle.chunk(), 2, 1, middle.text()),
-                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(last.chunk(), first, 1, 2, "긴급 충전을 요청한다."),
-                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(middle.chunk(), middle.chunk(), 2, 0, middle.text()),
-                new com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor(middle.chunk(), first, 1, 1, "긴급 충전을 요청한다."));
+                new com.ekl.core.retrieval.DocumentNeighbor(last.chunk(), last.chunk(), 3, 0, last.text()),
+                new com.ekl.core.retrieval.DocumentNeighbor(last.chunk(), middle.chunk(), 2, 1, middle.text()),
+                new com.ekl.core.retrieval.DocumentNeighbor(last.chunk(), first, 1, 2, "긴급 충전을 요청한다."),
+                new com.ekl.core.retrieval.DocumentNeighbor(middle.chunk(), middle.chunk(), 2, 0, middle.text()),
+                new com.ekl.core.retrieval.DocumentNeighbor(middle.chunk(), first, 1, 1, "긴급 충전을 요청한다."));
         var expanded = blo(false, Map.of(), 400, neighbors).withNeighbors(List.of(last, middle, other));
         assertThat(expanded).as("two chunks of one revision become one source").hasSize(2);
         assertThat(expanded.get(0).text()).as("in document order, each chunk once")

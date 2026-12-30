@@ -182,12 +182,17 @@ public abstract class TableAccess<T extends Record> {
                     parameters.put(name, escapeLike(condition.values().getFirst().toString()) + "%");
                 }
                 case IS_NULL -> where.add(column + " is null");
+                case NOT_NULL -> where.add(column + " is not null");
+                case AFTER_NOW -> where.add(column + " > now()");
             }
         }
         var live = liveCondition();
         if (live != null) where.add(live);
         // Organization and permission come last, always (ADR15).
         if (organizationCondition() != null) {
+            if (access.organizationId() == null) {
+                throw new IllegalArgumentException(table.qualifiedName() + " has an organization: name it");
+            }
             where.add(organizationCondition());
             parameters.put("__org", access.organizationId());
         }
@@ -226,8 +231,20 @@ public abstract class TableAccess<T extends Record> {
         return condition;
     }
 
+    /** Like {@link #insertValues}, returning {@code column} of the new row ({@code returning column}). */
+    protected <R> R insertReturning(Values values, String column, Class<R> type) {
+        var statement = insertStatement(values);
+        return jdbc.sql(statement.sql() + " returning " + Identifiers.require(column)).params(statement.parameters())
+                .query(type).single();
+    }
+
     /** {@code insert into table (columns) values (...)}; null values are left to the column default. */
     int insertValues(Values values) {
+        var statement = insertStatement(values);
+        return jdbc.sql(statement.sql()).params(statement.parameters()).update();
+    }
+
+    private Statement insertStatement(Values values) {
         if (values.isEmpty()) throw new IllegalArgumentException("nothing to insert");
         var names = new ArrayList<String>();
         var placeholders = new ArrayList<String>();
@@ -245,8 +262,8 @@ public abstract class TableAccess<T extends Record> {
                 parameters.put(column, value);
             }
         });
-        return jdbc.sql("insert into " + table.qualifiedName() + " (" + String.join(", ", names) + ") values ("
-                + String.join(", ", placeholders) + ")").params(parameters).update();
+        return new Statement("insert into " + table.qualifiedName() + " (" + String.join(", ", names) + ") values ("
+                + String.join(", ", placeholders) + ")", parameters);
     }
 
     static String escapeLike(String value) {

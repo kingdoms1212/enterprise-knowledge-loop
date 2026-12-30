@@ -11,14 +11,17 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.dao.CommandDao;
+import com.ekl.common.support.dao.OutboxDao;
 import org.springframework.stereotype.Component;
 
 @Component
 class CommandBloImpl implements CommandBlo {
     private final CommandDao dao;
+    private final OutboxDao outbox;
 
-    CommandBloImpl(CommandDao dao) {
+    CommandBloImpl(CommandDao dao, OutboxDao outbox) {
         this.dao = dao;
+        this.outbox = outbox;
     }
 
     @Override
@@ -43,7 +46,7 @@ class CommandBloImpl implements CommandBlo {
 
     @Override
     public UUID enqueue(String aggregateType, UUID aggregateId, long revision, String event, UUID actor, UUID version) {
-        return dao.enqueue(aggregateType, aggregateId, revision, event, actor, version);
+        return outbox.enqueue(aggregateType, aggregateId, revision, event, actor, version);
     }
 
     @Override

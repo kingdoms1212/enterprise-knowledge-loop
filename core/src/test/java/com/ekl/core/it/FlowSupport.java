@@ -9,7 +9,7 @@ import com.ekl.common.folder.service.FolderService;
 import com.ekl.common.group.service.GroupService;
 import com.ekl.common.support.service.IdempotencyService;
 import com.ekl.common.user.service.UserService;
-import com.ekl.core.audit.service.AuditService;
+import com.ekl.common.audit.service.AuditService;
 import com.ekl.core.distribution.service.DistributionDeliveryService;
 import com.ekl.core.distribution.service.DistributionService;
 import com.ekl.core.issue.service.IssueService;
