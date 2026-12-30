@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -11,13 +12,18 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.core.retrieval.RagTrace;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
 @Repository
-class RagTraceDaoImpl implements RagTraceDao {
+class RagTraceDaoImpl extends BaseDao<RagTraceDaoImpl.RequestRow> implements RagTraceDao {
+    /** One recorded question; the trace screen is for pipeline managers, not filtered by READ. */
+    record RequestRow(UUID id, UUID organizationId, UUID actorId, String status) {
+    }
     private static final String SUMMARY = """
             select r.id, r.created_at, u.display_name, r.status, r.outcome_reason, r.retrieval_config, r.latency_ms,
                    (select count(*) from ops.rag_request_sources s where s.request_id = r.id and s.stage = 'RETRIEVED'),
@@ -30,6 +36,7 @@ class RagTraceDaoImpl implements RagTraceDao {
     private final JsonMapper json;
 
     RagTraceDaoImpl(JdbcClient jdbc, JsonMapper json) {
+        super(jdbc, Table.of("ops.rag_requests", RequestRow.class).open().version(null));
         this.jdbc = jdbc;
         this.json = json;
     }

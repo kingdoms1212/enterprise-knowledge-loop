@@ -3,18 +3,17 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.retrieval.blo;
 
 import java.util.Objects;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.PipelineManagement;
 import com.ekl.core.retrieval.dao.EvaluationDao;
 import com.ekl.core.retrieval.dao.PipelineManagementDao;
@@ -24,15 +23,13 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class PipelineManagementBloImpl implements PipelineManagementBlo {
-    private final LoginService login;
-    private final AuthorizationService auth;
-    private final CommandService commands;
+    private final AuthorizationBlo auth;
+    private final CommandBlo commands;
     private final PipelineManagementDao dao;
     private final EvaluationDao evaluation;
 
-    PipelineManagementBloImpl(LoginService login, AuthorizationService auth, CommandService commands,
+    PipelineManagementBloImpl(AuthorizationBlo auth, CommandBlo commands,
                               PipelineManagementDao dao, EvaluationDao evaluation) {
-        this.login = login;
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
@@ -40,8 +37,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     }
 
     @Override
-    public PipelineManagement.Overview overview(RequestActor actor) {
-        var session = manager(actor);
+    public PipelineManagement.Overview overview(SessionContext session) {
+        manager(session);
         var org = session.organizationId();
         return new PipelineManagement.Overview(dao.active(org).orElse(null), dao.versions(), dao.runs(org), dao.history(org),
                 evaluation.coverage(org), evaluation.sets(org), evaluation.feedbackCandidates(org),
@@ -50,8 +47,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     }
 
     @Override
-    public CommandResult change(RequestActor actor, UUID version, String key, boolean rollback, PipelineManagement.Switch input) {
-        var session = manager(actor);
+    public CommandResult change(SessionContext session, UUID version, String key, boolean rollback, PipelineManagement.Switch input) {
+        manager(session);
         var org = session.organizationId();
         commands.lockOrganization(org);
         var reason = CommandRules.required(input.reason(), 2000);
@@ -71,8 +68,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     }
 
     @Override
-    public CommandResult prepare(RequestActor actor, UUID version, String key) {
-        var session = manager(actor);
+    public CommandResult prepare(SessionContext session, UUID version, String key) {
+        manager(session);
         var org = session.organizationId();
         commands.lockOrganization(org);
         return commands.once(session, "POST /pipelines/" + version + "/candidate-index", key,
@@ -91,9 +88,9 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
      * suggestions stay as they were.
      */
     @Override
-    public CommandResult changeTriage(RequestActor actor, String prompt, String key, boolean rollback,
+    public CommandResult changeTriage(SessionContext session, String prompt, String key, boolean rollback,
                                       PipelineManagement.TriageSwitch input) {
-        var session = manager(actor);
+        manager(session);
         var org = session.organizationId();
         if (input == null || prompt == null || !prompt.matches("[a-z0-9][a-z0-9.-]{0,99}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -117,8 +114,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
      * can later return to a prompt that was active before, and an audit event names who did it and why.
      */
     @Override
-    public CommandResult useTriageRules(RequestActor actor, String key, PipelineManagement.RulesSwitch input) {
-        var session = manager(actor);
+    public CommandResult useTriageRules(SessionContext session, String key, PipelineManagement.RulesSwitch input) {
+        manager(session);
         var org = session.organizationId();
         if (input == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         commands.lockOrganization(org);
@@ -137,8 +134,8 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
      * departments; an empty duty clears it so the prompt sees the name only. The next intake job uses it.
      */
     @Override
-    public CommandResult setDuty(RequestActor actor, UUID department, String key, PipelineManagement.DutyChange input) {
-        var session = manager(actor);
+    public CommandResult setDuty(SessionContext session, UUID department, String key, PipelineManagement.DutyChange input) {
+        manager(session);
         var org = session.organizationId();
         if (input == null || department == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var duty = input.duty() == null || input.duty().isBlank() ? null : input.duty().strip();
@@ -152,8 +149,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
                 });
     }
 
-    private SessionContext manager(RequestActor actor) {
-        var session = login.current(actor);
+    private SessionContext manager(SessionContext session) {
         if (!auth.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return session;
     }

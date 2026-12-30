@@ -5,9 +5,14 @@
 // [S074] 2026-12-28 사용자별 질의 횟수 제한: DB·모델에 닿기 전에 Redis 토큰 버킷으로
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 질의와 같은 단계·횟수 제한, 생성 없이
 // [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
+// [S090] 2026-12-30 세션은 Service 입구에서: 시작 단계의 잠금·세션, 재확인용 SessionCheck를 BLO에 넘김
 package com.ekl.core.retrieval.service;
 
+import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionCheck;
+import com.ekl.core.retrieval.blo.DocumentQueryBlo.Flow;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
@@ -20,13 +25,18 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 class DocumentQueryServiceImpl implements DocumentQueryService {
     private final DocumentQueryBlo blo;
+    private final CurrentSession sessions;
+    private final CommandBlo commands;
     private final TransactionTemplate transaction;
     private final com.ekl.framework.ratelimit.RateLimiter limit;
 
-    DocumentQueryServiceImpl(DocumentQueryBlo blo, PlatformTransactionManager transactions,
+    DocumentQueryServiceImpl(DocumentQueryBlo blo, CurrentSession sessions, CommandBlo commands,
+                             PlatformTransactionManager transactions,
                              @org.springframework.beans.factory.annotation.Qualifier("queryLimit")
                              com.ekl.framework.ratelimit.RateLimiter limit) {
         this.blo = blo;
+        this.sessions = sessions;
+        this.commands = commands;
         this.limit = limit;
         this.transaction = new TransactionTemplate(transactions);
         this.transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -47,42 +57,35 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
         if (!decision.allowed()) {
             throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
         }
-        var flow = transaction.execute(status -> blo.start(actor, request));
+        var recheck = recheck(actor);
+        var flow = transaction.execute(status -> start(actor, request));
         blo.understand(flow);
         Prepared prepared = null;
         for (int attempt = 1; prepared == null; attempt++) {
             boolean retry = attempt < 2;
-            transaction.executeWithoutResult(status -> blo.retrieve(actor, flow));
+            transaction.executeWithoutResult(status -> blo.retrieve(flow, recheck));
             blo.rerank(flow);
-            prepared = transaction.execute(status -> blo.select(actor, flow, retry));
+            prepared = transaction.execute(status -> blo.select(flow, retry, recheck));
         }
         var ready = prepared;
         var generated = blo.generate(ready);
-        return transaction.execute(status -> blo.finish(actor, ready, generated));
+        return transaction.execute(status -> blo.finish(ready, generated, recheck));
     }
 
-    @Override
-    public java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> searchForAssistant(RequestActor actor,
-                                                                                         String question, int limit) {
-        var decision = this.limit.take(actor.accountId().toString());
-        if (!decision.allowed()) {
-            throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
-        }
-        var flow = transaction.execute(status -> blo.start(actor, new Request(question, limit, null)));
-        blo.understand(flow);
-        transaction.executeWithoutResult(status -> blo.retrieve(actor, flow));
-        blo.rerank(flow);
-        return transaction.execute(status -> blo.found(actor, flow));
+    /**
+     * The question is checked first (400), then the organization's query lock is taken with the session the request
+     * carried (or the stored one), and the session is read again under the lock, as before the split.
+     */
+    private Flow start(RequestActor actor, Request request) {
+        var flow = blo.open(request);
+        var entry = actor.context() != null ? actor.context() : sessions.current(actor);
+        commands.lockOrganizationForQuery(entry.organizationId());
+        blo.start(flow, sessions.current(actor));
+        return flow;
     }
 
-    @Override
-    public java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> relatedForAssistant(RequestActor actor,
-                                                                                          java.util.UUID resource,
-                                                                                          String title, int limit) {
-        var decision = this.limit.take(actor.accountId().toString());
-        if (!decision.allowed()) {
-            throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
-        }
-        return transaction.execute(status -> blo.related(actor, resource, title, limit));
+    /** The session as it is when a phase checks permissions again (read at that moment, as often as before). */
+    private SessionCheck recheck(RequestActor actor) {
+        return () -> sessions.current(actor.sessionId(), actor.accountId());
     }
 }

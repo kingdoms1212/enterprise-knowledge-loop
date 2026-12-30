@@ -2,6 +2,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구
 // [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
+// [S090] 2026-12-30 도우미 검색 통로는 AssistantService가 질의 BLO 단계로 직접 조합(Service끼리 부르지 않음)
 package com.ekl.core.retrieval.service;
 
 import com.ekl.framework.session.RequestActor;
@@ -11,15 +12,4 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 public interface DocumentQueryService {
     Response query(RequestActor actor, Request request);
 
-    /**
-     * [S076] Search for the VOC assistant as the runner: the same permission filter, question limit and checks as a
-     * question, without generation. Null when permissions changed during the search.
-     */
-    java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> searchForAssistant(RequestActor actor, String question,
-                                                                                  int limit);
-
-    /** [S083] The assistant's follow_relation tool as the runner, counted against the same question limit. */
-    java.util.List<com.ekl.core.retrieval.DocumentQuery.Found> relatedForAssistant(RequestActor actor,
-                                                                                   java.util.UUID resource, String title,
-                                                                                   int limit);
 }

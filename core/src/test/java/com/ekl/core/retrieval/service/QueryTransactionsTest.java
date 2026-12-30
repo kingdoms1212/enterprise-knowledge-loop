@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S069] 2026-12-26 모델 호출(임베딩·형태소·재정렬·생성) 동안 DB 트랜잭션이 열려 있지 않은지 확인
 // [S074] 2026-12-28 질의 횟수 제한: 버킷이 비면 DB·모델에 닿기 전에 429
+// [S090] 2026-12-30 시작 단계가 질문 확인(open)과 시작(start)으로 나뉘어도 모델 호출 동안 트랜잭션이 없음을 확인
 package com.ekl.core.retrieval.service;
 
 import java.util.ArrayList;
@@ -28,13 +29,26 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import static org.assertj.core.api.Assertions.assertThat;
 
 class QueryTransactionsTest {
+    private static final SessionContext SESSION = new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID(), "E", "N", UUID.randomUUID(), 1);
+    /** The session at the Service entrance, without Redis. */
+    private static final com.ekl.framework.session.CurrentSession SESSIONS =
+            new com.ekl.framework.session.CurrentSession(null, null, "") {
+                @Override
+                public SessionContext current(String sessionId, UUID accountId) {
+                    return SESSION;
+                }
+            };
+    private static final com.ekl.common.support.blo.CommandBlo COMMANDS = (com.ekl.common.support.blo.CommandBlo)
+            java.lang.reflect.Proxy.newProxyInstance(QueryTransactionsTest.class.getClassLoader(),
+                    new Class<?>[]{com.ekl.common.support.blo.CommandBlo.class}, (proxy, method, args) -> null);
     private static final com.ekl.framework.ratelimit.RateLimiter ALLOW =
             key -> com.ekl.framework.ratelimit.RateLimiter.Decision.ALLOWED;
 
     @Test
     void anEmptyBucketAnswers429BeforeAnyTransaction() {
         var blo = new Recording(0);
-        var service = new DocumentQueryServiceImpl(blo, new Transactions(),
+        var service = new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(),
                 key -> new com.ekl.framework.ratelimit.RateLimiter.Decision(false, 7));
         com.ekl.framework.ratelimit.RateLimitedException failure = null;
         try {
@@ -51,17 +65,17 @@ class QueryTransactionsTest {
     @Test
     void everyModelCallRunsWithNoTransactionAndAPolicyMoveSearchesOnceMore() {
         var blo = new Recording(1);
-        var service = new DocumentQueryServiceImpl(blo, new Transactions(), ALLOW);
+        var service = new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(), ALLOW);
         service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
         assertThat(blo.calls).containsExactly(
-                "start:tx", "understand:-", "retrieve:tx", "rerank:-", "select(retry):tx",
+                "open:tx", "start:tx", "understand:-", "retrieve:tx", "rerank:-", "select(retry):tx",
                 "retrieve:tx", "rerank:-", "select(last):tx", "generate:-", "finish:tx");
     }
 
     @Test
     void aSecondMoveDoesNotLoopAgain() {
         var blo = new Recording(5);
-        new DocumentQueryServiceImpl(blo, new Transactions(), ALLOW).query(new RequestActor("s", UUID.randomUUID()),
+        new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(), ALLOW).query(new RequestActor("s", UUID.randomUUID()),
                 new Request("q", 3, null));
         assertThat(blo.calls.stream().filter(call -> call.startsWith("select"))).hasSize(2);
     }
@@ -80,9 +94,14 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Flow start(RequestActor actor, Request request) {
-            call("start");
+        public Flow open(Request request) {
+            call("open");
             return new Flow();
+        }
+
+        @Override
+        public void start(Flow flow, SessionContext session) {
+            call("start");
         }
 
         @Override
@@ -91,7 +110,7 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public void retrieve(RequestActor actor, Flow flow) {
+        public void retrieve(Flow flow, com.ekl.framework.session.SessionCheck recheck) {
             call("retrieve");
         }
 
@@ -101,7 +120,7 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Prepared select(RequestActor actor, Flow flow, boolean retry) {
+        public Prepared select(Flow flow, boolean retry, com.ekl.framework.session.SessionCheck recheck) {
             call(retry ? "select(retry)" : "select(last)");
             if (retry && moves-- > 0) return null;
             return new Prepared(UUID.randomUUID(), 0, new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
@@ -116,7 +135,7 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Response finish(RequestActor actor, Prepared prepared, Generation generation) {
+        public Response finish(Prepared prepared, Generation generation, com.ekl.framework.session.SessionCheck recheck) {
             call("finish");
             return null;
         }
@@ -132,13 +151,14 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(RequestActor actor, Flow flow) {
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(Flow flow, com.ekl.framework.session.SessionCheck recheck) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public List<com.ekl.core.retrieval.DocumentQuery.Found> related(RequestActor actor, java.util.UUID resource,
-                                                                        String title, int limit) {
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> related(SessionContext session, java.util.UUID resource,
+                                                                        String title, int limit,
+                                                                        com.ekl.framework.session.SessionCheck recheck) {
             throw new UnsupportedOperationException();
         }
     }

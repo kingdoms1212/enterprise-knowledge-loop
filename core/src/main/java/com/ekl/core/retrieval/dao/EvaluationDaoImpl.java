@@ -2,6 +2,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -15,11 +16,16 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.Evaluation;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class EvaluationDaoImpl implements EvaluationDao {
+class EvaluationDaoImpl extends BaseDao<EvaluationDaoImpl.SetRow> implements EvaluationDao {
+    /** An evaluation set (system table: no organization column, no row version). */
+    record SetRow(UUID id, String task, String split, int version) {
+    }
     /**
      * Content the active index serves today: published documents and active knowledge versions that have an active
      * index revision. A candidate pipeline must cover all of it, so nothing searchable disappears after a switch.
@@ -40,6 +46,7 @@ class EvaluationDaoImpl implements EvaluationDao {
     private final JdbcClient jdbc;
 
     EvaluationDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("eval.eval_sets", SetRow.class).open().organization(null).version(null));
         this.jdbc = jdbc;
     }
 

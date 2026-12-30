@@ -3,6 +3,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S057] 2026-12-09 생성 단계 프롬프트 인젝션 평가(INJECTION 묶음)
 // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
+// [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.retrieval.dao;
 
 import java.time.OffsetDateTime;
@@ -12,14 +13,20 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.PipelineManagement;
+import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class PipelineManagementDaoImpl implements PipelineManagementDao {
+class PipelineManagementDaoImpl extends BaseDao<PipelineManagementDaoImpl.ActiveRow> implements PipelineManagementDao {
+    /** The organization's active pipeline (one row per organization). */
+    record ActiveRow(UUID organizationId, UUID pipelineVersionId, UUID activationId) {
+    }
     private final JdbcClient jdbc;
 
     PipelineManagementDaoImpl(JdbcClient jdbc) {
+        super(jdbc, Table.of("ops.active_pipeline", ActiveRow.class).open().id(null).version(null));
         this.jdbc = jdbc;
     }
 

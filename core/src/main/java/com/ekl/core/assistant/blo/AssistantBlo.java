@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미: 작은 상태 기계의 단계들
+// [S090] 2026-12-30 다른 영역(이슈·검색) 호출은 Service가 조합: 도구는 Tools로 받고, 승인은 Service가 이슈 BLO로 실행
 package com.ekl.core.assistant.blo;
 
 import java.util.ArrayList;
@@ -19,7 +20,8 @@ import com.ekl.core.assistant.Assistant;
  * {@link #begin} (tx) → [{@link #unchanged} → {@link #ask} (model, no tx) → {@link #use} (tool as the runner) →
  * {@link #record} (tx)] at most {@link #MAX_STEPS} times → {@link #conclude} (tx). The model only names the next tool
  * or a final proposal; every tool runs in Core with the runner's own session, and nothing changes business data until
- * the runner approves the proposal ({@link #approve}), which calls the existing business API as the approver.
+ * the runner approves the proposal ({@link #approval}), and the Service runs the existing business change as the
+ * approver.
  */
 public interface AssistantBlo {
     int MAX_STEPS = 6;
@@ -54,6 +56,14 @@ public interface AssistantBlo {
             return id;
         }
 
+        public RequestActor actor() {
+            return actor;
+        }
+
+        public UUID issueId() {
+            return issueId;
+        }
+
         public int steps() {
             return steps;
         }
@@ -71,11 +81,41 @@ public interface AssistantBlo {
     /** A tool that ran: the step to record, and a reason to stop the run (null to go on). */
     record Used(AssistantPort.Done done, List<Assistant.Result> results, String stop, int latencyMs) {}
 
-    /** Checks the issue and the runner, then stores a RUNNING run (tx). */
-    Run begin(RequestActor actor, UUID issueId);
+    /**
+     * The tools a run may use, run by the Service as the runner: each reads with the runner's own session and checks
+     * permissions in its own short transaction. Null from search or related means a permission changed.
+     */
+    interface Tools {
+        List<com.ekl.core.retrieval.DocumentQuery.Found> search(String question, int limit);
 
-    /** Null while the runner's session and the organization's permissions are what they were at the start (tx). */
-    String unchanged(Run run);
+        List<com.ekl.core.retrieval.DocumentQuery.Found> related(UUID resource, String title, int limit);
+
+        java.util.Optional<List<com.ekl.core.issue.IssueWorkspace.Similar>> similar(UUID issueId);
+
+        java.util.Optional<com.ekl.core.issue.IssueWorkspace.Detail> open(UUID issueId);
+    }
+
+    /** A proposal the approver may act on, and the business change it asks for (null when it went STALE). */
+    record Approval(com.ekl.core.assistant.dao.AssistantDao.ProposalRow proposal, String note, Assistant.Decided stale,
+                    com.ekl.core.issue.IssueChange.Decide decide,
+                    com.ekl.core.issue.IssueChange.KnowledgeSetting knowledge, String triageKey,
+                    com.ekl.core.issue.IntakeChange.Triage triage) {}
+
+    /** A proposal to reject and the reason, checked. */
+    record Rejection(com.ekl.core.assistant.dao.AssistantDao.ProposalRow proposal, String reason) {}
+
+    /**
+     * Checks the issue (read by the Service as the runner) and the runner, then stores a RUNNING run (tx). Not found
+     * when the runner cannot read the issue now.
+     */
+    Run begin(RequestActor actor, SessionContext session, UUID issueId,
+              java.util.Optional<com.ekl.core.issue.IssueWorkspace.Detail> detail);
+
+    /**
+     * Null while the runner's session and the organization's permissions are what they were at the start (tx). The
+     * Service passes how to read the session now.
+     */
+    String unchanged(Run run, com.ekl.framework.session.SessionCheck current);
 
     /** Asks the model for the next step with no transaction, lock or connection held. */
     Asked ask(Run run);
@@ -87,20 +127,36 @@ public interface AssistantBlo {
      * Runs one read-only tool as the runner; each service it calls checks permissions in its own short transaction.
      * The step joins the history the model sees next unless it stops the run.
      */
-    Used use(Run run, AssistantPort.Step step);
+    Used use(Run run, AssistantPort.Step step, Tools tools);
 
     /** Stores one step (tx). kind is TOOL, FINAL, ERROR or STOP. */
     void record(Run run, String kind, String tool, String argument, String outcome, List<Assistant.Result> results,
                 List<String> flags, int latencyMs);
 
     /** Ends the run: stores the proposal when there is a valid one, the final state and the audit record (tx). */
-    Assistant.Run conclude(Run run, String state, String stopReason, AssistantPort.Proposal proposal);
+    void conclude(Run run, String state, String stopReason, AssistantPort.Proposal proposal);
 
-    /** This person's runs on the issue, every title checked again against what they can read now (tx). */
-    Assistant.Runs runs(RequestActor actor, UUID issueId, boolean enabled);
+    /**
+     * This person's runs on the issue, every title checked again against what they can read now (tx). The Service
+     * checked first that they can read the issue.
+     */
+    Assistant.Runs runs(SessionContext session, UUID issueId, boolean enabled);
 
-    /** Runs the existing business API as the approver, or marks the proposal STALE when the issue changed (tx). */
-    Assistant.Decided approve(RequestActor actor, UUID proposalId, Assistant.Approve input);
+    /** A proposal of a run this person started, still open, locked; anyone else's is not found. */
+    com.ekl.core.assistant.dao.AssistantDao.ProposalRow owned(SessionContext session, UUID proposalId);
 
-    Assistant.Decided reject(RequestActor actor, UUID proposalId, Assistant.Reject input);
+    /**
+     * The business change the approval asks for, or the proposal marked STALE when the issue changed (tx). The
+     * Service then runs that change with the issue BLOs as the approver, in the same transaction.
+     */
+    Approval approval(SessionContext session, com.ekl.core.assistant.dao.AssistantDao.ProposalRow proposal,
+                      Assistant.Approve input, com.ekl.core.issue.IssueWorkspace.Detail detail);
+
+    /** Marks an approved proposal and records the decision (tx). */
+    Assistant.Decided approved(SessionContext session, Approval approval);
+
+    /** Checks the reason and the proposal (locked) before the Service checks the issue is still readable. */
+    Rejection rejection(SessionContext session, UUID proposalId, Assistant.Reject input);
+
+    Assistant.Decided rejected(SessionContext session, Rejection rejection);
 }

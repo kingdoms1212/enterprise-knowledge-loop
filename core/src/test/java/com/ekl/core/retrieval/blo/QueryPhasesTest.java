@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S069] 2026-12-26 짧은 트랜잭션 질의 단계: 권한 판 번호가 바뀌면 다시 검색, 권한이 빠지면 차단
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
+// [S090] 2026-12-30 질의 BLO를 단계별 클래스로 나눈 뒤에도 같은 단계 순서로 확인
 package com.ekl.core.retrieval.blo;
 
 import java.lang.reflect.Proxy;
@@ -14,11 +15,10 @@ import java.util.function.Function;
 
 import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
-import com.ekl.common.support.service.CommandService;
+import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
@@ -127,24 +127,23 @@ class QueryPhasesTest {
         assertThat(prepared.degraded()).isTrue();
     }
 
-    private DocumentQueryBloImpl blo() {
+    private Q blo() {
         return blo(false, Map.of());
     }
 
-    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories) {
+    private Q blo(boolean procedureSlot, Map<UUID, String> categories) {
         return blo(procedureSlot, categories, 0, List.of());
     }
 
-    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
+    private Q blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
                                      List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors) {
         return blo(procedureSlot, categories, neighborChars, neighbors, false, List.of());
     }
 
-    private DocumentQueryBloImpl blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
+    private Q blo(boolean procedureSlot, Map<UUID, String> categories, int neighborChars,
                                      List<com.ekl.core.retrieval.dao.DocumentQueryDao.Neighbor> neighbors,
                                      boolean slotFromContext, List<Hit> graphNeighbors) {
-        LoginService login = stub(LoginService.class, (name, args) -> name.equals("current") ? SESSION : null);
-        AuthorizationService authorization = stub(AuthorizationService.class, (name, args) -> switch (name) {
+        AuthorizationBlo authorization = stub(AuthorizationBlo.class, (name, args) -> switch (name) {
             case "searchFilter" -> new SearchFilter(ORG, Set.of(ACL), Set.of(ACL), Set.of(), Map.of(), Map.of(), 0,
                     Set.of(), 1);
             // asked once per source type; the hit is a DOCUMENT, so that call counts as one permission check
@@ -152,7 +151,7 @@ class QueryPhasesTest {
                     ? List.of(new ResourceSearchScope(ORG, HIT.resource(), ACL, HIT.policyRevision())) : List.of();
             default -> null;
         });
-        CommandService commands = stub(CommandService.class, (name, args) -> null);
+        CommandBlo commands = stub(CommandBlo.class, (name, args) -> null);
         DocumentQueryDao dao = stub(DocumentQueryDao.class, (name, args) -> switch (name) {
             case "pipeline" -> {
                 int read = pipelineReads.getAndIncrement();
@@ -169,12 +168,56 @@ class QueryPhasesTest {
         });
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
-        var blo = new DocumentQueryBloImpl(login, authorization, dao, commands, (ObjectProvider) none,
-                (ObjectProvider) none, embedding((ObjectProvider) none), slotFromContext ? 1 : -1, false, slotFromContext, false, "", procedureSlot,
-                neighborChars, slotFromContext, new com.ekl.framework.cluster.LocalCluster(),
+        var models = new QueryModelCalls((ObjectProvider) none, (ObjectProvider) none, embedding((ObjectProvider) none),
+                false, false, "", new com.ekl.framework.cluster.LocalCluster(),
                 org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
                         .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
-        return blo;
+        int graphDepth = slotFromContext ? 1 : -1;
+        var checks = new QueryChecks(authorization, dao);
+        var candidates = new QueryCandidates(authorization, dao, commands, checks, graphDepth);
+        var selection = new QuerySelection(dao, commands, checks, graphDepth, slotFromContext, procedureSlot,
+                neighborChars, slotFromContext);
+        var finish = new QueryFinish(authorization, dao, commands, checks, selection, graphDepth);
+        return new Q(new DocumentQueryBloImpl(authorization, dao, candidates, selection, finish, models), selection);
+    }
+
+    /** The phases as the Service runs them, with the asker's session for every re-check. */
+    private record Q(DocumentQueryBloImpl blo, QuerySelection selection) {
+        DocumentQueryBlo.Flow start(com.ekl.framework.session.RequestActor actor, Request request) {
+            var flow = blo.open(request);
+            blo.start(flow, actor.context());
+            return flow;
+        }
+
+        void understand(DocumentQueryBlo.Flow flow) {
+            blo.understand(flow);
+        }
+
+        void retrieve(com.ekl.framework.session.RequestActor actor, DocumentQueryBlo.Flow flow) {
+            blo.retrieve(flow, actor::context);
+        }
+
+        void rerank(DocumentQueryBlo.Flow flow) {
+            blo.rerank(flow);
+        }
+
+        com.ekl.core.retrieval.DocumentQuery.Prepared select(com.ekl.framework.session.RequestActor actor,
+                                                             DocumentQueryBlo.Flow flow, boolean retry) {
+            return blo.select(flow, retry, actor::context);
+        }
+
+        List<Hit> withNeighbors(List<Hit> hits) {
+            return selection.withNeighbors(hits);
+        }
+
+        List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
+                            List<Hit> retrieved, List<Hit> hits) {
+            return selection.graphSlot(pipelineIndex, filter, pipeline, keywords, retrieved, hits);
+        }
+
+        List<Hit> procedureSlot(String question, List<Hit> retrieved, List<Hit> hits) {
+            return selection.procedureSlot(question, retrieved, hits);
+        }
     }
 
     private static final UUID PIPELINE = UUID.randomUUID();
@@ -217,10 +260,10 @@ class QueryPhasesTest {
         var graphHit = new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT", UUID.randomUUID(),
                 UUID.randomUUID(), 1, 1, "PG 인증서 만료 조치", null, null, "키 보관소에서 새 인증서를 받는다.", 1f, true,
                 null, null, 1, null, path);
-        assertThat(DocumentQueryBloImpl.contextText(graphHit, true)).isEqualTo(
+        assertThat(QueryRules.contextText(graphHit, true)).isEqualTo(
                 "연결: '결제 오류 기록'에 나온 결제 화면 E7731 → 원인 → 조치 → PG 인증서 만료 (이 자료는 그 연결로 찾은 자료)\n"
                         + "키 보관소에서 새 인증서를 받는다.");
-        assertThat(DocumentQueryBloImpl.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
+        assertThat(QueryRules.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
     }
 
     private static Hit doc(String title, boolean graph) {

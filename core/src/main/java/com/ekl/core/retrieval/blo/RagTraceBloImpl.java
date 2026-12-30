@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S051] 2026-12-09 검색 검증(추적) 화면
+// [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.retrieval.blo;
 
 import java.util.HashMap;
@@ -8,10 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-import com.ekl.common.acl.service.AuthorizationService;
-import com.ekl.framework.session.RequestActor;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.auth.service.LoginService;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.RagTrace;
 import com.ekl.core.retrieval.dao.RagTraceDao;
@@ -31,19 +30,17 @@ class RagTraceBloImpl implements RagTraceBlo {
     private static final Set<String> STATUSES = Set.of("ANSWERED", "NO_EVIDENCE", "AI_UNAVAILABLE", "CITATION_FAILED",
             "DENIED", "TIMEOUT", "FAILED");
     private static final int SNIPPET = 280;
-    private final LoginService login;
-    private final AuthorizationService authorization;
+    private final AuthorizationBlo authorization;
     private final RagTraceDao dao;
 
-    RagTraceBloImpl(LoginService login, AuthorizationService authorization, RagTraceDao dao) {
-        this.login = login;
+    RagTraceBloImpl(AuthorizationBlo authorization, RagTraceDao dao) {
         this.authorization = authorization;
         this.dao = dao;
     }
 
     @Override
-    public List<RagTrace.Summary> recent(RequestActor actor, String status, Integer limit) {
-        var session = manager(actor);
+    public List<RagTrace.Summary> recent(SessionContext session, String status, Integer limit) {
+        manager(session);
         if (status != null && !STATUSES.contains(status)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         int size = limit == null ? 50 : limit;
         if (size < 1 || size > 200) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -51,8 +48,8 @@ class RagTraceBloImpl implements RagTraceBlo {
     }
 
     @Override
-    public RagTrace.Detail detail(RequestActor actor, UUID id) {
-        var session = manager(actor);
+    public RagTrace.Detail detail(SessionContext session, UUID id) {
+        manager(session);
         var detail = dao.find(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var readable = new HashMap<UUID, Boolean>();
@@ -104,8 +101,7 @@ class RagTraceBloImpl implements RagTraceBlo {
         return text.length() <= SNIPPET ? text : text.substring(0, SNIPPET) + "…";
     }
 
-    private SessionContext manager(RequestActor actor) {
-        var session = login.current(actor);
+    private SessionContext manager(SessionContext session) {
         if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         return session;
     }
