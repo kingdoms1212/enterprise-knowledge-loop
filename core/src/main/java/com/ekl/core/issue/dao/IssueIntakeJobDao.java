@@ -4,32 +4,23 @@
 // [S071] 2026-12-28 작업을 임대로 잡고(모델을 기다리는 동안 잠금 없이) LLM 분류 제안·후보·결과 저장
 package com.ekl.core.issue.dao;
 
+import com.ekl.core.issue.IssueIntakeJobReference;
+import com.ekl.core.issue.IssueIntakeJobDepartment;
+import com.ekl.core.issue.IssueIntakeJobAnalysis;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.common.support.OutboxLease;
 
 public interface IssueIntakeJobDao {
     /** A claimed intake job. attempts counts this claim. */
-    record Event(UUID id, UUID voice, UUID lease, int attempts, int maxAttempts) {}
-    record Input(UUID organization, String title, String blob, byte[] hash, UUID department, String urgency) {}
-    record Department(UUID id, String name, String duty) {}
-    record Reference(UUID id, String title) {}
-    /** One suggestion row of casework.ai_analyses (task CLASSIFY). */
-    record Analysis(String status, String outputJson, String promptVersion, String model, String referencesJson,
-                    String errorCode) {}
 
-    Optional<Event> claim();
-    boolean lockLease(Event event);
-    Optional<Input> lockInput(Event event);
-    /** Locks the issue while its suggestion is written; empty when it left the intake states meanwhile. */
-    boolean lockForSuggestion(Event event);
-    void cleaned(Event event, String title, String text);
+    /** Appends a KNOWLEDGE_DRAFT result (the AI original or the failure) and returns its id. */
+    UUID knowledgeDraftAnalysis(UUID issue, UUID request, String status, String outputJson, String model, String prompt, String error);
+
+
     Optional<String> activeTriagePrompt(UUID organization);
-    List<Department> departments(UUID organization, int limit);
-    List<Reference> referenceCandidates(UUID organization, List<String> terms, int limit);
-    void analysis(Event event, Analysis analysis);
-    void analyzed(Event event, String state);
-    void quarantine(Event event, String piiStatus);
-    void finish(Event event, String status, String error);
-    void retryLater(Event event, String error);
+    List<IssueIntakeJobDepartment> departments(UUID organization, int limit);
+    List<IssueIntakeJobReference> referenceCandidates(UUID organization, List<String> terms, int limit);
+    void analysis(OutboxLease event, IssueIntakeJobAnalysis analysis);
 }

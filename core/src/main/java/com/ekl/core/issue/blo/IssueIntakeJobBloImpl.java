@@ -4,6 +4,11 @@
 // [S071] 2026-12-28 분류 제안을 로컬 LLM으로: 후보는 Core가 고르고, 모델 대기 중 잠금 없음, 실패하면 규칙 결과로 채우고 수동 확인 표시
 package com.ekl.core.issue.blo;
 
+import com.ekl.core.issue.IssueIntakeJobReference;
+import com.ekl.core.issue.IssueIntakeJobDepartment;
+import com.ekl.core.issue.IssueIntakeJobAnalysis;
+import com.ekl.core.issue.IssueIntakeJobInput;
+import com.ekl.core.issue.IssueIntakeJobPrepared;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +26,9 @@ import java.util.regex.Pattern;
 import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.TriagePort;
+import com.ekl.common.support.OutboxLease;
+import com.ekl.common.support.dao.OutboxDao;
+import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.issue.dao.IssueIntakeJobDao;
 import com.ekl.framework.cluster.ClusterBusyException;
 import com.ekl.framework.cluster.ClusterPermits;
@@ -50,15 +58,20 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
 
     private final LocalBlobStore blobs;
     private final IssueIntakeJobDao dao;
+    private final IssueDao issues;
+    private final OutboxDao jobs;
     private final ObjectProvider<TriagePort> triage;
     private final ClusterPermits permits;
     private final ClusterSettings settings;
     private final JsonMapper json;
 
-    IssueIntakeJobBloImpl(LocalBlobStore blobs, IssueIntakeJobDao dao, ObjectProvider<TriagePort> triage,
-                          ClusterPermits permits, ClusterSettings settings, JsonMapper json) {
+    IssueIntakeJobBloImpl(LocalBlobStore blobs, IssueIntakeJobDao dao, IssueDao issues, OutboxDao jobs,
+                          ObjectProvider<TriagePort> triage, ClusterPermits permits, ClusterSettings settings,
+                          JsonMapper json) {
         this.blobs = blobs;
         this.dao = dao;
+        this.issues = issues;
+        this.jobs = jobs;
         this.triage = triage;
         this.permits = permits;
         this.settings = settings;
@@ -66,14 +79,14 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
     }
 
     @Override
-    public Optional<Prepared> prepare() {
-        var event = dao.claim().orElse(null);
+    public Optional<IssueIntakeJobPrepared> prepare() {
+        var event = jobs.claimVoiceIntake().orElse(null);
         if (event == null) return Optional.empty();
 
-        var input = dao.lockInput(event).orElse(null);
+        var input = issues.lockVoiceInput(event.aggregateId()).orElse(null);
         if (input == null) {
-            dao.finish(event, "FAILED", "VOICE_INPUT_UNAVAILABLE");
-            return Optional.of(new Prepared(null));
+            jobs.finishVoiceIntake(event, "FAILED", "VOICE_INPUT_UNAVAILABLE");
+            return Optional.of(new IssueIntakeJobPrepared(null));
         }
 
         String body;
@@ -84,34 +97,34 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
             }
             body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         } catch (IOException | IllegalArgumentException failure) {
-            dao.quarantine(event, "FAILED");
-            dao.finish(event, "FAILED", "VOICE_BLOB_INVALID");
-            return Optional.of(new Prepared(null));
+            issues.quarantineVoice(event.aggregateId(), "FAILED");
+            jobs.finishVoiceIntake(event, "FAILED", "VOICE_BLOB_INVALID");
+            return Optional.of(new IssueIntakeJobPrepared(null));
         }
 
         var cleanTitle = redact(input.title());
         var cleanBody = redact(body);
         if (UNRECOGNIZED.matcher(cleanTitle).find() || UNRECOGNIZED.matcher(cleanBody).find()) {
-            dao.quarantine(event, "REVIEW_REQUIRED");
-            dao.finish(event, "FAILED", "VOICE_REVIEW_REQUIRED");
-            return Optional.of(new Prepared(null));
+            issues.quarantineVoice(event.aggregateId(), "REVIEW_REQUIRED");
+            jobs.finishVoiceIntake(event, "FAILED", "VOICE_REVIEW_REQUIRED");
+            return Optional.of(new IssueIntakeJobPrepared(null));
         }
-        dao.cleaned(event, cleanTitle, cleanBody);
+        issues.voiceCleaned(event.aggregateId(), cleanTitle, cleanBody);
         var rule = rule(cleanTitle, cleanBody, input);
 
         // Only sanitized text ever leaves Core, and only when a triage prompt passed the evaluation gate (R51).
         var prompt = dao.activeTriagePrompt(input.organization()).orElse(null);
         if (prompt == null || triage.getIfAvailable() == null || cleanBody.isBlank()) {
-            dao.analysis(event, new IssueIntakeJobDao.Analysis("SUCCEEDED", ruleOutput("RULE", rule, null),
+            dao.analysis(event, new IssueIntakeJobAnalysis("SUCCEEDED", ruleOutput("RULE", rule, null),
                     RULE_PROMPT, null, null, null));
-            dao.analyzed(event, "ANALYZED");
-            dao.finish(event, "SUCCEEDED", null);
-            return Optional.of(new Prepared(null));
+            issues.voiceAnalyzed(event.aggregateId(), "ANALYZED");
+            jobs.finishVoiceIntake(event, "SUCCEEDED", null);
+            return Optional.of(new IssueIntakeJobPrepared(null));
         }
         var departments = dao.departments(input.organization(), DEPARTMENT_LIMIT);
         var references = dao.referenceCandidates(input.organization(), terms(cleanTitle + " " + cleanBody),
                 REFERENCE_LIMIT);
-        return Optional.of(new Prepared(new Work(event, input, cleanTitle, cleanBody, rule, prompt, departments,
+        return Optional.of(new IssueIntakeJobPrepared(new Work(event, input, cleanTitle, cleanBody, rule, prompt, departments,
                 references)));
     }
 
@@ -130,12 +143,12 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
         try (permit) {
             var suggestion = port.triage(work.prompt(), work.title(), truncate(work.body(), 8000),
                     departmentCandidates(work.departments()),
-                    candidates("r", work.references().stream().map(IssueIntakeJobDao.Reference::title).toList()));
+                    candidates("r", work.references().stream().map(IssueIntakeJobReference::title).toList()));
             return new Outcome(suggestion, null, false);
         } catch (AiCallFailure failure) {
             return new Outcome(null, failure.getMessage(), failure.retryable());
         } catch (RuntimeException failure) {
-            log.warn("triage call failed issue={} reason={}", work.event().voice(), failure.getMessage());
+            log.warn("triage call failed issue={} reason={}", work.event().aggregateId(), failure.getMessage());
             return new Outcome(null, "AI_CALL_FAILED", true);
         }
     }
@@ -144,9 +157,9 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
     public void complete(Work work, Outcome outcome) {
         var event = work.event();
         // Another server took the job over after the lease ran out: its result counts, not this one.
-        if (!dao.lockLease(event)) return;
-        if (!dao.lockForSuggestion(event)) {
-            dao.finish(event, "SUCCEEDED", "VOICE_STATE_CHANGED");
+        if (!jobs.lockVoiceLease(event)) return;
+        if (!issues.lockVoiceForSuggestion(event.aggregateId())) {
+            jobs.finishVoiceIntake(event, "SUCCEEDED", "VOICE_STATE_CHANGED");
             return;
         }
         if (outcome.suggestion() != null) {
@@ -173,26 +186,26 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
                 if (index >= 0) references.add(Map.of("type", "KNOWLEDGE_VERSION",
                         "id", work.references().get(index).id().toString()));
             }
-            dao.analysis(event, new IssueIntakeJobDao.Analysis("SUCCEEDED", json.writeValueAsString(output),
+            dao.analysis(event, new IssueIntakeJobAnalysis("SUCCEEDED", json.writeValueAsString(output),
                     work.prompt(), suggestion.model(), json.writeValueAsString(references), null));
-            dao.analyzed(event, "ANALYZED");
-            dao.finish(event, "SUCCEEDED", null);
+            issues.voiceAnalyzed(event.aggregateId(), "ANALYZED");
+            jobs.finishVoiceIntake(event, "SUCCEEDED", null);
             return;
         }
         if (outcome.retryable() && event.attempts() < Math.min(MODEL_ATTEMPTS, event.maxAttempts())) {
-            dao.retryLater(event, outcome.errorCode());
+            jobs.retryVoiceIntakeLater(event, outcome.errorCode());
             return;
         }
         // T79: the failure stays on record, the rule result fills the triage screen and a person checks it.
-        dao.analysis(event, new IssueIntakeJobDao.Analysis("FAILED", null, work.prompt(), null, null,
+        dao.analysis(event, new IssueIntakeJobAnalysis("FAILED", null, work.prompt(), null, null,
                 outcome.errorCode()));
-        dao.analysis(event, new IssueIntakeJobDao.Analysis("SUCCEEDED",
+        dao.analysis(event, new IssueIntakeJobAnalysis("SUCCEEDED",
                 ruleOutput("RULE_FALLBACK", work.rule(), outcome.errorCode()), RULE_PROMPT, null, null, null));
-        dao.analyzed(event, "ANALYSIS_FAILED");
-        dao.finish(event, "SUCCEEDED", outcome.errorCode());
+        issues.voiceAnalyzed(event.aggregateId(), "ANALYSIS_FAILED");
+        jobs.finishVoiceIntake(event, "SUCCEEDED", outcome.errorCode());
     }
 
-    private static RuleSuggestion rule(String title, String body, IssueIntakeJobDao.Input input) {
+    private static RuleSuggestion rule(String title, String body, IssueIntakeJobInput input) {
         String text = (title + " " + body).toLowerCase(Locale.ROOT);
         String type = "INQUIRY";
         if (text.contains("불만") || text.contains("complaint")) type = "COMPLAINT";
@@ -225,7 +238,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
         return output;
     }
 
-    private static String departmentId(List<IssueIntakeJobDao.Department> departments, String key) {
+    private static String departmentId(List<IssueIntakeJobDepartment> departments, String key) {
         int index = index(key, "d", departments.size());
         return index < 0 ? null : departments.get(index).id().toString();
     }
@@ -238,7 +251,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
     }
 
     /** d1, d2 … in list order, each with what the department does when the organization wrote it down (S072). */
-    private static List<TriagePort.Candidate> departmentCandidates(List<IssueIntakeJobDao.Department> departments) {
+    private static List<TriagePort.Candidate> departmentCandidates(List<IssueIntakeJobDepartment> departments) {
         var result = new ArrayList<TriagePort.Candidate>();
         for (int i = 0; i < departments.size(); i++) {
             result.add(TriagePort.Candidate.department(i + 1, departments.get(i).name(), departments.get(i).duty()));

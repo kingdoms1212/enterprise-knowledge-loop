@@ -2,6 +2,7 @@
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 package com.ekl.core.feedback.dao;
 
+import com.ekl.core.feedback.FeedbackRow;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -10,12 +11,8 @@ public interface FeedbackDao {
     boolean ownRequest(UUID organization, UUID request, UUID actor);
 
     /** Locks the author's feedback rows for the target and returns an existing one. */
-    Optional<UUID> existing(UUID author, Row row);
+    Optional<UUID> existing(UUID author, FeedbackRow row);
 
-    UUID insert(UUID author, Row row);
+    UUID insert(UUID author, FeedbackRow row);
 
-    /** targetKind is null for NEEDS_IMPROVEMENT on published knowledge (V17 comment). */
-    record Row(String targetKind, UUID ragRequestId, UUID issueId, UUID knowledgeVersionId, String rating,
-               String reasonCode, String reason) {
-    }
 }

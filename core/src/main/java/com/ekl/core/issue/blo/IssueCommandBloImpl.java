@@ -11,6 +11,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
+import com.ekl.core.issue.LockedIssue;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,7 +24,8 @@ import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
-import com.ekl.core.issue.dao.IssueCommandDao;
+import com.ekl.core.issue.dao.IssueDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -35,15 +37,17 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     private static final Set<String> LINK_TYPES = Set.of("DUPLICATE_OF", "RELATES_TO", "BLOCKS", "CAUSED_BY");
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
-    private final IssueCommandDao dao;
+    private final IssueDao dao;
     private final PolicyRegistrationBlo policies;
+    private final KnowledgeDao knowledge;
 
-    IssueCommandBloImpl(AuthorizationBlo auth, CommandBlo commands, IssueCommandDao dao,
-                       PolicyRegistrationBlo policies) {
+    IssueCommandBloImpl(AuthorizationBlo auth, CommandBlo commands, IssueDao dao,
+                       PolicyRegistrationBlo policies, KnowledgeDao knowledge) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
         this.policies = policies;
+        this.knowledge = knowledge;
     }
 
     @Override
@@ -125,7 +129,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     }
 
     /** Before triage the triage officer handles the issue; after triage the main department's DECIDE holders do. */
-    private void requireLinkAccess(SessionContext session, UUID id, IssueCommandDao.LockedIssue row) {
+    private void requireLinkAccess(SessionContext session, UUID id, LockedIssue row) {
         if (!readable(session, id)) throw missing();
         boolean allowed = row.department() == null
                 ? auth.hasRole(session, "VOICE_TRIAGE", null)
@@ -226,7 +230,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         });
     }
 
-    private UUID closeDecision(SessionContext session, UUID id, IssueCommandDao.LockedIssue row, String type, String note,
+    private UUID closeDecision(SessionContext session, UUID id, LockedIssue row, String type, String note,
                                IssueChange.Outcome outcome, IssueChange.Reference reference) {
         var actor = session.accountId();
         return switch (type) {
@@ -265,13 +269,16 @@ class IssueCommandBloImpl implements IssueCommandBlo {
                 var decision = dao.addDecision(id, actor, row.decision(), null, reason, "AI_REFERENCE");
                 dao.recordReference(id, actor, decision,
                         new IssueChange.Reference(reference.document(), reference.knowledge(), reason), source);
+                if (reference.knowledge() != null) {
+                    knowledge.recordReuse(reference.knowledge(), id, decision, reason, actor);
+                }
                 yield decision;
             }
             default -> throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         };
     }
 
-    private IssueCommandDao.LockedIssue locked(SessionContext session, UUID id) {
+    private LockedIssue locked(SessionContext session, UUID id) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

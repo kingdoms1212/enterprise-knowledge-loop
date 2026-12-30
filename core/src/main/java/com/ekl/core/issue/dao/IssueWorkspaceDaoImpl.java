@@ -2,8 +2,12 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 // [S090] 2026-12-30 Base 구조(BaseDao), 목록은 권한 조건 SQL 한 번으로
+// [S091] 2026-12-30 표 소유: 화면 조회만 하는 QueryDao(쓰기 없음)
 package com.ekl.core.issue.dao;
 
+import com.ekl.core.issue.DetailRow;
+import com.ekl.core.issue.SimilarInput;
+import com.ekl.core.issue.RawInput;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -14,15 +18,14 @@ import java.util.UUID;
 
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.core.issue.IssueSummary;
-import com.ekl.framework.dao.BaseDao;
+import com.ekl.framework.dao.QueryDao;
 import com.ekl.framework.dao.ReadAccess;
-import com.ekl.framework.dao.Table;
 import com.ekl.core.issue.IssueWorkspace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorkspaceDao {
+class IssueWorkspaceDaoImpl extends QueryDao implements IssueWorkspaceDao {
     private static final String ROW = """
             i.id, i.issue_no, coalesce(case when i.pii_status = 'CLEANED' then i.clean_title end,
                                        case when i.pii_status is null then i.title end) as title,
@@ -35,16 +38,14 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
              where i.organization_id = :organizationId and i.id = :resourceId and p.organization_id = :organizationId
                and p.acl_id = :aclId and p.policy_revision = :policyRevision and not p.blocked
             """;
-    private final JdbcClient jdbc;
 
     IssueWorkspaceDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("casework.issues", IssueSummary.class).secured());
-        this.jdbc = jdbc;
+        super(jdbc);
     }
 
     @Override
     public List<IssueWorkspace.Row> page(UUID organization, ReadAccess read, UUID after, int limit) {
-        var readable = readableBy("i", read);
+        var readable = readableBy("i.id", read);
         var parameters = new HashMap<String, Object>(readable.parameters());
         parameters.put("org", organization);
         parameters.put("after", after);
@@ -59,7 +60,7 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
 
     @Override
     public Optional<DetailRow> findDetail(ResourceReadScope scope) {
-        return jdbc.sql("select " + ROW + """
+        return sql("select " + ROW + """
                        , case when i.pii_status = 'CLEANED' then i.clean_text end as clean_text,
                        i.product_code, i.urgency_hint, i.row_version, i.type_final, i.urgency_final, i.close_note,
                        i.handler_id, i.knowledge_requested, i.department_id, dept.name as department_name,
@@ -116,7 +117,7 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
 
     @Override
     public List<IssueWorkspace.Link> links(UUID organization, UUID issue) {
-        return jdbc.sql("""
+        return sql("""
                 select l.id, l.link_type, case when l.from_issue_id = :issue then 'OUT' else 'IN' end as direction,
                        o.id as other, o.issue_no, coalesce(case when o.pii_status = 'CLEANED' then o.clean_title end,
                                                            case when o.pii_status is null then o.title end) as title,
@@ -134,7 +135,7 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
 
     @Override
     public Optional<RawInput> rawInput(ResourceReadScope scope) {
-        return jdbc.sql("select i.title, b.blob_key, b.sha256 " + FROM + """
+        return sql("select i.title, b.blob_key, b.sha256 " + FROM + """
                 join intake.blobs b on b.blob_key = i.raw_blob_key and b.state = 'ACTIVE' and b.zone = 'RAW_SENSITIVE'
                 """ + READABLE).params(scope.sqlParameters())
                 .query((row, index) -> new RawInput(row.getString(1), row.getString(2), row.getBytes(3))).optional();
@@ -142,7 +143,7 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
 
     @Override
     public List<SimilarInput> similarPool(UUID organization, UUID issue, int limit) {
-        return jdbc.sql("select " + ROW + """
+        return sql("select " + ROW + """
                        , left(i.clean_text, 400) as snippet
                   from casework.issues i
                  where i.organization_id = :org and i.id <> :issue and i.pii_status = 'CLEANED'
@@ -162,7 +163,7 @@ class IssueWorkspaceDaoImpl extends BaseDao<IssueSummary> implements IssueWorksp
     @Override
     public List<IssueWorkspace.Reference> knowledgeTitles(UUID organization, List<UUID> versions) {
         if (versions.isEmpty()) return List.of();
-        return jdbc.sql("""
+        return sql("""
                 select v.id, k.title from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id
                  where k.organization_id = :org and v.id in (:ids) and v.state = 'PUBLISHED'
                 """).param("org", organization).param("ids", versions)

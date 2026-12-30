@@ -6,6 +6,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
+import com.ekl.core.issue.LockedIssue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -19,7 +20,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.IssueCollaboration;
 import com.ekl.core.issue.dao.IssueCollaborationDao;
-import com.ekl.core.issue.dao.IssueCommandDao;
+import com.ekl.core.issue.dao.IssueDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -31,11 +32,11 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
     private static final Set<String> REFERENCE_USES = Set.of("VIEWED", "REFERENCED", "APPLIED");
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
-    private final IssueCommandDao cases;
+    private final IssueDao cases;
     private final IssueCollaborationDao tasks;
 
     IssueCollaborationBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                             IssueCommandDao cases, IssueCollaborationDao tasks) {
+                             IssueDao cases, IssueCollaborationDao tasks) {
         this.auth = auth;
         this.commands = commands;
         this.cases = cases;
@@ -161,7 +162,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         var source = cases.publishedSource(work.session().organizationId(),
                 new IssueChange.Reference(input.document(), input.knowledge(), reason)).orElseThrow(this::notFound);
         if (!mayRead(work.session(), source.resource(), source.type())) throw notFound();
-        return tasks.addReference(work.task(), work.session().accountId(),
+        return cases.addTaskReference(work.task(), work.session().accountId(),
                 new IssueCollaboration.Reference(input.document(), input.knowledge(), usage, reason), source.policyHash());
     }
 
@@ -222,7 +223,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         return "ACCEPTED".equals(status) || "IN_PROGRESS".equals(status);
     }
 
-    private void requireOpen(IssueCommandDao.LockedIssue row) {
+    private void requireOpen(LockedIssue row) {
         if ("CLOSED".equals(row.state())) throw conflict();
     }
 
@@ -238,5 +239,5 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
     }
 
-    private record Work(SessionContext session, IssueCollaboration.Task task, IssueCommandDao.LockedIssue row) {}
+    private record Work(SessionContext session, IssueCollaboration.Task task, LockedIssue row) {}
 }

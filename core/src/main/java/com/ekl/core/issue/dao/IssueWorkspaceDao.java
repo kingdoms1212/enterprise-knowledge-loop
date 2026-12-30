@@ -3,6 +3,9 @@
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 package com.ekl.core.issue.dao;
 
+import com.ekl.core.issue.DetailRow;
+import com.ekl.core.issue.SimilarInput;
+import com.ekl.core.issue.RawInput;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,18 +28,9 @@ public interface IssueWorkspaceDao {
     /** Recent cleaned issues of the organization except this one, before the reader filter. */
     List<SimilarInput> similarPool(UUID organization, UUID issue, int limit);
 
-    record SimilarInput(IssueWorkspace.Row row, String text) {
-    }
 
-    record DetailRow(IssueWorkspace.Row issue, String cleanText, String productCode, String urgencyHint,
-                     long rowVersion, IssueWorkspace.Proposal proposal, UUID departmentId, String department,
-                     String type, String urgency, String closeNote, IssueWorkspace.Decision decision,
-                     IssueWorkspace.Outcome outcome, boolean pendingTasks, UUID handler, boolean knowledgeRequested) {
-    }
 
     /** Titles of published knowledge versions, for references the reader may open. */
     List<IssueWorkspace.Reference> knowledgeTitles(UUID organization, List<UUID> versions);
 
-    record RawInput(String title, String blob, byte[] checksum) {
-    }
 }

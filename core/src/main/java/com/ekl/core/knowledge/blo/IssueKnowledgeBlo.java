@@ -12,7 +12,7 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
-import com.ekl.core.knowledge.RequestedDraft;
+import com.ekl.common.support.RequestedDraft;
 
 public interface IssueKnowledgeBlo {
     NewKnowledge.Created create(SessionContext session, UUID issueId, String key, IssueKnowledge input);

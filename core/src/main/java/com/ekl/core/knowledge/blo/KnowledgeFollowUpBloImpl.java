@@ -6,12 +6,16 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
+import com.ekl.core.knowledge.KnowledgeFollowUpRow;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -34,6 +38,8 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     private final AuthorizationBlo auth;
     private final CommandBlo commands;
     private final KnowledgeFollowUpDao dao;
+    private final KnowledgeDao knowledge;
+    private final AuditDao audit;
     private final int windowDays;
     private final int repeatThreshold;
     private final int reviewDays;
@@ -41,7 +47,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     private final KnowledgeRevisionBlo revisions;
 
     KnowledgeFollowUpBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                             KnowledgeFollowUpDao dao,
+                             KnowledgeFollowUpDao dao, KnowledgeDao knowledge, AuditDao audit,
                              @Value("${ekl.knowledge-candidates.window-days:30}") int windowDays,
                              @Value("${ekl.knowledge-candidates.repeat-threshold:3}") int repeatThreshold,
                              @Value("${ekl.knowledge.review-days:180}") int reviewDays,
@@ -52,6 +58,8 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;
+        this.knowledge = knowledge;
+        this.audit = audit;
         this.windowDays = windowDays;
         this.repeatThreshold = repeatThreshold;
         this.reviewDays = reviewDays;
@@ -151,11 +159,13 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         if (!next.isAfter(now) || next.isAfter(now.plus(3 * 365, ChronoUnit.DAYS))) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        dao.completeReview(version, row.rowVersion(), next, session.accountId(), session.organizationId());
+        this.knowledge.setReviewDue(version, row.rowVersion(), next);
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "KNOWLEDGE_REVIEWED",
+                "KNOWLEDGE_VERSION", version).reason("REVIEW_COMPLETED").after("next_review_at", next));
         return new CommandResult(version, null, row.rowVersion() + 1);
     }
 
-    private KnowledgeFollowUpDao.Row visibleCandidate(SessionContext session, UUID id) {
+    private KnowledgeFollowUpRow visibleCandidate(SessionContext session, UUID id) {
         var row = dao.lockCandidate(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (!row.department().equals(department(session))

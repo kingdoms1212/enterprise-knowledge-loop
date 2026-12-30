@@ -3,8 +3,11 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 부서 협업 과제와 하위 표의 소유 DAO, T를 top-level 레코드로(과제 참조 쓰기는 IssueDao)
 package com.ekl.core.issue.dao;
 
+import com.ekl.core.issue.RecordContext;
+import com.ekl.core.issue.ReferenceRow;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -15,6 +18,7 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueCollaboration;
 import org.springframework.http.HttpStatus;
+import com.ekl.core.issue.IssueDepartmentTask;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -22,10 +26,8 @@ import org.springframework.stereotype.Repository;
 import org.springframework.web.server.ResponseStatusException;
 
 @Repository
-class IssueCollaborationDaoImpl extends BaseDao<IssueCollaborationDaoImpl.TaskRow> implements IssueCollaborationDao {
-    /** A department task; its permission is the issue's. */
-    record TaskRow(UUID id, UUID issueId, UUID departmentId, String status, long rowVersion) {
-    }
+/** The owner of department tasks with their transitions, opinions and actions; task references go to IssueDao. */
+class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements IssueCollaborationDao {
 
     private static final String TASK = """
             select t.id, t.issue_id, t.department_id, d.name, t.task_type, t.required, t.status, t.request_note,
@@ -39,7 +41,9 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueCollaborationDaoImpl.TaskRo
     private final JdbcClient jdbc;
 
     IssueCollaborationDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("casework.issue_department_tasks", TaskRow.class).secured("issue_id"));
+        super(jdbc, Table.of("casework.issue_department_tasks", IssueDepartmentTask.class).secured("issue_id")
+                .owns("casework.issue_department_task_transitions", "casework.opinions", "casework.opinion_revisions",
+                        "casework.actions"));
         this.jdbc = jdbc;
     }
 
@@ -162,21 +166,6 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueCollaborationDaoImpl.TaskRo
                 values (:issueId, :decision, :actor, :description, :task) returning id
                 """).param("issueId", task.issueId()).param("decision", decision).param("actor", actor)
                 .param("description", description).param("task", task.id()).query(UUID.class).single();
-    }
-
-    @Override
-    public UUID addReference(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Reference reference, byte[] policyHash) {
-        return jdbc.sql("""
-                insert into casework.issue_references (issue_id, department_task_id, reference_type, document_version_id,
-                    knowledge_version_id, selection_origin, usage_type, reason, added_by, policy_hash_at_use)
-                values (:issueId, :task, :type, :document, :knowledge, 'USER_SELECTED', :usage, :reason, :actor, :hash)
-                on conflict do nothing returning id
-                """).param("issueId", task.issueId()).param("task", task.id())
-                .param("type", reference.document() == null ? "KNOWLEDGE_VERSION" : "DOCUMENT_VERSION")
-                .param("document", reference.document()).param("knowledge", reference.knowledge())
-                .param("usage", reference.usage()).param("reason", reference.reason()).param("actor", actor)
-                .param("hash", policyHash).query(UUID.class).optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
     }
 
     @Override

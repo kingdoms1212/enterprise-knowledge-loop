@@ -3,6 +3,8 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 package com.ekl.core.issue.dao;
 
+import com.ekl.core.issue.RecordContext;
+import com.ekl.core.issue.ReferenceRow;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,11 +24,8 @@ public interface IssueCollaborationDao {
     void addTransition(UUID task, String from, String to, UUID actor, String reason);
     UUID addOpinion(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Opinion opinion);
     UUID addAction(IssueCollaboration.Task task, UUID actor, UUID decision, String description);
-    UUID addReference(IssueCollaboration.Task task, UUID actor, IssueCollaboration.Reference reference, byte[] policyHash);
     List<IssueCollaboration.Entry> entries(UUID task);
     List<ReferenceRow> references(UUID task);
 
-    record RecordContext(UUID department, String state, UUID decision) {}
 
-    record ReferenceRow(UUID id, UUID document, UUID knowledge, String usage, String reason) {}
 }

@@ -3,6 +3,10 @@
 // [S071] 2026-12-28 정제(트랜잭션) → 모델 분류 제안(트랜잭션 밖) → 결과 저장(트랜잭션) 세 단계로
 package com.ekl.core.issue.blo;
 
+import com.ekl.core.issue.IssueIntakeJobReference;
+import com.ekl.core.issue.IssueIntakeJobInput;
+import com.ekl.core.issue.IssueIntakeJobPrepared;
+import com.ekl.core.issue.IssueIntakeJobDepartment;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,22 +19,20 @@ import com.ekl.core.issue.dao.IssueIntakeJobDao;
  */
 public interface IssueIntakeJobBlo {
     /** Empty: no job. A job finished in this step (quarantined, rule only, input gone) gives {@code work} null. */
-    Optional<Prepared> prepare();
+    Optional<IssueIntakeJobPrepared> prepare();
 
     Outcome suggest(Work work);
 
     void complete(Work work, Outcome outcome);
 
-    record Prepared(Work work) {
-    }
 
     /** Type, urgency and main department by the keyword rule: what a person sees when no model answered. */
     record RuleSuggestion(String type, String urgency, java.util.UUID department) {
     }
 
-    record Work(IssueIntakeJobDao.Event event, IssueIntakeJobDao.Input input, String title, String body,
-                RuleSuggestion rule, String prompt, List<IssueIntakeJobDao.Department> departments,
-                List<IssueIntakeJobDao.Reference> references) {
+    record Work(com.ekl.common.support.OutboxLease event, IssueIntakeJobInput input, String title, String body,
+                RuleSuggestion rule, String prompt, List<IssueIntakeJobDepartment> departments,
+                List<IssueIntakeJobReference> references) {
     }
 
     /** Either the model's suggestion or why there is none. */

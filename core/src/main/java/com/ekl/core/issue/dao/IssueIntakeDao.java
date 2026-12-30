@@ -15,11 +15,8 @@ public interface IssueIntakeDao {
     Optional<UUID> primaryDepartment(SessionContext session);
     boolean validCustomer(UUID organization, UUID customer);
     Optional<UUID> duplicate(UUID organization, byte[] hash, String channel, String externalId);
-    void create(SessionContext session, UUID id, UUID department, String channel, boolean synthetic, String externalId,
-                byte[] hash, IntakeChange.Intake input, String blob, byte[] blobHash, int size);
-    Optional<LockedVoice> lock(UUID organization, UUID id);
+    /** The dataset VOCs of this channel belong to, added on first use. */
+    UUID dataset(UUID organization, String channel, boolean synthetic);
 
-    record LockedVoice(String title, String product, String status, long version, int classification, UUID received,
-                       String proposedType, String proposedUrgency, String proposedDepartment) {
-    }
+    void provenance(UUID dataset, UUID issue, String externalId);
 }

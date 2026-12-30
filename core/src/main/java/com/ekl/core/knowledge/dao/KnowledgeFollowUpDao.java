@@ -4,6 +4,7 @@
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.KnowledgeFollowUpRow;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -31,11 +32,11 @@ public interface KnowledgeFollowUpDao {
 
     Optional<UUID> assignmentDepartment(UUID organization, UUID assignment);
 
-    List<Row> openCandidates(UUID organization, UUID department);
+    List<KnowledgeFollowUpRow> openCandidates(UUID organization, UUID department);
 
     List<KnowledgeFollowUp.IssueRef> candidateIssues(UUID candidate);
 
-    Optional<Row> lockCandidate(UUID organization, UUID candidate);
+    Optional<KnowledgeFollowUpRow> lockCandidate(UUID organization, UUID candidate);
 
     void promote(UUID candidate, long version, UUID issueId);
 
@@ -45,9 +46,5 @@ public interface KnowledgeFollowUpDao {
 
     Optional<KnowledgeFollowUp.ReviewDue> lockReviewDue(UUID organization, UUID knowledge, UUID version);
 
-    void completeReview(UUID version, long expected, OffsetDateTime next, UUID actor, UUID organization);
 
-    record Row(UUID id, String signal, UUID department, String status, OffsetDateTime createdAt, long rowVersion,
-               UUID knowledgeVersion) {
-    }
 }

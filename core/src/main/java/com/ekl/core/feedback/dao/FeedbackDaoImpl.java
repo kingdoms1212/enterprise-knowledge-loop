@@ -3,8 +3,10 @@
 // [S090] 2026-12-30 Base 구조(AppendOnlyDao) 상속: 표 정보와 기본 SQL
 package com.ekl.core.feedback.dao;
 
+import com.ekl.core.feedback.FeedbackRow;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.core.feedback.AnswerFeedback;
 
 import com.ekl.framework.dao.AppendOnlyDao;
 import com.ekl.framework.dao.Table;
@@ -12,14 +14,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class FeedbackDaoImpl extends AppendOnlyDao<FeedbackDaoImpl.FeedbackRow> implements FeedbackDao {
-    /** Feedback is written once and never changed. */
-    record FeedbackRow(UUID id, UUID ragRequestId, UUID issueId, UUID authorId, String rating) {
-    }
+class FeedbackDaoImpl extends AppendOnlyDao<AnswerFeedback> implements FeedbackDao {
     private final JdbcClient jdbc;
 
     FeedbackDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("ops.feedback", FeedbackRow.class).appendOnly().organization(null).version(null));
+        super(jdbc, Table.of("ops.feedback", AnswerFeedback.class).appendOnly().organization(null).version(null));
         this.jdbc = jdbc;
     }
 
@@ -33,7 +32,7 @@ class FeedbackDaoImpl extends AppendOnlyDao<FeedbackDaoImpl.FeedbackRow> impleme
     }
 
     @Override
-    public Optional<UUID> existing(UUID author, Row row) {
+    public Optional<UUID> existing(UUID author, FeedbackRow row) {
         // Serialise concurrent submissions of the same person: the advisory key is per author and target.
         jdbc.sql("select pg_advisory_xact_lock(hashtextextended(:key, 0))")
                 .param("key", "feedback:" + author + ":" + row.targetKind() + ":" + row.ragRequestId() + ":"
@@ -55,7 +54,7 @@ class FeedbackDaoImpl extends AppendOnlyDao<FeedbackDaoImpl.FeedbackRow> impleme
     }
 
     @Override
-    public UUID insert(UUID author, Row row) {
+    public UUID insert(UUID author, FeedbackRow row) {
         return jdbc.sql("""
                 insert into ops.feedback (rag_request_id, issue_id, knowledge_version_id, author_id, rating,
                                           target_kind, reason_code, reason)

@@ -7,23 +7,25 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
+import com.ekl.core.knowledge.LockedVersion;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.PolicyGraphBlo;
+import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.service.LocalBlobStore;
-import com.ekl.core.audit.ResourceAccessAudit;
-import com.ekl.core.audit.blo.AuditBlo;
+import com.ekl.common.audit.ResourceAccessAudit;
+import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeDraftEdit;
 import com.ekl.core.knowledge.KnowledgeRetirement;
-import com.ekl.core.knowledge.dao.KnowledgeCommandDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -34,14 +36,16 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     private final CommandBlo commands;
     private final DistributionCommandBlo distributions;
     private final AuditBlo audit;
-    private final KnowledgeCommandDao dao;
+    private final KnowledgeDao dao;
     private final PolicyGraphBlo graph;
+    private final PolicyGraphDao dependencies;
     private final com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts;
 
     KnowledgeCommandBloImpl(AuthorizationBlo auth, CommandBlo commands,
-                            DistributionCommandBlo distributions, AuditBlo audit, KnowledgeCommandDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts,
-                            PolicyGraphBlo graph) {
+                            DistributionCommandBlo distributions, AuditBlo audit, KnowledgeDao dao, com.ekl.core.knowledge.dao.KnowledgeDraftDao drafts,
+                            PolicyGraphBlo graph, PolicyGraphDao dependencies) {
         this.graph = graph;
+        this.dependencies = dependencies;
         this.drafts = drafts;
         this.auth = auth;
         this.commands = commands;
@@ -84,6 +88,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         dao.addRelatedSource(version, input.documentVersion(), policy.resourceId(), locator);
+        dependencies.addDependency(version, policy.resourceId());
         graph.refreshDependencies(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
@@ -93,13 +98,15 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     public CommandResult removeSource(SessionContext session, UUID id, UUID version, UUID source, Long expectedVersion) {
         commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, expectedVersion);
-        if (!dao.removeRelatedSource(version, source)) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        var document = dao.removeRelatedSource(version, source)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT));
+        dependencies.dropUnusedDocumentDependency(version, document);
         graph.refreshDependencies(List.of(version));
         dao.touch(version, row.revision());
         return new CommandResult(version, null, row.revision() + 1);
     }
 
-    private KnowledgeCommandDao.LockedVersion lockedDraft(com.ekl.framework.session.SessionContext session, UUID id, UUID version,
+    private LockedVersion lockedDraft(com.ekl.framework.session.SessionContext session, UUID id, UUID version,
                                                           Long expectedVersion) {
         var row = dao.lock(session.organizationId(), id, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));

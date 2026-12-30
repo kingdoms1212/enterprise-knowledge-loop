@@ -4,8 +4,10 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 지식 후보 표의 소유 DAO(검토일 갱신은 KnowledgeDao, 감사는 AuditDao)
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.KnowledgeFollowUpRow;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -18,12 +20,13 @@ import java.util.UUID;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
-import com.ekl.core.knowledge.KnowledgeVersionSummary;
+import com.ekl.core.knowledge.KnowledgeCandidate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeFollowUpDao {
+/** The owner of knowledge candidates and the issues behind them; the review date is written by KnowledgeDao. */
+class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeCandidate> implements KnowledgeFollowUpDao {
     /** Closed in the window, not already a knowledge source, setting off and not part of any candidate yet. */
     private static final String UNCLAIMED_CLOSED = """
             c.state = 'CLOSED' and not c.knowledge_requested
@@ -35,7 +38,8 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implemen
     private final JdbcClient jdbc;
 
     KnowledgeFollowUpDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
+        super(jdbc, Table.of("casework.knowledge_candidates", KnowledgeCandidate.class).open().organization(null)
+                .owns("casework.knowledge_candidate_issues"));
         this.jdbc = jdbc;
     }
 
@@ -139,7 +143,7 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implemen
     }
 
     @Override
-    public List<Row> openCandidates(UUID organization, UUID department) {
+    public List<KnowledgeFollowUpRow> openCandidates(UUID organization, UUID department) {
         return jdbc.sql("""
                 select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version, k.knowledge_version_id
                   from casework.knowledge_candidates k
@@ -159,7 +163,7 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implemen
     }
 
     @Override
-    public Optional<Row> lockCandidate(UUID organization, UUID candidate) {
+    public Optional<KnowledgeFollowUpRow> lockCandidate(UUID organization, UUID candidate) {
         return jdbc.sql("""
                 select k.id, k.signal, k.department_id, k.status, k.created_at, k.row_version, k.knowledge_version_id
                   from casework.knowledge_candidates k
@@ -206,22 +210,8 @@ class KnowledgeFollowUpDaoImpl extends BaseDao<KnowledgeVersionSummary> implemen
                 .query(this::due).optional();
     }
 
-    @Override
-    public void completeReview(UUID version, long expected, OffsetDateTime next, UUID actor, UUID organization) {
-        jdbc.sql("""
-                update knowledge.knowledge_versions set review_due_at = :next, row_version = row_version + 1
-                 where id = :id and row_version = :expected
-                """).param("next", next).param("id", version).param("expected", expected).update();
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
-                    decision, reason_code, after_meta)
-                values (:org, :actor, 'KNOWLEDGE_REVIEWED', 'KNOWLEDGE_VERSION', :id, 'ALLOW', 'REVIEW_COMPLETED',
-                    jsonb_build_object('next_review_at', cast(:next as timestamptz)))
-                """).param("org", organization).param("actor", actor).param("id", version).param("next", next).update();
-    }
-
-    private Row row(ResultSet rs, int i) throws SQLException {
-        return new Row(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4),
+    private KnowledgeFollowUpRow row(ResultSet rs, int i) throws SQLException {
+        return new KnowledgeFollowUpRow(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getString(4),
                 rs.getObject(5, OffsetDateTime.class), rs.getLong(6), rs.getObject(7, UUID.class));
     }
 

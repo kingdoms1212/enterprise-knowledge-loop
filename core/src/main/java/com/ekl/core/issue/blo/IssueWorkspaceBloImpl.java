@@ -4,6 +4,8 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.issue.blo;
 
+import com.ekl.core.issue.DetailRow;
+import com.ekl.core.issue.RawInput;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -20,8 +22,8 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.AuthorizedPage;
 import com.ekl.common.support.CursorPage;
 import com.ekl.common.support.service.LocalBlobStore;
-import com.ekl.core.audit.ResourceAccessAudit;
-import com.ekl.core.audit.blo.AuditBlo;
+import com.ekl.common.audit.ResourceAccessAudit;
+import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.issue.dao.IssueWorkspaceDao;
 import org.springframework.stereotype.Component;
@@ -68,7 +70,7 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
         return detail;
     }
 
-    private IssueWorkspace.Detail detail(SessionContext session, UUID id, IssueWorkspaceDao.DetailRow row) {
+    private IssueWorkspace.Detail detail(SessionContext session, UUID id, DetailRow row) {
         var state = row.issue().state();
         boolean closed = "CLOSED".equals(state);
         boolean triaged = row.departmentId() != null;
@@ -121,7 +123,7 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
         return payload;
     }
 
-    private Optional<IssueWorkspace.Raw> readOriginal(IssueWorkspaceDao.RawInput input) {
+    private Optional<IssueWorkspace.Raw> readOriginal(RawInput input) {
         try {
             var bytes = blobs.read(input.blob(), 400_000);
             if (!MessageDigest.isEqual(input.checksum(), LocalBlobStore.sha256(bytes))) return Optional.empty();
@@ -138,11 +140,11 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
         if (!access.allowed() || access.emergency()) return Optional.empty();
         var base = dao.findDetail(access.scope());
         if (base.isEmpty()) return Optional.empty();
-        var target = new IssueSimilarity.Text(base.get().issue().title(), base.get().cleanText());
+        var target = new IssueSimilarityText(base.get().issue().title(), base.get().cleanText());
         if (target.isEmpty()) return Optional.of(List.of());
         var scored = dao.similarPool(session.organizationId(), id, SIMILAR_POOL).stream()
                 .map(input -> Map.entry(input.row(),
-                        IssueSimilarity.score(target, new IssueSimilarity.Text(input.row().title(), input.text()))))
+                        IssueSimilarity.score(target, new IssueSimilarityText(input.row().title(), input.text()))))
                 .filter(entry -> entry.getValue() >= IssueSimilarity.MEDIUM)
                 .sorted(Map.Entry.<IssueWorkspace.Row, Double>comparingByValue().reversed())
                 .toList();

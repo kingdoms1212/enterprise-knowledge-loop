@@ -2,6 +2,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.StoredDetail;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +24,4 @@ public interface KnowledgeWorkspaceDao {
 
     int sourceCount(UUID version);
 
-    record StoredDetail(KnowledgeWorkspace.Row version, String body, long rowVersion, UUID author, UUID department) {
-    }
 }

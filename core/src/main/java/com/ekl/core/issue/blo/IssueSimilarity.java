@@ -18,13 +18,8 @@ final class IssueSimilarity {
     private IssueSimilarity() {
     }
 
-    record Text(String title, String body) {
-        boolean isEmpty() {
-            return grams(title).isEmpty() && grams(body).isEmpty();
-        }
-    }
 
-    static double score(Text left, Text right) {
+    static double score(IssueSimilarityText left, IssueSimilarityText right) {
         var leftTitle = grams(left.title());
         var rightTitle = grams(right.title());
         var leftBody = grams(left.body());

@@ -17,6 +17,10 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.core.issue.dao.IssueDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
@@ -38,10 +42,17 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     private final CommandBlo commands;
     private final DistributionCommandBlo distribution;
     private final KnowledgeReviewDao dao;
+    private final KnowledgeDao knowledge;
+    private final IssueDao issues;
+    private final AuditDao audit;
     private final KnowledgeWorkspaceDao workspace;
 
     KnowledgeReviewBloImpl(AuthorizationBlo auth, CommandBlo commands, DistributionCommandBlo distribution,
-                          KnowledgeReviewDao dao, KnowledgeWorkspaceDao workspace) {
+                          KnowledgeReviewDao dao, KnowledgeDao knowledge, IssueDao issues, AuditDao audit,
+                          KnowledgeWorkspaceDao workspace) {
+        this.knowledge = knowledge;
+        this.issues = issues;
+        this.audit = audit;
         this.auth = auth;
         this.commands = commands;
         this.distribution = distribution;
@@ -81,6 +92,7 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         var sources = sourceHash(session, version);
         distribution.planAutomatic(session, version, row.department(), reason);
         var step = dao.submit(session.organizationId(), row, session.accountId(), sources, targetHash(row), adds, excludes);
+        this.knowledge.markInReview(row.id(), session.accountId());
         requireAgreementReaders(session, step, version);
         return step;
     }
@@ -148,6 +160,9 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
             throw new ResponseStatusException(HttpStatus.CONFLICT);
         }
         dao.withdraw(row, line, session.accountId(), reason);
+        this.knowledge.returnToDraft(row.id());
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "KNOWLEDGE_WITHDRAW",
+                "KNOWLEDGE_VERSION", row.id()).reason("WITHDRAWN").after("reason", reason));
         distribution.withdrawVersion(session, version);
         return row.revision() + 1;
     }
@@ -192,8 +207,10 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                         dao.agree(step, session.accountId(), reason);
                         return new CommandResult(row.id(), null, row.revision());
                     }
-                    if (publish) dao.verifyOutcome(row.id(), session.accountId());
+                    if (publish) issues.verifyOutcome(row.id(), session.accountId());
                     dao.recordDecision(row, step, session.accountId(), input.decision(), reason);
+                    if ("APPROVE".equals(input.decision())) this.knowledge.publish(row.id());
+                    else this.knowledge.returnToDraft(row.id());
                     UUID index = null;
                     if (publish) {
                         index = commands.enqueue(TYPE, row.id(), row.revision() + 1, "KnowledgeIndexRequested",
@@ -204,7 +221,11 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                     } else {
                         distribution.withdrawVersion(session, row.id());
                         if ("REJECT".equals(input.decision())) {
-                            dao.rejectIssueKnowledge(session.organizationId(), row.id(), session.accountId());
+                            for (var issue : issues.clearKnowledgeRequests(row.id())) {
+                                audit.record(AuditEvent.allow(session.organizationId(), session.accountId(),
+                                        "ISSUE_KNOWLEDGE_REJECTED", "ISSUE", issue).reason("KNOWLEDGE_REJECTED")
+                                        .after("version_id", row.id()));
+                            }
                         }
                     }
                     return new CommandResult(row.id(), index, row.revision() + 1);

@@ -8,6 +8,10 @@ import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.PolicyGraphBlo;
+import com.ekl.common.acl.dao.PolicyGraphDao;
+import com.ekl.common.audit.AuditEvent;
+import com.ekl.common.audit.dao.AuditDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
@@ -30,11 +34,17 @@ class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
     private final AuthorizationBlo auth;
     private final PolicyRegistrationBlo policies;
     private final KnowledgeRevisionDao dao;
+    private final KnowledgeDao knowledge;
+    private final PolicyGraphDao dependencies;
+    private final AuditDao audit;
     private final PolicyGraphBlo graph;
 
     KnowledgeRevisionBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies, KnowledgeRevisionDao dao,
-                             PolicyGraphBlo graph) {
+                             KnowledgeDao knowledge, PolicyGraphDao dependencies, AuditDao audit, PolicyGraphBlo graph) {
         this.graph = graph;
+        this.knowledge = knowledge;
+        this.dependencies = dependencies;
+        this.audit = audit;
         this.auth = auth;
         this.policies = policies;
         this.dao = dao;
@@ -42,7 +52,7 @@ class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
 
     @Override
     public NewKnowledge.Created revise(SessionContext session, UUID knowledge, UUID version) {
-        var published = dao.lockActivePublished(session.organizationId(), knowledge, version)
+        var published = this.knowledge.lockActivePublished(session.organizationId(), knowledge, version)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var read = auth.checkRead(session, version, TYPE);
         if (!read.allowed() || read.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -52,9 +62,11 @@ class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
         var revision = UUID.randomUUID();
         policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), revision,
                 TYPE, published.department(), published.classification(), null));
-        dao.insertRevision(knowledge, published.id(), revision, session.accountId());
+        this.knowledge.insertRevision(knowledge, published.id(), revision, session.accountId());
+        dependencies.copyDependencies(published.id(), revision);
         graph.refreshDependencies(List.of(revision));
-        dao.audit(session.organizationId(), session.accountId(), published.id(), revision);
+        audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "KNOWLEDGE_REVISED",
+                "KNOWLEDGE_VERSION", revision).reason("REVISION_DRAFT").after("revised_from", published.id()));
         return new NewKnowledge.Created(knowledge, revision);
     }
 

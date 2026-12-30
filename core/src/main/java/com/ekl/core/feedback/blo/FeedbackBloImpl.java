@@ -3,6 +3,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.feedback.blo;
 
+import com.ekl.core.feedback.FeedbackRow;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -52,7 +53,7 @@ class FeedbackBloImpl implements FeedbackBlo {
                 .orElseGet(() -> new Feedback.Result(dao.insert(session.accountId(), row), true));
     }
 
-    private FeedbackDao.Row row(Feedback.Submit input) {
+    private FeedbackRow row(Feedback.Submit input) {
         if (input == null || input.target() == null || !REASONS.containsKey(input.target())) invalid();
         var target = input.target();
         int subjects = (input.ragRequestId() == null ? 0 : 1) + (input.issueId() == null ? 0 : 1)
@@ -71,7 +72,7 @@ class FeedbackBloImpl implements FeedbackBlo {
         var reason = input.reason() == null || input.reason().isBlank() ? null : input.reason().strip();
         if (reason != null && reason.length() > 1000) invalid();
         if (improvement && code == null && reason == null) invalid();
-        return new FeedbackDao.Row(improvement ? null : target, input.ragRequestId(), input.issueId(),
+        return new FeedbackRow(improvement ? null : target, input.ragRequestId(), input.issueId(),
                 input.knowledgeVersionId(), input.rating(), code, reason);
     }
 

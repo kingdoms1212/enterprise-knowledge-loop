@@ -8,6 +8,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
+import com.ekl.core.knowledge.SourcePolicy;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,6 +17,8 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.PolicyGraphBlo;
+import com.ekl.common.acl.dao.PolicyGraphDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
@@ -37,13 +40,17 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     private final PolicyRegistrationBlo policies;
     private final CommandBlo commands;
     private final KnowledgeDraftDao dao;
+    private final KnowledgeDao knowledge;
+    private final PolicyGraphDao dependencies;
     private final KnowledgeRevisionBlo revisions;
     private final PolicyGraphBlo graph;
 
     KnowledgeDraftBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                         CommandBlo commands, KnowledgeDraftDao dao, KnowledgeRevisionBlo revisions,
-                         PolicyGraphBlo graph) {
+                         CommandBlo commands, KnowledgeDraftDao dao, KnowledgeDao knowledge,
+                         PolicyGraphDao dependencies, KnowledgeRevisionBlo revisions, PolicyGraphBlo graph) {
         this.graph = graph;
+        this.knowledge = knowledge;
+        this.dependencies = dependencies;
         this.revisions = revisions;
         this.auth = auth;
         this.policies = policies;
@@ -65,7 +72,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
         }
         var sources = normalizeSources(input.sources());
         commands.lockWork(session.organizationId());
-        var sourcePolicies = new LinkedHashMap<NewKnowledge.Source, KnowledgeDraftDao.SourcePolicy>();
+        var sourcePolicies = new LinkedHashMap<NewKnowledge.Source, SourcePolicy>();
         var departments = new HashSet<UUID>();
         var highestClassification = 0;
         for (var source : sources) {
@@ -104,9 +111,12 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
             }
             var normalized = new NewKnowledge(title, kind, body, sources, level, input.acl(), input.sharing());
-            dao.insert(session, knowledge, version, normalized,
+            this.knowledge.createDraft(session, knowledge, version, normalized,
                     LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
-            sourcePolicies.forEach((source, policy) -> dao.addSource(version, source, policy));
+            sourcePolicies.forEach((source, policy) -> {
+                this.knowledge.addSource(version, source, policy);
+                dependencies.addDependency(version, policy.resourceId());
+            });
             graph.refreshDependencies(List.of(version));
             return new CommandResult(knowledge, null, 0L);
         });

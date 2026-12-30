@@ -3,26 +3,25 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 초안 출처 확인 조회만 하는 QueryDao(초안 쓰기는 KnowledgeDao)
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.SourcePolicy;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeDraftDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeDraftDao {
-    private final JdbcClient jdbc;
+class KnowledgeDraftDaoImpl extends QueryDao implements KnowledgeDraftDao {
 
     KnowledgeDraftDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
-        this.jdbc = jdbc;
+        super(jdbc);
     }
 
     @Override
@@ -42,7 +41,7 @@ class KnowledgeDraftDaoImpl extends BaseDao<KnowledgeVersionSummary> implements 
                   and p.organization_id = :org and p.classification_level is not null
                 for share of c, o, p
                 """;
-        var statement = jdbc.sql(query).param("org", organization)
+        var statement = sql(query).param("org", organization)
                 .param("source", source.document() != null ? source.document() : source.outcome());
         if (source.issueId() != null) {
             statement.param("issueId", source.issueId());
@@ -52,37 +51,8 @@ class KnowledgeDraftDaoImpl extends BaseDao<KnowledgeVersionSummary> implements 
     }
 
     @Override
-    public void insert(SessionContext session, UUID knowledge, UUID version, NewKnowledge input, byte[] contentHash) {
-        jdbc.sql("""
-                insert into knowledge.knowledge (id, organization_id, title, owner_id)
-                values (:id, :org, :title, :actor)
-                """).param("id", knowledge).param("org", session.organizationId()).param("title", input.title())
-                .param("actor", session.accountId()).update();
-        jdbc.sql("""
-                insert into knowledge.knowledge_versions (id, knowledge_id, version_no, kind, body, content_hash,
-                    created_by)
-                values (:version, :id, 1, :kind, :body, :hash, :actor)
-                """).param("version", version).param("id", knowledge).param("kind", input.kind())
-                .param("body", input.body()).param("hash", contentHash).param("actor", session.accountId()).update();
-    }
-
-    @Override
-    public void addSource(UUID version, NewKnowledge.Source source, SourcePolicy policy) {
-        jdbc.sql("""
-                insert into knowledge.knowledge_sources (version_id, document_version_id, issue_id,
-                    outcome_id, source_locator, source_role)
-                values (:version, :document, :case, :outcome, jsonb_build_object('location', cast(:locator as text)), :role)
-                """).param("version", version).param("document", source.document()).param("case", source.issueId())
-                .param("outcome", source.outcome()).param("locator", source.locator()).param("role", source.role()).update();
-        jdbc.sql("""
-                insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)
-                values (:version, :source, 'READ') on conflict do nothing
-                """).param("version", version).param("source", policy.resourceId()).update();
-    }
-
-    @Override
     public boolean matchesRequestedPolicy(UUID version, UUID acl, String sharing) {
-        return jdbc.sql("""
+        return sql("""
                 select id from (select resource_id as id, acl_id, sharing_scope from iam.resource_policies
                                   where resource_id = :version) p
                  where (cast(:acl as uuid) is null or p.acl_id = :acl)
@@ -93,7 +63,7 @@ class KnowledgeDraftDaoImpl extends BaseDao<KnowledgeVersionSummary> implements 
 
     @Override
     public UUID initialVersion(UUID knowledge) {
-        return jdbc.sql("select id from knowledge.knowledge_versions where knowledge_id = :id and version_no = 1")
+        return sql("select id from knowledge.knowledge_versions where knowledge_id = :id and version_no = 1")
                 .param("id", knowledge).query(UUID.class).single();
     }
 }

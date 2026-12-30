@@ -10,6 +10,7 @@
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 결재 표들의 소유 DAO(판 상태는 KnowledgeDao, 결과 확인·이슈 표시는 IssueDao, 감사는 AuditDao)
 package com.ekl.core.knowledge.dao;
 
 import java.util.List;
@@ -22,12 +23,17 @@ import com.ekl.core.knowledge.KnowledgeReview.Pending;
 import com.ekl.core.knowledge.KnowledgeReview.Version;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
-import com.ekl.core.knowledge.KnowledgeVersionSummary;
+import com.ekl.core.knowledge.ApprovalLine;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeReviewDao {
+/**
+ * The owner of submissions, reviews and approval lines with their steps and decisions. The version state, the
+ * outcome check and the issue flags are written by KnowledgeDao and IssueDao, called by the BLO in the same
+ * transaction.
+ */
+class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeReviewDao {
     private static final String STEP = """
             select s.id, l.id, v.knowledge_id, l.version_id, s.department_id, l.drafter_id, s.state, s.row_version,
                    case when s.state in ('RETURNED', 'REJECTED') then d.reason end, s.step_kind
@@ -40,7 +46,8 @@ class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements
     private final JdbcClient jdbc;
 
     KnowledgeReviewDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
+        super(jdbc, Table.of("knowledge.approval_lines", ApprovalLine.class).open().owns("knowledge.submissions",
+                "knowledge.reviews", "knowledge.approval_line_steps", "knowledge.approval_step_decisions"));
         this.jdbc = jdbc;
     }
 
@@ -141,19 +148,6 @@ class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements
     }
 
     @Override
-    public void verifyOutcome(UUID version, UUID actor) {
-        jdbc.sql("""
-                update casework.outcomes o set state = 'VERIFIED', verified_by = :actor, verified_at = now(),
-                    evidence_revision_hash = s.source_revisions_hash, row_version = o.row_version + 1
-                from knowledge.issue_draft_origins a
-                join knowledge.knowledge_sources source on source.version_id = a.version_id and source.issue_id = a.issue_id
-                join knowledge.knowledge_versions v on v.id = a.version_id
-                join knowledge.submissions s on s.id = v.current_submission_id
-                where a.version_id = :version and o.id = source.outcome_id and o.state = 'DRAFT'
-                """).param("version", version).param("actor", actor).update();
-    }
-
-    @Override
     public boolean samePerson(UUID first, UUID second) {
         return jdbc.sql("""
                 select exists (
@@ -193,11 +187,6 @@ class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements
                 """).param("id", version.id()).param("author", author).param("content", version.contentHash())
                 .param("acl", version.aclHash()).param("policy", version.policyHash()).param("sources", sources)
                 .param("targets", targets).query(UUID.class).single();
-        jdbc.sql("""
-                update knowledge.knowledge_versions set state = 'REVIEW', current_submission_id = :submission,
-                    submitted_by = :author, submitted_at = now(), row_version = row_version + 1
-                where id = :id
-                """).param("submission", submission).param("author", author).param("id", version.id()).update();
         var line = jdbc.sql("""
                 insert into knowledge.approval_lines (organization_id, version_id, line_no, drafter_id,
                     submission_id, state, submitted_at, issue_id)
@@ -310,36 +299,8 @@ class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements
                 update knowledge.approval_line_steps set state = 'CANCELLED', row_version = row_version + 1
                 where line_id = :line and state in ('OPEN','PENDING')
                 """).param("line", step.line()).update();
-        jdbc.sql("APPROVE".equals(decision) ? """
-                update knowledge.knowledge_versions set state = 'PUBLISHED', published_at = now(),
-                    review_due_at = case when expires_at is null or expires_at > now() + make_interval(days => 180)
-                                         then now() + make_interval(days => 180) else expires_at end,
-                    row_version = row_version + 1 where id = :id
-                """ : """
-                update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
-                    submitted_by = null, submitted_at = null, row_version = row_version + 1 where id = :id
-                """).param("id", version.id()).update();
     }
 
-    @Override
-    public void rejectIssueKnowledge(UUID organization, UUID version, UUID actor) {
-        var issues = jdbc.sql("""
-                update casework.issues c set knowledge_requested = false, knowledge_requested_by = null,
-                    knowledge_requested_at = null, row_version = c.row_version + 1
-                  from knowledge.issue_draft_origins o
-                 where o.version_id = :version and c.id = o.issue_id and c.knowledge_requested
-                returning c.id
-                """).param("version", version).query(UUID.class).list();
-        for (var issue : issues) {
-            jdbc.sql("""
-                    insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
-                        decision, reason_code, after_meta)
-                    values (:org, :actor, 'ISSUE_KNOWLEDGE_REJECTED', 'ISSUE', :issue, 'ALLOW', 'KNOWLEDGE_REJECTED',
-                        jsonb_build_object('version_id', cast(:version as text)))
-                    """).param("org", organization).param("actor", actor).param("issue", issue)
-                    .param("version", version).update();
-        }
-    }
 
     @Override
     public boolean issueKnowledgeOff(UUID version) {
@@ -424,16 +385,5 @@ class KnowledgeReviewDaoImpl extends BaseDao<KnowledgeVersionSummary> implements
                 update knowledge.approval_lines set state = 'WITHDRAWN', closed_at = now(), row_version = row_version + 1
                  where id = :line
                 """).param("line", line).update();
-        jdbc.sql("""
-                update knowledge.knowledge_versions set state = 'DRAFT', current_submission_id = null,
-                    submitted_by = null, submitted_at = null, row_version = row_version + 1 where id = :id
-                """).param("id", version.id()).update();
-        jdbc.sql("""
-                insert into audit.audit_events (organization_id, actor_id, action, target_type, target_resource_id,
-                    decision, reason_code, after_meta)
-                select k.organization_id, :actor, 'KNOWLEDGE_WITHDRAW', 'KNOWLEDGE_VERSION', v.id, 'ALLOW', 'WITHDRAWN',
-                       jsonb_build_object('reason', cast(:reason as text))
-                  from knowledge.knowledge_versions v join knowledge.knowledge k on k.id = v.knowledge_id where v.id = :id
-                """).param("actor", actor).param("id", version.id()).param("reason", reason).update();
     }
 }

@@ -10,11 +10,18 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 package com.ekl.core.knowledge.blo;
 
+import com.ekl.core.knowledge.SourcePolicy;
+import com.ekl.common.support.RequestedDraft;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import com.ekl.common.acl.blo.PolicyGraphBlo;
+import com.ekl.common.acl.dao.PolicyGraphDao;
+import com.ekl.common.support.dao.OutboxDao;
+import com.ekl.core.issue.dao.IssueDao;
+import com.ekl.core.issue.dao.IssueIntakeJobDao;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
@@ -26,7 +33,7 @@ import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
-import com.ekl.core.knowledge.dao.IssueKnowledgeDao.ClosedCase;
+import com.ekl.core.knowledge.ClosedCase;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.KnowledgeDraftPort;
@@ -52,6 +59,11 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     private final CommandBlo commands;
     private final IssueKnowledgeDao cases;
     private final KnowledgeDraftDao drafts;
+    private final KnowledgeDao knowledgeVersions;
+    private final IssueDao issues;
+    private final IssueIntakeJobDao analyses;
+    private final OutboxDao jobs;
+    private final PolicyGraphDao dependencies;
     private final PolicyGraphBlo graph;
     private final ObjectProvider<KnowledgeDraftPort> model;
     private final ClusterPermits permits;
@@ -62,7 +74,8 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
 
     IssueKnowledgeBloImpl(AuthorizationBlo authorization, PolicyRegistrationBlo policies,
                          CommandBlo commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts,
-                         PolicyGraphBlo graph, ObjectProvider<KnowledgeDraftPort> model, ClusterPermits permits,
+                         KnowledgeDao knowledgeVersions, IssueDao issues, IssueIntakeJobDao analyses, OutboxDao jobs,
+                         PolicyGraphDao dependencies, PolicyGraphBlo graph, ObjectProvider<KnowledgeDraftPort> model, ClusterPermits permits,
                          ClusterSettings settings, JsonMapper json,
                          @Value("${ekl.knowledge-draft.prompt:}") String prompt) {
         this.graph = graph;
@@ -76,12 +89,17 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         this.commands = commands;
         this.cases = cases;
         this.drafts = drafts;
+        this.knowledgeVersions = knowledgeVersions;
+        this.issues = issues;
+        this.analyses = analyses;
+        this.jobs = jobs;
+        this.dependencies = dependencies;
     }
 
     @Override
     public NewKnowledge.Created create(SessionContext session, UUID id, String key, IssueKnowledge input) {
         commands.lockWork(session.organizationId());
-        var row = cases.lock(session.organizationId(), id)
+        var row = issues.lockClosedCase(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var access = authorization.checkRead(session, id, "ISSUE");
         if (!access.allowed() || access.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -93,7 +111,8 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
                     var existing = cases.draft(id);
                     if (existing.isPresent()) {
                         // Asking again after a rejection turns the knowledge setting back on (design 6.3.3).
-                        cases.requested(id, session.accountId());
+                        issues.knowledgeRequested(id, session.accountId());
+                        jobs.completeKnowledgeDraftRequests(id);
                         return new CommandResult(existing.get().knowledgeId(), null, 0L);
                     }
                     CommandRules.requireVersion(row.revision(), input.expectedVersion());
@@ -109,28 +128,28 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
      * Case handler at close time, so the usual drafter rules and independent approval still apply.
      */
     @Override
-    public java.util.Optional<com.ekl.core.knowledge.RequestedDraft> nextRequested() {
-        return cases.claimRequested();
+    public java.util.Optional<com.ekl.common.support.RequestedDraft> nextRequested() {
+        return jobs.claimKnowledgeDraft();
     }
 
     @Override
-    public DraftWork prepareRequested(com.ekl.core.knowledge.RequestedDraft request) {
+    public DraftWork prepareRequested(com.ekl.common.support.RequestedDraft request) {
         var organization = cases.organization(request.issueId()).orElse(null);
         if (organization == null) {
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return null;
         }
         commands.lockWork(organization);
-        var row = cases.lock(organization, request.issueId()).orElse(null);
+        var row = issues.lockClosedCase(organization, request.issueId()).orElse(null);
         if (row == null || cases.draft(row.id()).isPresent()) {
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return null;
         }
         var session = drafter(organization, row);
         var title = defaultTitle(row);
         if (prompt.isEmpty() || model.getIfAvailable() == null) {
             draft(session, row, title, row.applicability(), null);
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return null;
         }
         requireDraftable(row);
@@ -142,7 +161,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
                 text(row.limitations(), 2000));
         if (material.outcome().isBlank()) {
             draft(session, row, title, row.applicability(), null);
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return null;
         }
         return new DraftWork(request, organization, row.id(), row.revision(), prompt, material);
@@ -178,15 +197,15 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     @Override
     public void completeRequested(DraftWork work, DraftOutcome outcome) {
         var request = work.request();
-        if (!cases.lockLease(request)) return;
+        if (!jobs.lockKnowledgeDraftLease(request)) return;
         commands.lockWork(work.organization());
-        var row = cases.lock(work.organization(), work.issue()).orElse(null);
+        var row = issues.lockClosedCase(work.organization(), work.issue()).orElse(null);
         if (row == null || cases.draft(row.id()).isPresent()) {
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return;
         }
         if (row.revision() != work.revision()) {
-            cases.failRequested(request.event(), "ISSUE_CHANGED");
+            jobs.failKnowledgeDraft(request.event(), "ISSUE_CHANGED");
             return;
         }
         var session = drafter(work.organization(), row);
@@ -202,24 +221,24 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
             output.put("body", body);
             output.put("flags", ai.flags());
             output.put("issue_revision", row.revision());
-            var analysis = cases.analysis(row.id(), request.event(), "SUCCEEDED", json.writeValueAsString(output),
+            var analysis = analyses.knowledgeDraftAnalysis(row.id(), request.event(), "SUCCEEDED", json.writeValueAsString(output),
                     ai.model(), work.prompt(), null);
             draft(session, row, ai.title(), row.applicability(), new Origin("AI", analysis, body));
-            cases.finishRequested(request.event());
+            jobs.finishKnowledgeDraft(request.event());
             return;
         }
         if (outcome.retryable() && request.attempts() < AI_ATTEMPTS) {
-            cases.failRequested(request.event(), outcome.error());
+            jobs.failKnowledgeDraft(request.event(), outcome.error());
             return;
         }
-        var analysis = cases.analysis(row.id(), request.event(), "FAILED", null, null, work.prompt(), outcome.error());
+        var analysis = analyses.knowledgeDraftAnalysis(row.id(), request.event(), "FAILED", null, null, work.prompt(), outcome.error());
         draft(session, row, defaultTitle(row), row.applicability(), new Origin("TEMPLATE", analysis, null));
-        cases.finishRequested(request.event());
+        jobs.finishKnowledgeDraft(request.event());
     }
 
     @Override
     public void failRequested(UUID event, String code) {
-        cases.failRequested(event, code);
+        jobs.failKnowledgeDraft(event, code);
     }
 
     private boolean mayDraft(SessionContext session, ClosedCase row) {
@@ -291,8 +310,8 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         var summary = noAction ? row.note() : row.summary();
         var knowledge = UUID.randomUUID();
         var version = UUID.randomUUID();
-        var outcome = row.outcome() == null ? cases.outcome(row, scope) : row.outcome();
-        if (noAction && scope != null) cases.requireApplicability(outcome, scope);
+        var outcome = row.outcome() == null ? issues.addNoActionOutcome(row, scope) : row.outcome();
+        if (noAction && scope != null) issues.requireApplicability(outcome, scope);
         var conditions = scope != null ? scope : noAction ? IssueKnowledge.PLACEHOLDER : null;
         var source = new NewKnowledge.Source("PRIMARY", null, row.id(), outcome, "종결 결과");
         var body = origin != null && origin.body() != null ? origin.body()
@@ -300,16 +319,18 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
                 + (row.limitations() == null ? "" : "\n\n## 한계\n" + row.limitations());
         policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), version,
                 "KNOWLEDGE_VERSION", row.department(), row.classification(), null));
-        drafts.insert(session, knowledge, version, new NewKnowledge(title,
+        knowledgeVersions.createDraft(session, knowledge, version, new NewKnowledge(title,
                 noAction ? "REFERENCE" : "FAIL".equals(row.result()) ? "LESSON" : "SOLUTION", body,
                 List.of(source), row.classification(), null, null),
                 LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
-        drafts.addSource(version, source, new KnowledgeDraftDao.SourcePolicy(row.id(), "ISSUE", row.department(),
-                row.classification()));
+        knowledgeVersions.addSource(version, source, new SourcePolicy(row.id(), "ISSUE",
+                row.department(), row.classification()));
+        dependencies.addDependency(version, row.id());
         graph.refreshDependencies(List.of(version));
-        if (origin == null) cases.register(row.id(), version);
-        else cases.register(row.id(), version, origin.draftedBy(), origin.analysis());
-        cases.requested(row.id(), session.accountId());
+        if (origin == null) knowledgeVersions.registerDraftOrigin(row.id(), version);
+        else knowledgeVersions.registerDraftOrigin(row.id(), version, origin.draftedBy(), origin.analysis());
+        issues.knowledgeRequested(row.id(), session.accountId());
+        jobs.completeKnowledgeDraftRequests(row.id());
         return knowledge;
     }
 }

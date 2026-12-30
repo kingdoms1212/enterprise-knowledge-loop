@@ -5,22 +5,23 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
+// [S091] 2026-12-30 표 소유: 화면 조회만 하는 QueryDao(쓰기 없음)
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.knowledge.StoredDetail;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
-import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.QueryDao;
 import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 @Repository
-class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> implements KnowledgeWorkspaceDao {
+class KnowledgeWorkspaceDaoImpl extends QueryDao implements KnowledgeWorkspaceDao {
     private static final String SCOPED = """
             from knowledge.knowledge_versions v
             join knowledge.knowledge k on k.id = v.knowledge_id
@@ -29,16 +30,14 @@ class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> impleme
               and p.policy_revision = :policy and not p.blocked
             """;
     private static final String ROW = "select v.id, k.id, k.title, v.version_no, v.kind, v.state ";
-    private final JdbcClient jdbc;
 
     KnowledgeWorkspaceDaoImpl(JdbcClient jdbc) {
-        super(jdbc, Table.of("knowledge.knowledge_versions", KnowledgeVersionSummary.class).secured());
-        this.jdbc = jdbc;
+        super(jdbc);
     }
 
     @Override
     public List<UUID> candidates(UUID organization, UUID account, UUID after, int limit) {
-        return jdbc.sql("""
+        return sql("""
                 select v.id from knowledge.knowledge_versions v
                 join knowledge.knowledge k on k.id = v.knowledge_id
                 where k.organization_id = :org and v.created_by = :account
@@ -51,7 +50,7 @@ class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> impleme
 
     @Override
     public List<UUID> reviewCandidates(UUID organization, UUID assignment, UUID after, int limit) {
-        return jdbc.sql("""
+        return sql("""
                 select l.version_id from knowledge.approval_lines l
                   join knowledge.approval_line_steps s on s.line_id = l.id and s.state = 'OPEN'
                   join iam.assignments a on a.department_id = s.department_id and a.organization_id = l.organization_id
@@ -76,7 +75,7 @@ class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> impleme
 
     @Override
     public Optional<KnowledgeWorkspace.AiDraft> aiDraft(UUID version) {
-        return jdbc.sql("""
+        return sql("""
                 select o.drafted_by, a.status, a.output_json ->> 'model', a.prompt_version, a.output_json ->> 'title',
                        a.output_json ->> 'body', a.error_code,
                        a.status = 'SUCCEEDED' and (v.body is distinct from a.output_json ->> 'body'
@@ -93,7 +92,7 @@ class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> impleme
 
     @Override
     public List<KnowledgeWorkspace.Source> liveSources(UUID version) {
-        return jdbc.sql("""
+        return sql("""
                 select d.id, c.id, coalesce(d.title, c.title), dv.version_no, s.source_locator ->> 'location',
                        d.id is null or (dv.publish_state = 'PUBLISHED' and d.published_version_id = dv.id) as current,
                        s.id, s.source_role
@@ -118,12 +117,12 @@ class KnowledgeWorkspaceDaoImpl extends BaseDao<KnowledgeVersionSummary> impleme
 
     @Override
     public int sourceCount(UUID version) {
-        return jdbc.sql("select count(*) from knowledge.knowledge_sources where version_id = :version")
+        return sql("select count(*) from knowledge.knowledge_sources where version_id = :version")
                 .param("version", version).query(Integer.class).single();
     }
 
     private JdbcClient.StatementSpec scoped(String sql, ResourceReadScope scope) {
-        return jdbc.sql(sql).param("version", scope.resourceId()).param("org", scope.organizationId())
+        return sql(sql).param("version", scope.resourceId()).param("org", scope.organizationId())
                 .param("acl", scope.aclId()).param("policy", scope.policyRevision());
     }
 

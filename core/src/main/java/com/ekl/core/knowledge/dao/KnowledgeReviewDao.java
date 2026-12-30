@@ -25,7 +25,6 @@ public interface KnowledgeReviewDao {
     byte[] caseSourceHash(UUID version);
     void agree(Pending step, UUID actor, String reason);
     boolean earlierStepsDone(UUID line);
-    void verifyOutcome(UUID version, UUID actor);
     boolean samePerson(UUID first, UUID second);
     byte[] documentSourceHash(UUID version);
     UUID submit(UUID organization, Version version, UUID author, byte[] sources, byte[] targets,
@@ -39,8 +38,6 @@ public interface KnowledgeReviewDao {
     boolean matchesSubmission(Version version, byte[] sources, byte[] targets);
     void recordDecision(Version version, Pending step, UUID actor, String decision, String reason);
 
-    /** A rejected issue draft turns the issue's knowledge setting off ("반려됨", design 6.3.3, review P3-4). */
-    void rejectIssueKnowledge(UUID organization, UUID version, UUID actor);
 
     /** True when the version was drafted from an issue whose knowledge setting is off (rejected, not turned on again). */
     boolean issueKnowledgeOff(UUID version);

@@ -23,6 +23,8 @@ import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.issue.TriagedIssue;
 
 import com.ekl.core.issue.IntakeChange;
+import com.ekl.common.document.dao.BlobDao;
+import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.issue.dao.IssueIntakeDao;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -36,9 +38,14 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     private final LocalBlobStore blobs;
     private final IssueIntakeDao dao;
     private final IssueCommandBlo issues;
+    private final IssueDao issueRows;
+    private final BlobDao blobRecords;
 
     IssueIntakeBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                        CommandBlo commands, LocalBlobStore blobs, IssueIntakeDao dao, IssueCommandBlo issues) {
+                        CommandBlo commands, LocalBlobStore blobs, IssueIntakeDao dao, IssueCommandBlo issues,
+                        IssueDao issueRows, BlobDao blobRecords) {
+        this.issueRows = issueRows;
+        this.blobRecords = blobRecords;
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
@@ -107,8 +114,12 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
                     department, 3, null));
             var normalized = new IntakeChange.Intake(title, input.body(), department, input.customerId(), product,
                     input.receivedAt(), channel, urgency, originalExternalId);
-            dao.create(session, id, department, channel, synthetic, externalId, fingerprint, normalized, blobs.store(raw),
-                    LocalBlobStore.sha256(raw), raw.length);
+            var dataset = dao.dataset(session.organizationId(), channel, synthetic);
+            var blob = blobs.store(raw);
+            blobRecords.add(blob, LocalBlobStore.sha256(raw), raw.length, "text/plain; charset=utf-8", "RAW_SENSITIVE",
+                    session.accountId());
+            issueRows.createVoice(session, id, department, channel, externalId, fingerprint, normalized, blob, dataset);
+            dao.provenance(dataset, id, normalized.externalId());
             var job = commands.enqueue("ISSUE", id, 0, "VoiceIntakeRequested", session.accountId(), null);
             return new CommandResult(id, job, 0L);
         };
@@ -142,7 +153,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
         var urgency = CommandRules.required(input.urgency(), 60);
         var reason = input.overrideReason() == null ? null : CommandRules.required(input.overrideReason(), 2000);
         commands.lockOrganization(session.organizationId());
-        var issue = dao.lock(session.organizationId(), id)
+        var issue = issueRows.lockVoice(session.organizationId(), id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         var access = auth.checkRead(session, id, "ISSUE");
         if (!access.allowed() || access.emergency()) {
