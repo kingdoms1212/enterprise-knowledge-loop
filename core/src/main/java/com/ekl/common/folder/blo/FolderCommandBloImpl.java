@@ -4,6 +4,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.common.folder.blo;
 
 import com.ekl.common.folder.LockedFolder;
@@ -23,6 +24,7 @@ import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.common.support.CommandLock;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -70,9 +72,8 @@ class FolderCommandBloImpl implements FolderCommandBlo {
 
     @Override
     public CommandResult rename(SessionContext session, UUID id, FolderChange.Rename input) {
-        commands.lockWork(session.organizationId());
-        var folder = findManagedFolder(session, id);
-        CommandRules.requireVersion(folder.version(), input.expectedVersion());
+        var folder = commands.locked(session, CommandLock.WORK, () -> lockRow(session, id),
+                found -> requireManaged(session, id, found), LockedFolder::version, input.expectedVersion());
         try {
             dao.rename(id, CommandRules.required(input.name(), 255));
             policyRows.touch(id, folder.version());
@@ -93,13 +94,20 @@ class FolderCommandBloImpl implements FolderCommandBlo {
     }
 
     private LockedFolder findManagedFolder(SessionContext session, UUID id) {
-        var folder = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new NotFoundException());
+        var folder = lockRow(session, id);
+        requireManaged(session, id, folder);
+        return folder;
+    }
+
+    private LockedFolder lockRow(SessionContext session, UUID id) {
+        return dao.lock(session.organizationId(), id).orElseThrow(NotFoundException::new);
+    }
+
+    private void requireManaged(SessionContext session, UUID id, LockedFolder folder) {
         if (!auth.check(session, id, "FOLDER", "DOCUMENT_MANAGE").allowed()) {
             throw new NotFoundException();
         }
         requireManager(session, folder.department());
-        return folder;
     }
 
     private void requireManager(SessionContext session, UUID department) {

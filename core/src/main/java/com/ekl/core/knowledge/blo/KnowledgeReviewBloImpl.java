@@ -12,6 +12,7 @@
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
@@ -36,6 +37,7 @@ import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeReview;
 import com.ekl.core.knowledge.dao.KnowledgeReviewDao;
 import com.ekl.core.knowledge.dao.KnowledgeWorkspaceDao;
+import com.ekl.common.support.CommandLock;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -66,14 +68,14 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
 
     @Override
     public UUID submit(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
-        var row = dao.lockVersion(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new NotFoundException());
-        requireRead(session, version, TYPE);
-        if (!session.accountId().equals(row.author()) || !auth.hasRole(session, "SUBMIT", row.department())
-                || !auth.check(session, version, TYPE, "SUBMIT").allowed()) {
-            throw new ForbiddenException();
-        }
-        CommandRules.requireVersion(row.revision(), input.expectedVersion());
+        // No organization lock here (unchanged).
+        var row = commands.locked(session, CommandLock.NONE, () -> lockVersion(session, knowledge, version), found -> {
+            requireRead(session, version, TYPE);
+            if (!session.accountId().equals(found.author()) || !auth.hasRole(session, "SUBMIT", found.department())
+                    || !auth.check(session, version, TYPE, "SUBMIT").allowed()) {
+                throw new ForbiddenException();
+            }
+        }, found -> found.revision(), input.expectedVersion());
         if (!"DRAFT".equals(row.state())) {
             throw new ConflictException();
         }
@@ -151,13 +153,12 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
      */
     @Override
     public long withdraw(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
-        var row = dao.lockVersion(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new NotFoundException());
-        requireRead(session, version, TYPE);
-        if (!session.accountId().equals(row.author())) {
-            throw new ForbiddenException();
-        }
-        CommandRules.requireVersion(row.revision(), input.expectedVersion());
+        var row = commands.locked(session, CommandLock.NONE, () -> lockVersion(session, knowledge, version), found -> {
+            requireRead(session, version, TYPE);
+            if (!session.accountId().equals(found.author())) {
+                throw new ForbiddenException();
+            }
+        }, found -> found.revision(), input.expectedVersion());
         var reason = CommandRules.required(input.reason(), 2000);
         var line = dao.openLine(version).orElseThrow(() -> new ConflictException());
         if (!"REVIEW".equals(row.state())) {
@@ -267,6 +268,10 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     /** Design 6.3.1: the planned distribution targets are part of what the approver approves. */
     private byte[] targetHash(KnowledgeReview.Version row) {
         return CommandRules.digest("READABLE_ONLY", row.department(), dao.plannedTargetsHash(row.id()));
+    }
+
+    private KnowledgeReview.Version lockVersion(SessionContext session, UUID knowledge, UUID version) {
+        return dao.lockVersion(session.organizationId(), knowledge, version).orElseThrow(NotFoundException::new);
     }
 
     private void requireRead(SessionContext session, UUID id, String type) {

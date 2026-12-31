@@ -2,11 +2,15 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교) 한 곳
 package com.ekl.common.support.blo;
 
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.ToLongFunction;
 
+import com.ekl.common.support.CommandLock;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -60,5 +64,20 @@ class CommandBloImpl implements CommandBlo {
         var result = command.get();
         dao.complete(session, operation, normalizedKey, status, result);
         return result;
+    }
+
+    @Override
+    public <T> T locked(SessionContext session, CommandLock lock, Supplier<T> row, Consumer<T> access,
+                        ToLongFunction<T> version, Long expectedVersion) {
+        switch (lock) {
+            case WORK -> lockWork(session.organizationId());
+            case ORGANIZATION -> lockOrganization(session.organizationId());
+            case NONE -> {
+            }
+        }
+        var locked = row.get();
+        access.accept(locked);
+        CommandRules.requireVersion(version.applyAsLong(locked), expectedVersion);
+        return locked;
     }
 }

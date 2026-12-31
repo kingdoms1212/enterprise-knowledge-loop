@@ -5,6 +5,7 @@
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.KnowledgeFollowUpRow;
@@ -27,6 +28,7 @@ import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.core.knowledge.dao.KnowledgeFollowUpDao;
+import com.ekl.common.support.CommandLock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -109,9 +111,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
 
     @Override
     public KnowledgeFollowUp.Promoted promote(SessionContext session, UUID id, KnowledgeFollowUp.Promote input) {
-        commands.lockWork(session.organizationId());
-        var row = visibleCandidate(session, id);
-        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        var row = lockedCandidate(session, id, input.expectedVersion());
         if (row.knowledgeVersion() != null) {
             var knowledge = dao.candidateKnowledge(row.knowledgeVersion())
                     .orElseThrow(() -> new NotFoundException());
@@ -132,9 +132,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
 
     @Override
     public CommandResult dismiss(SessionContext session, UUID id, KnowledgeFollowUp.Dismiss input) {
-        commands.lockWork(session.organizationId());
-        var row = visibleCandidate(session, id);
-        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        var row = lockedCandidate(session, id, input.expectedVersion());
         if (!auth.hasRole(session, "DECIDE", row.department())) throw new ForbiddenException();
         dao.dismiss(id, row.rowVersion(), CommandRules.required(input.reason(), 2000));
         return new CommandResult(id, null, row.rowVersion() + 1);
@@ -151,12 +149,11 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
     @Override
     public CommandResult completeReview(SessionContext session, UUID knowledge, UUID version,
                                         KnowledgeFollowUp.ReviewComplete input) {
-        commands.lockWork(session.organizationId());
-        var row = dao.lockReviewDue(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new NotFoundException());
-        if (!readable(session, version, TYPE)) throw new NotFoundException();
-        if (!auth.check(session, version, TYPE, "WRITE").allowed()) throw new ForbiddenException();
-        CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
+        var row = commands.locked(session, CommandLock.WORK, () -> dao.lockReviewDue(session.organizationId(), knowledge,
+                version).orElseThrow(NotFoundException::new), found -> {
+            if (!readable(session, version, TYPE)) throw new NotFoundException();
+            if (!auth.check(session, version, TYPE, "WRITE").allowed()) throw new ForbiddenException();
+        }, found -> found.rowVersion(), input.expectedVersion());
         var now = OffsetDateTime.now();
         var next = input.nextReviewAt() == null ? now.plusDays(reviewDays) : input.nextReviewAt();
         if (!next.isAfter(now) || next.isAfter(now.plus(3 * 365, ChronoUnit.DAYS))) {
@@ -168,16 +165,20 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         return new CommandResult(version, null, row.rowVersion() + 1);
     }
 
-    private KnowledgeFollowUpRow visibleCandidate(SessionContext session, UUID id) {
-        var row = dao.lockCandidate(session.organizationId(), id)
-                .orElseThrow(() -> new NotFoundException());
+    /** Work lock, the candidate (visible and still open), then its version (CommandBlo.locked). */
+    private KnowledgeFollowUpRow lockedCandidate(SessionContext session, UUID id, Long expectedVersion) {
+        return commands.locked(session, CommandLock.WORK, () -> dao.lockCandidate(session.organizationId(), id)
+                .orElseThrow(NotFoundException::new), row -> requireOpenCandidate(session, id, row),
+                KnowledgeFollowUpRow::rowVersion, expectedVersion);
+    }
+
+    private void requireOpenCandidate(SessionContext session, UUID id, KnowledgeFollowUpRow row) {
         if (!row.department().equals(department(session))
                 || dao.candidateIssues(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))
                 || (row.knowledgeVersion() != null && !readable(session, row.knowledgeVersion(), TYPE))) {
             throw new NotFoundException();
         }
         if (!"OPEN".equals(row.status())) throw new ConflictException();
-        return row;
     }
 
     private UUID department(SessionContext session) {

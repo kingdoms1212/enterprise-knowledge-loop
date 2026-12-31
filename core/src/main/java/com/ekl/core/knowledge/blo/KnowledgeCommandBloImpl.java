@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.LockedVersion;
@@ -31,6 +32,7 @@ import com.ekl.core.knowledge.KnowledgeDraftEdit;
 import com.ekl.core.knowledge.KnowledgeRetirement;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.framework.util.Hashes;
+import com.ekl.common.support.CommandLock;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -59,13 +61,8 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
 
     @Override
     public CommandResult editDraft(SessionContext session, UUID id, UUID version, KnowledgeDraftEdit input) {
-        commands.lockWork(session.organizationId());
-        var row = dao.lock(session.organizationId(), id, version)
-                .orElseThrow(() -> new NotFoundException());
-        if (!auth.check(session, version, "KNOWLEDGE_VERSION", "WRITE").allowed()) {
-            throw new NotFoundException();
-        }
-        CommandRules.requireVersion(row.revision(), input.expectedVersion());
+        var row = commands.locked(session, CommandLock.WORK, () -> lockRow(session, id, version),
+                found -> requireAction(session, version, "WRITE"), LockedVersion::revision, input.expectedVersion());
         if (!"DRAFT".equals(row.state()) || (input.acl() != null && !input.acl().equals(row.acl()))) {
             throw new ConflictException();
         }
@@ -78,7 +75,6 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
     @Override
     public CommandResult addSource(SessionContext session, UUID id, UUID version,
                                    com.ekl.core.knowledge.KnowledgeSourceChange input) {
-        commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, input.expectedVersion());
         if (input.documentVersion() == null) throw new UnprocessableException();
         var locator = CommandRules.required(input.locator(), 2000);
@@ -99,7 +95,6 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
 
     @Override
     public CommandResult removeSource(SessionContext session, UUID id, UUID version, UUID source, Long expectedVersion) {
-        commands.lockWork(session.organizationId());
         var row = lockedDraft(session, id, version, expectedVersion);
         var document = dao.removeRelatedSource(version, source)
                 .orElseThrow(() -> new UnprocessableException());
@@ -109,23 +104,30 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         return new CommandResult(version, null, row.revision() + 1);
     }
 
-    private LockedVersion lockedDraft(com.ekl.framework.session.SessionContext session, UUID id, UUID version,
-                                                          Long expectedVersion) {
-        var row = dao.lock(session.organizationId(), id, version)
-                .orElseThrow(() -> new NotFoundException());
-        if (!auth.check(session, version, "KNOWLEDGE_VERSION", "WRITE").allowed()) {
-            throw new NotFoundException();
-        }
-        CommandRules.requireVersion(row.revision(), expectedVersion);
+    /** Work lock, the version row, write access, its version (CommandBlo.locked), and it is still a draft. */
+    private LockedVersion lockedDraft(SessionContext session, UUID id, UUID version, Long expectedVersion) {
+        var row = commands.locked(session, CommandLock.WORK, () -> lockRow(session, id, version),
+                found -> requireAction(session, version, "WRITE"), LockedVersion::revision, expectedVersion);
         if (!"DRAFT".equals(row.state())) throw new ConflictException();
         return row;
     }
 
+    private LockedVersion lockRow(SessionContext session, UUID id, UUID version) {
+        return dao.lock(session.organizationId(), id, version).orElseThrow(NotFoundException::new);
+    }
+
+    /** 404 when the session may not take the action on the knowledge version. */
+    private void requireAction(SessionContext session, UUID version, String action) {
+        if (!auth.check(session, version, "KNOWLEDGE_VERSION", action).allowed()) {
+            throw new NotFoundException();
+        }
+    }
+
     @Override
     public CommandResult retire(SessionContext session, UUID id, UUID version, KnowledgeRetirement input) {
+        // Not CommandBlo.locked: the permission decision (grant) is kept for the audit record below.
         commands.lockOrganization(session.organizationId());
-        var row = dao.lock(session.organizationId(), id, version)
-                .orElseThrow(() -> new NotFoundException());
+        var row = lockRow(session, id, version);
         var grant = auth.check(session, version, "KNOWLEDGE_VERSION", "RETIRE");
         if (!grant.allowed()) {
             throw new NotFoundException();

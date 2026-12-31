@@ -2,6 +2,7 @@
 // [S090] 2026-12-30 호출 방향(Service → BLO → DAO)과 Base 구조를 구조 시험으로 고정
 // [S092] 2026-12-30 다른 객체의 Service·BLO·DAO 인터페이스 안 타입 참조 금지(오가는 데이터는 모델 패키지 top-level record로)
 // [S099] 2027-01-01 업무층(service·blo·dao)은 HTTP 타입(ResponseStatusException·HttpStatus)을 쓰지 않고 업무 예외를 던짐
+// [S101] 2027-01-01 업무층(service·blo) 클래스는 상속 없이 인터페이스 구현과 조합으로(Base 상속은 DAO 같은 기술 공통층만)
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 package com.ekl.architecture;
 
@@ -202,6 +203,27 @@ class LayerRulesTest {
             }
         }
         check("http-in-business", found);
+    }
+
+    /**
+     * Business classes are built by implementing interfaces and composing injected ones, never by inheriting: a class
+     * in a service or blo package extends nothing (exceptions and the framework itself aside). Inheritance stays in the
+     * technical layer (the DAO base classes in com.ekl.framework.dao).
+     */
+    @Test
+    void businessClassesInheritNothing() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (!(inLayer(type, "service") || inLayer(type, "blo"))) continue;
+            if (type.getPackageName().startsWith("com.ekl.framework.")) continue;
+            if (type.isInterface() || type.isEnum() || type.isRecord() || type.isAnonymousClass()) continue;
+            if (type.isAssignableTo(Throwable.class)) continue;
+            var parent = type.getRawSuperclass();
+            if (parent.isPresent() && !parent.get().getName().equals("java.lang.Object")) {
+                found.add(outer(type) + " extends " + parent.get().getName().substring(parent.get().getName().lastIndexOf('.') + 1));
+            }
+        }
+        check("business-inheritance", found);
     }
 
     /** XxxDaoImpl and XxxDao, XxxBloImpl and XxxBlo, XxxServiceImpl and XxxService are one object. */

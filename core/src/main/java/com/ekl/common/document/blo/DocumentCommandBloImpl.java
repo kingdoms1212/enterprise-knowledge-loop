@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.common.document.blo;
 
 import com.ekl.common.document.LockedDocument;
@@ -35,6 +36,7 @@ import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.blob.BlobStore;
 import com.ekl.framework.util.Hashes;
+import com.ekl.common.support.CommandLock;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -124,10 +126,10 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
 
     @Override
     public CommandResult unpublish(SessionContext session, UUID id, UUID version, Long expectedVersion) {
-        commands.lockOrganization(session.organizationId());
-        var document = locked(session, id, "READ");
-        requirePublisher(session, document, id);
-        CommandRules.requireVersion(document.revision(), expectedVersion);
+        var document = commands.locked(session, CommandLock.ORGANIZATION, () -> lockRow(session, id), found -> {
+            requireAction(session, id, "READ");
+            requirePublisher(session, found, id);
+        }, LockedDocument::revision, expectedVersion);
         if (!dao.unpublish(id, version, document.revision())) {
             throw new ConflictException();
         }
@@ -139,12 +141,12 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
 
     @Override
     public CommandResult retire(SessionContext session, UUID id, DocumentChange.Retire input) {
-        commands.lockOrganization(session.organizationId());
-        var document = locked(session, id, "DOCUMENT_MANAGE");
-        if (!auth.hasRole(session, "DOCUMENT_MANAGE", document.department())) {
-            throw new ForbiddenException();
-        }
-        CommandRules.requireVersion(document.revision(), input.expectedVersion());
+        var document = commands.locked(session, CommandLock.ORGANIZATION, () -> lockRow(session, id), found -> {
+            requireAction(session, id, "DOCUMENT_MANAGE");
+            if (!auth.hasRole(session, "DOCUMENT_MANAGE", found.department())) {
+                throw new ForbiddenException();
+            }
+        }, LockedDocument::revision, input.expectedVersion());
         dao.retire(id, session.accountId(), CommandRules.required(input.reason(), 2000), document.revision());
         commands.bumpPolicyEpoch(session.organizationId());
         var job = commands.enqueue("DOCUMENT", id, document.revision() + 1, "IndexRetire", session.accountId(), null);
@@ -152,13 +154,21 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     }
 
     private LockedDocument locked(SessionContext session, UUID id, String action) {
-        var document = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new NotFoundException());
+        var document = lockRow(session, id);
+        requireAction(session, id, action);
+        return document;
+    }
+
+    private LockedDocument lockRow(SessionContext session, UUID id) {
+        return dao.lock(session.organizationId(), id).orElseThrow(NotFoundException::new);
+    }
+
+    /** 404 when the session may not take the action on the document (or only under emergency access). */
+    private void requireAction(SessionContext session, UUID id, String action) {
         var decision = auth.check(session, id, "DOCUMENT", action);
         if (!decision.allowed() || decision.emergency()) {
             throw new NotFoundException();
         }
-        return document;
     }
 
     private void requireUpload(SessionContext session, UUID department) {

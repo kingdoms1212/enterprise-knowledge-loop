@@ -10,6 +10,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.LockedIssue;
@@ -33,6 +34,7 @@ import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.common.support.CommandLock;
 import org.springframework.stereotype.Component;
 
 @Component
@@ -163,8 +165,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     @Override
     public CommandResult changeHandler(SessionContext session, UUID id, IssueChange.Handler input) {
-        var row = locked(session, id);
-        CommandRules.requireVersion(row.version(), input.expectedVersion());
+        var row = locked(session, id, input.expectedVersion());
         if ("CLOSED".equals(row.state())) throw new ConflictException();
         var reason = CommandRules.required(input.reason(), 2000);
         if (input.id() == null || !dao.handlerInDepartment(session.organizationId(), row.department(), input.id())) {
@@ -178,8 +179,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     @Override
     public CommandResult setKnowledge(SessionContext session, UUID id, IssueChange.KnowledgeSetting input) {
-        var row = locked(session, id);
-        CommandRules.requireVersion(row.version(), input.expectedVersion());
+        var row = locked(session, id, input.expectedVersion());
         if (input.enabled() == null) throw new UnprocessableException();
         if ("CLOSED".equals(row.state())) throw new ConflictException();
         if (input.enabled() == row.knowledgeRequested()) return new CommandResult(id, null, row.version());
@@ -189,8 +189,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     @Override
     public CommandResult decide(SessionContext session, UUID id, IssueChange.Decide input) {
-        var row = locked(session, id);
-        CommandRules.requireVersion(row.version(), input.expectedVersion());
+        var row = locked(session, id, input.expectedVersion());
         if ("CLOSED".equals(row.state())) {
             throw new ConflictException();
         }
@@ -285,14 +284,27 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     private LockedIssue locked(SessionContext session, UUID id) {
         commands.lockWork(session.organizationId());
-        var row = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new NotFoundException());
+        var row = lockRow(session, id);
+        requireDecidable(session, id, row);
+        return row;
+    }
+
+    /** Work lock, the issue row, decision access, then its version (CommandBlo.locked). */
+    private LockedIssue locked(SessionContext session, UUID id, Long expectedVersion) {
+        return commands.locked(session, CommandLock.WORK, () -> lockRow(session, id),
+                row -> requireDecidable(session, id, row), LockedIssue::version, expectedVersion);
+    }
+
+    private LockedIssue lockRow(SessionContext session, UUID id) {
+        return dao.lock(session.organizationId(), id).orElseThrow(NotFoundException::new);
+    }
+
+    private void requireDecidable(SessionContext session, UUID id, LockedIssue row) {
         if (row.department() == null) {
             if (!readable(session, id)) throw missing();
             throw new ConflictException();
         }
         requireDecisionAccess(session, id, row.department());
-        return row;
     }
 
     private void requireDecisionAccess(SessionContext session, UUID id, UUID department) {

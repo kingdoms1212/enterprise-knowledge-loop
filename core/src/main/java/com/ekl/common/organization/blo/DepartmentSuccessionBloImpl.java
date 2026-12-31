@@ -7,6 +7,7 @@
 // [S060] 2026-12-09 acl DAO·BLO 직접 호출을 AccessHandOverService로 바꿈 (모듈 경계)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.common.organization.blo;
 
 import com.ekl.common.acl.AclResource;
@@ -33,6 +34,7 @@ import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.common.support.CommandLock;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -181,10 +183,8 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     }
 
     private DepartmentSuccession.Event locked(SessionContext session, UUID id, Long version) {
-        commands.lockWork(session.organizationId());
-        var event = find(session, id);
-        CommandRules.requireVersion(event.version(), version);
-        return event;
+        return commands.locked(session, CommandLock.WORK, () -> find(session, id), event -> {
+        }, DepartmentSuccession.Event::version, version);
     }
 
     private void orgAudit(SessionContext session, UUID event, String action) {

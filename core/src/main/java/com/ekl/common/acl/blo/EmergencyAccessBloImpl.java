@@ -3,6 +3,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -38,6 +39,7 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.common.support.CommandLock;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
@@ -131,8 +133,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     @Override
     public CommandResult decide(SessionContext session, UUID id, EmergencyAccess.Decision input) {
         if (!auth.hasRole(session, APPROVE, null)) throw forbidden();
-        commands.lockOrganization(session.organizationId());
-        var grant = open(session, id, input == null ? null : input.expectedVersion(), "REQUESTED");
+        var grant = open(session, CommandLock.ORGANIZATION, id, input == null ? null : input.expectedVersion(), "REQUESTED");
         var person = policies.person(session.organizationId(), session.accountId()).orElseThrow(this::forbidden);
         if (grant.requester().equals(session.accountId()) || policies.authorIsPerson(grant.requester(), person)) {
             throw forbidden();
@@ -163,8 +164,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
 
     @Override
     public CommandResult revoke(SessionContext session, UUID id, EmergencyAccess.Close input) {
-        commands.lockOrganization(session.organizationId());
-        var grant = open(session, id, input == null ? null : input.expectedVersion(), "APPROVED");
+        var grant = open(session, CommandLock.ORGANIZATION, id, input == null ? null : input.expectedVersion(), "APPROVED");
         if (!grant.requester().equals(session.accountId()) && !auth.hasRole(session, APPROVE, null)) throw forbidden();
         var reason = CommandRules.required(input.reason(), 2000);
         var resource = lockedDocument(session, grant.resource());
@@ -188,8 +188,7 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
 
     @Override
     public CommandResult cancel(SessionContext session, UUID id, EmergencyAccess.Close input) {
-        commands.lockWork(session.organizationId());
-        var grant = open(session, id, input == null ? null : input.expectedVersion(), "REQUESTED");
+        var grant = open(session, CommandLock.WORK, id, input == null ? null : input.expectedVersion(), "REQUESTED");
         if (!grant.requester().equals(session.accountId())) throw forbidden();
         dao.cancel(grant);
         emergencyAudit(session.organizationId(), session.accountId(), grant.resource(), grant.resourceType(),
@@ -211,11 +210,13 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
                 .after("emergency_grant_id", grant, "notify_department_id", department));
     }
 
-    private EmergencyAccessGrantDetail open(SessionContext session, UUID id, Long expected, String state) {
-        var grant = dao.lock(session.organizationId(), id).orElseThrow(this::missing);
-        boolean visible = grant.requester().equals(session.accountId()) || auth.hasRole(session, APPROVE, null);
-        if (!visible) throw missing();
-        CommandRules.requireVersion(grant.rowVersion(), expected);
+    private EmergencyAccessGrantDetail open(SessionContext session, CommandLock lock, UUID id, Long expected,
+                                            String state) {
+        var grant = commands.locked(session, lock, () -> dao.lock(session.organizationId(), id)
+                .orElseThrow(this::missing), found -> {
+            boolean visible = found.requester().equals(session.accountId()) || auth.hasRole(session, APPROVE, null);
+            if (!visible) throw missing();
+        }, EmergencyAccessGrantDetail::rowVersion, expected);
         if (!state.equals(grant.state())) throw conflict();
         return grant;
     }

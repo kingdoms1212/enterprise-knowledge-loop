@@ -4,6 +4,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -19,6 +20,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import com.ekl.common.acl.PolicyChangeProposal;
 import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.PolicyChange;
 import com.ekl.common.acl.PolicyChange.Rule;
@@ -43,6 +45,7 @@ import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.common.support.CommandLock;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -115,10 +118,8 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
 
     @Override
     public PolicyChange.Result apply(SessionContext session, String kind, UUID id, PolicyChange.Apply request) {
-        commands.lockOrganization(session.organizationId());
-        var resource = resource(session, kind, id);
-        requireEdit(session, resource);
-        CommandRules.requireVersion(resource.revision(), request.version());
+        var resource = commands.locked(session, CommandLock.ORGANIZATION, () -> resource(session, kind, id),
+                found -> requireEdit(session, found), PolicyChangeResource::revision, request.version());
         var plan = editPlan(resource, request.edit());
         var reason = CommandRules.required(request.reason(), 2000);
         if (!plan.hash().equals(request.previewHash())) throw conflict();
@@ -132,11 +133,12 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
 
     @Override
     public PolicyChange.Result move(SessionContext session, String kind, UUID id, PolicyChange.Move request) {
-        commands.lockOrganization(session.organizationId());
-        var resource = resource(session, kind, id);
-        if (!canMove(session, resource)) throw missing();
-        if (request.folder() != null && !canMove(session, resource(session, "document-folders", request.folder()))) throw missing();
-        CommandRules.requireVersion(resource.rowVersion(), request.version());
+        var resource = commands.locked(session, CommandLock.ORGANIZATION, () -> resource(session, kind, id), found -> {
+            if (!canMove(session, found)) throw missing();
+            if (request.folder() != null && !canMove(session, resource(session, "document-folders", request.folder()))) {
+                throw missing();
+            }
+        }, PolicyChangeResource::rowVersion, request.version());
         var reason = CommandRules.required(request.reason(), 2000);
         var plan = movePlan(resource, request);
         if ("EXPAND".equals(plan.direction())) {
@@ -154,9 +156,9 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     @Override
     public PolicyChange.Pending decide(SessionContext session, UUID id, PolicyChange.Decision input) {
         policyManager(session);
-        commands.lockOrganization(session.organizationId());
-        var proposal = dao.lockProposal(session.organizationId(), id).orElseThrow(this::missing);
-        CommandRules.requireVersion(proposal.version(), input.version());
+        var proposal = commands.locked(session, CommandLock.ORGANIZATION,
+                () -> dao.lockProposal(session.organizationId(), id).orElseThrow(this::missing), found -> {
+                }, PolicyChangeProposal::version, input.version());
         if (!"PENDING".equals(proposal.state())) throw conflict();
         var approver = registrationUser(session);
         if (queries.authorIsPerson(proposal.author(), approver)) throw new ForbiddenException();
