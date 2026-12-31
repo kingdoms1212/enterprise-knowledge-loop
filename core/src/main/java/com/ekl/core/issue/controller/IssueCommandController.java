@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S011] 2026-11-29 종결 전 AI 지식화 설정과 종결 후 자동 초안
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
 package com.ekl.core.issue.controller;
 
 import java.util.LinkedHashMap;
@@ -10,7 +11,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.service.IssueCommandService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -37,14 +37,15 @@ class IssueCommandController {
 
     @GetMapping("/{id}/handler")
     @PreAuthorize("isAuthenticated()")
-    public IssueChange.HandlerOptions handlers(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
-        return cases.handlerOptions(RequestActor.from(request, auth), id);
+    public IssueChangeHandlerOptionsResponse handlers(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
+        return IssueConverter.response(cases.handlerOptions(RequestActor.from(request, auth), id));
     }
 
     @PostMapping("/{id}/handler")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> changeHandler(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                             @RequestBody IssueChange.Handler input) {
+                                             @RequestBody IssueChangeHandlerRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = cases.changeHandler(RequestActor.from(request, auth), id, input);
         return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
     }
@@ -52,7 +53,8 @@ class IssueCommandController {
     @PutMapping("/{id}/knowledge-setting")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> setKnowledge(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                            @RequestBody IssueChange.KnowledgeSetting input) {
+                                            @RequestBody IssueChangeKnowledgeSettingRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = cases.setKnowledge(RequestActor.from(request, auth), id, input);
         return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
     }
@@ -61,7 +63,8 @@ class IssueCommandController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> decide(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                      @RequestBody IssueChange.Decide input) {
+                                      @RequestBody IssueChangeDecideRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = cases.decide(RequestActor.from(request, auth), id, input);
         return Map.of("decision_id", result.id(), "row_version", result.rowVersion());
     }
@@ -70,7 +73,8 @@ class IssueCommandController {
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> close(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
                                      @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                                     @RequestBody IssueChange.Close input) {
+                                     @RequestBody IssueChangeCloseRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = cases.close(RequestActor.from(request, auth), id, key, input);
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("issue_id", result.id());
@@ -85,14 +89,16 @@ class IssueCommandController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> link(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                    @RequestBody IssueChange.Link input) {
+                                    @RequestBody IssueChangeLinkRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         return Map.of("link_id", cases.addLink(RequestActor.from(request, auth), id, input).id());
     }
 
     @PostMapping("/{id}/links/{link}/remove")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> unlink(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                      @PathVariable("link") UUID link, @RequestBody IssueChange.LinkRemoval input) {
+                                      @PathVariable("link") UUID link, @RequestBody IssueChangeLinkRemovalRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         return Map.of("link_id", cases.removeLink(RequestActor.from(request, auth), id, link, input).id());
     }
 
@@ -100,7 +106,8 @@ class IssueCommandController {
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> duplicate(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
                                          @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                                         @RequestBody IssueChange.Duplicate input) {
+                                         @RequestBody IssueChangeDuplicateRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = cases.closeDuplicate(RequestActor.from(request, auth), id, key, input);
         return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
     }

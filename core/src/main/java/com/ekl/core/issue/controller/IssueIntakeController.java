@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
 package com.ekl.core.issue.controller;
 
 import java.io.IOException;
@@ -11,7 +12,6 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.issue.IntakeChange;
 import com.ekl.core.issue.service.IssueIntakeService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -43,7 +43,8 @@ class IssueIntakeController {
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> intake(HttpServletRequest request, Authentication auth,
                                       @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                                      @RequestBody IntakeChange.Intake input) {
+                                      @RequestBody IntakeChangeIntakeRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = voices.intake(RequestActor.from(request, auth), key, input);
         return Map.of("issue_id", result.id(), "job_id", result.jobId(), "row_version", result.rowVersion());
     }
@@ -51,7 +52,7 @@ class IssueIntakeController {
     @PostMapping(path = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("isAuthenticated()")
-    public IntakeChange.ImportResult importCsv(HttpServletRequest request, Authentication auth,
+    public IntakeChangeImportResultResponse importCsv(HttpServletRequest request, Authentication auth,
                                           @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                           @RequestParam("file") MultipartFile file,
                                           @RequestParam(value = "department_id", required = false) UUID department) {
@@ -62,14 +63,15 @@ class IssueIntakeController {
         } catch (IOException failure) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        return voices.importCsv(RequestActor.from(request, auth), key, department, csv);
+        return IssueConverter.response(voices.importCsv(RequestActor.from(request, auth), key, department, csv));
     }
 
     @PostMapping("/{id}/triage")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> triage(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
                                       @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                                      @RequestBody IntakeChange.Triage input) {
+                                      @RequestBody IntakeChangeTriageRequest inputRequest) {
+        var input = IssueConverter.model(inputRequest);
         var result = voices.triage(RequestActor.from(request, auth), id, key, input);
         return Map.of("issue_id", result.id(), "row_version", result.rowVersion());
     }
