@@ -7,6 +7,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
@@ -14,6 +15,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.AuthorizedPage;
 import com.ekl.framework.page.CursorPage;
@@ -21,9 +23,7 @@ import com.ekl.common.audit.ResourceAccessAudit;
 import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.knowledge.KnowledgeWorkspace;
 import com.ekl.core.knowledge.dao.KnowledgeWorkspaceDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
@@ -78,7 +78,7 @@ class KnowledgeWorkspaceBloImpl implements KnowledgeWorkspaceBlo {
         audit.recordAccess(new ResourceAccessAudit(session, access.personId(), version, TYPE,
                 "READ", stored != null, reason, scope == null ? null : scope.policyRevision()));
         if (stored == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         boolean edit = "DRAFT".equals(stored.version().state()) && authorization.check(session, version, TYPE, "WRITE").allowed();
         boolean submit = "DRAFT".equals(stored.version().state()) && session.accountId().equals(stored.author())

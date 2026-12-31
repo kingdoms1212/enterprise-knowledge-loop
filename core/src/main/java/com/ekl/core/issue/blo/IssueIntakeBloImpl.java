@@ -7,6 +7,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.blo;
 
 import java.nio.charset.StandardCharsets;
@@ -16,6 +17,10 @@ import java.util.UUID;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -28,9 +33,7 @@ import com.ekl.common.document.dao.BlobDao;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.issue.dao.IssueIntakeDao;
 import com.ekl.framework.util.Hashes;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class IssueIntakeBloImpl implements IssueIntakeBlo {
@@ -60,7 +63,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     public CommandResult intake(SessionContext session, String key, IntakeChange.Intake input) {
         var channel = input.channel() == null ? "MANUAL" : input.channel();
         if (!("MANUAL".equals(channel) || "INTERNAL_MANUAL".equals(channel))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var department = authorizeIntake(session, input.departmentId(), "VOICE_INTAKE_CREATE");
         return intake(session, key, input, channel, department, false);
@@ -92,14 +95,14 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
         var title = CommandRules.required(input.title(), 255);
         CommandRules.required(input.body(), 100_000);
         if (input.receivedAt() == null || input.body().indexOf(0) >= 0 || title.indexOf(0) >= 0) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var product = CommandRules.required(input.productCode(), 120);
         var urgency = input.urgency() == null ? null : CommandRules.required(input.urgency(), 60);
         var originalExternalId = input.externalId() == null ? null : CommandRules.required(input.externalId(), 255);
         var externalId = originalExternalId == null ? null : session.organizationId() + "/" + originalExternalId;
         if (input.customerId() != null && !dao.validCustomer(session.organizationId(), input.customerId())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var raw = input.body().getBytes(StandardCharsets.UTF_8);
         var date = input.receivedAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDate();
@@ -109,7 +112,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
         java.util.function.Supplier<CommandResult> register = () -> {
             if (dao.duplicate(session.organizationId(), fingerprint, channel, externalId).isPresent()) {
                 if ("CSV".equals(channel)) return null;
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
             var id = UUID.randomUUID();
             policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), id, "ISSUE",
@@ -131,13 +134,13 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
 
     private UUID authorizeIntake(SessionContext session, UUID requested, String role) {
         if (!auth.hasRole(session, role, null)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         commands.lockWork(session.organizationId());
         var department = requested == null ? dao.primaryDepartment(session)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT)) : requested;
+                .orElseThrow(() -> new UnprocessableException()) : requested;
         if (!auth.hasRole(session, role, department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         return department;
     }
@@ -145,31 +148,31 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     @Override
     public CommandResult triage(SessionContext session, UUID id, String key, IntakeChange.Triage input) {
         if (!auth.hasRole(session, "VOICE_TRIAGE", null)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         if (input.department() == null || input.handler() == null
                 || (input.relatedDepartments() != null && !input.relatedDepartments().isEmpty())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var type = CommandRules.required(input.type(), 120);
         var urgency = CommandRules.required(input.urgency(), 60);
         var reason = input.overrideReason() == null ? null : CommandRules.required(input.overrideReason(), 2000);
         commands.lockOrganization(session.organizationId());
         var issue = issueRows.lockVoice(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var access = auth.checkRead(session, id, "ISSUE");
         if (!access.allowed() || access.emergency()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         var hash = CommandRules.digest(type, urgency, input.department(), input.handler(), reason, input.expectedVersion());
         return commands.once(session, "POST /issues/" + id + "/triage", key, hash, 200, () -> {
             CommandRules.requireVersion(issue.version(), input.expectedVersion());
             if (!"ANALYZED".equals(issue.status()) && !"ANALYSIS_FAILED".equals(issue.status())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
             if (reason == null && (changed(issue.proposedType(), type) || changed(issue.proposedUrgency(), urgency)
                     || changed(issue.proposedDepartment(), input.department().toString()))) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                throw new UnprocessableException();
             }
             var version = issues.confirmTriage(session, new TriagedIssue(id, input.department(), input.handler(),
                     issue.received(), issue.classification(), type, urgency, reason, issue.version()), issue.status());

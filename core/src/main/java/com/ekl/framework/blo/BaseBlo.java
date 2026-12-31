@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조: 기본 조회와 명령 뼈대(조직 잠금 → 행 잠금 → 권한 → 버전 → 본 작업)
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.framework.blo;
 
 import java.util.List;
@@ -12,9 +13,8 @@ import com.ekl.framework.dao.Query;
 import com.ekl.framework.dao.ReadAccess;
 import com.ekl.framework.dao.ReadScope;
 import com.ekl.framework.dao.TableDao;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The base of a BLO over one table. Reads go through the DAO's permission-bound base queries. A command runs in the
@@ -98,7 +98,7 @@ public abstract class BaseBlo<T extends Record> implements ReadableBlo<T> {
             commands.lockWork(session.organizationId());
         }
         var row = dao.lockForUpdate(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         requireAccess(session, row);
         if (expectedVersion != null) {
             CommandRules.requireVersion(dao.versionOf(row), expectedVersion);

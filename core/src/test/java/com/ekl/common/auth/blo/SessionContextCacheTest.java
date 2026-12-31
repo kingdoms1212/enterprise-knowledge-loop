@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
+// [S099] 2027-01-01 업무 예외 타입으로 확인
 package com.ekl.common.auth.blo;
 
 import com.ekl.common.auth.AccountCredential;
@@ -22,7 +23,7 @@ import com.ekl.framework.session.SessionStore;
 import com.ekl.framework.session.StoredSessionContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.server.ResponseStatusException;
+import com.ekl.framework.exception.UnauthorizedException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -83,7 +84,7 @@ class SessionContextCacheTest {
         assertThat(database.checks.get()).isEqualTo(afterSignIn + 2);
 
         database.accountValid = false;
-        assertThatThrownBy(() -> login.current("s1", ACCOUNT)).isInstanceOf(ResponseStatusException.class)
+        assertThatThrownBy(() -> login.current("s1", ACCOUNT)).isInstanceOf(UnauthorizedException.class)
                 .hasMessageContaining("401");
         assertThat(sessions.contexts).doesNotContainKey("s1");
         // The context is gone: later requests are refused without asking the database again.

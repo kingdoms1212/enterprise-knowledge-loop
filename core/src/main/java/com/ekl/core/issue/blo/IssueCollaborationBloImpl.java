@@ -4,6 +4,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.LockedIssue;
@@ -13,6 +14,11 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -21,9 +27,7 @@ import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.IssueCollaboration;
 import com.ekl.core.issue.dao.IssueCollaborationDao;
 import com.ekl.core.issue.dao.IssueDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class IssueCollaborationBloImpl implements IssueCollaborationBlo {
@@ -65,7 +69,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         commands.lockWork(session.organizationId());
         var row = cases.lock(session.organizationId(), issueId).orElseThrow(this::notFound);
         requirePrimaryRead(session, issueId, row.department());
-        if (!mayManage(session, issueId, row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!mayManage(session, issueId, row.department())) throw new ForbiddenException();
         var note = CommandRules.required(input.note(), 4000);
         var type = CommandRules.required(input.type(), 20);
         if (!TASK_TYPES.contains(type) || input.department() == null) throw invalid();
@@ -92,7 +96,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         boolean fromPrimary = "cancel".equals(command) || "request".equals(command);
         if (fromPrimary) {
             requirePrimaryRead(session, task.issueId(), row.department());
-            if (!mayManage(session, task.issueId(), row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (!mayManage(session, task.issueId(), row.department())) throw new ForbiddenException();
         } else {
             requireTargetWrite(session, task);
         }
@@ -178,7 +182,7 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
 
     private void requireTargetWrite(SessionContext session, IssueCollaboration.Task task) {
         if (!targetAccess(session, task, "READ")) throw notFound();
-        if (!targetAccess(session, task, "COMMENT")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!targetAccess(session, task, "COMMENT")) throw new ForbiddenException();
     }
 
     private boolean targetAccess(SessionContext session, IssueCollaboration.Task task, String action) {
@@ -227,16 +231,16 @@ class IssueCollaborationBloImpl implements IssueCollaborationBlo {
         if ("CLOSED".equals(row.state())) throw conflict();
     }
 
-    private ResponseStatusException notFound() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND);
+    private BusinessException notFound() {
+        return new NotFoundException();
     }
 
-    private ResponseStatusException conflict() {
-        return new ResponseStatusException(HttpStatus.CONFLICT);
+    private BusinessException conflict() {
+        return new ConflictException();
     }
 
-    private ResponseStatusException invalid() {
-        return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+    private BusinessException invalid() {
+        return new UnprocessableException();
     }
 
     private record Work(SessionContext session, IssueCollaboration.Task task, LockedIssue row) {}

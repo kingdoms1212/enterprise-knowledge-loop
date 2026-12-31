@@ -4,17 +4,20 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 중복 방지 키와 권한 세대 표의 유일한 쓰기 DAO, 작업 대기열 넣기는 OutboxDao로
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.support.dao;
 
 import java.sql.SQLException;
 import java.util.UUID;
 
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.UnavailableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.HttpStatus;
 import java.util.Optional;
 
 import com.ekl.common.support.IdempotencyKey;
@@ -26,7 +29,6 @@ import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import org.springframework.web.server.ResponseStatusException;
 
 @Repository
 /**
@@ -75,8 +77,8 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
                     || !"55P03".equals(cause.getSQLState())) {
                 throw error;
             }
-            var failure = new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-            failure.getBody().setProperty("code", "ORGANIZATION_BUSY");
+            var failure = new UnavailableException();
+            failure.code(ErrorCode.ORGANIZATION_BUSY);
             throw failure;
         }
         jdbc.sql("select set_config('lock_timeout', :timeout, true)").param("timeout", previous)
@@ -119,7 +121,7 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
                 .param("key", key).param("hash", hash)
                 .query((row, index) -> new CommandResult(row.getObject("id", UUID.class),
                         row.getObject("job_id", UUID.class), row.getObject("row_version", Long.class)))
-                .optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                .optional().orElseThrow(() -> new ConflictException());
     }
 
     @Override

@@ -2,6 +2,7 @@
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
@@ -15,12 +16,12 @@ import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.KnowledgeRevisionDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Design 6.3.1: published knowledge is never edited in place. A revision is a new DRAFT version of the same knowledge
@@ -53,10 +54,10 @@ class KnowledgeRevisionBloImpl implements KnowledgeRevisionBlo {
     @Override
     public NewKnowledge.Created revise(SessionContext session, UUID knowledge, UUID version) {
         var published = this.knowledge.lockActivePublished(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var read = auth.checkRead(session, version, TYPE);
-        if (!read.allowed() || read.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (!mayRevise(session, version, published.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!read.allowed() || read.emergency()) throw new NotFoundException();
+        if (!mayRevise(session, version, published.department())) throw new ForbiddenException();
         var open = dao.openVersion(knowledge);
         if (open.isPresent()) return new NewKnowledge.Created(knowledge, open.get());
         var revision = UUID.randomUUID();

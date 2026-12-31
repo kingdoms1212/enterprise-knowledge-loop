@@ -3,6 +3,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.folder.blo;
 
 import com.ekl.common.folder.LockedFolder;
@@ -11,6 +12,10 @@ import java.util.UUID;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.folder.FolderChange;
 import com.ekl.common.acl.dao.AclDao;
@@ -19,9 +24,7 @@ import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class FolderCommandBloImpl implements FolderCommandBlo {
@@ -44,7 +47,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
     public CommandResult create(SessionContext session, String key, FolderChange.Create input) {
         var name = CommandRules.required(input.name(), 255);
         if (input.department() == null || (input.parent() != null && input.classification() != null)) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         requireManager(session, input.department());
         commands.lockWork(session.organizationId());
@@ -59,7 +62,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
                     try {
                         dao.add(session.organizationId(), id, input.department(), input.parent(), name, session.accountId());
                     } catch (DuplicateKeyException exception) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new ConflictException();
                     }
                     return new CommandResult(id, null, 0L);
                 });
@@ -74,7 +77,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
             dao.rename(id, CommandRules.required(input.name(), 255));
             policyRows.touch(id, folder.version());
         } catch (DuplicateKeyException exception) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         return new CommandResult(id, null, folder.version() + 1);
     }
@@ -84,16 +87,16 @@ class FolderCommandBloImpl implements FolderCommandBlo {
         commands.lockOrganization(session.organizationId());
         findManagedFolder(session, id);
         if (!dao.archiveEmpty(id, session.accountId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         commands.bumpPolicyEpoch(session.organizationId());
     }
 
     private LockedFolder findManagedFolder(SessionContext session, UUID id) {
         var folder = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         if (!auth.check(session, id, "FOLDER", "DOCUMENT_MANAGE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         requireManager(session, folder.department());
         return folder;
@@ -101,7 +104,7 @@ class FolderCommandBloImpl implements FolderCommandBlo {
 
     private void requireManager(SessionContext session, UUID department) {
         if (!auth.hasRole(session, "DOCUMENT_MANAGE", department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
     }
 }

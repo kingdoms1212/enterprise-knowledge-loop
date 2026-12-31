@@ -3,6 +3,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.controller;
 
 import java.io.IOException;
@@ -11,6 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 
+import com.ekl.framework.exception.TooLargeException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.core.issue.service.IssueIntakeService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/issues")
@@ -56,12 +58,12 @@ class IssueIntakeController {
                                           @RequestHeader(value = "Idempotency-Key", required = false) String key,
                                           @RequestParam("file") MultipartFile file,
                                           @RequestParam(value = "department_id", required = false) UUID department) {
-        if (file.getSize() > 512 * 1024) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+        if (file.getSize() > 512 * 1024) throw new TooLargeException();
         String csv;
         try {
             csv = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(file.getBytes())).toString();
         } catch (IOException failure) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         return IssueConverter.response(voices.importCsv(RequestActor.from(request, auth), key, department, csv));
     }

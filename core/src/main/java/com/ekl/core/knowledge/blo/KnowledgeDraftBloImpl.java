@@ -7,6 +7,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.SourcePolicy;
@@ -23,6 +24,9 @@ import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -30,9 +34,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
 import com.ekl.framework.util.Hashes;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
@@ -62,14 +64,14 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
     @Override
     public NewKnowledge.Created create(SessionContext session, String key, NewKnowledge input) {
         if (!auth.hasRole(session, "CREATE", null)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         var title = CommandRules.required(input.title(), 255);
         var body = CommandRules.required(input.body(), 100_000);
         var kind = input.kind() == null ? "REFERENCE" : input.kind();
         if (!KINDS.contains(kind) || input.sources() == null || input.sources().isEmpty()
                 || input.sources().size() > 30) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var sources = normalizeSources(input.sources());
         commands.lockWork(session.organizationId());
@@ -78,10 +80,10 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
         var highestClassification = 0;
         for (var source : sources) {
             var policy = dao.lockSource(session.organizationId(), source)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                    .orElseThrow(() -> new NotFoundException());
             var access = auth.checkRead(session, policy.resourceId(), policy.type());
             if (!access.allowed() || access.emergency()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                throw new NotFoundException();
             }
             sourcePolicies.put(source, policy);
             highestClassification = Math.max(highestClassification, policy.classification());
@@ -90,15 +92,15 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             }
         }
         if (departments.size() != 1 || departments.contains(null)) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var department = departments.iterator().next();
         if (!auth.hasRole(session, "CREATE", department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         var level = input.classification() == null ? highestClassification : input.classification();
         if (level < highestClassification || level > 3) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var sourceHash = CommandRules.digest(sources.stream().map(source -> CommandRules.digest(source.role(),
                 source.document(), source.issueId(), source.outcome(), source.locator())).toArray());
@@ -109,7 +111,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
             policies.register(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), version,
                     "KNOWLEDGE_VERSION", department, level, null));
             if (!dao.matchesRequestedPolicy(version, input.acl(), input.sharing())) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                throw new UnprocessableException();
             }
             var normalized = new NewKnowledge(title, kind, body, sources, level, input.acl(), input.sharing());
             this.knowledge.createDraft(session, knowledge, version, normalized,
@@ -137,7 +139,7 @@ class KnowledgeDraftBloImpl implements KnowledgeDraftBlo {
                     || (source.document() == null && (source.issueId() == null || source.outcome() == null))
                     || (source.document() != null && (source.issueId() != null || source.outcome() != null))
                     || !identities.add(source.document() == null ? source.outcome() : source.document())) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                throw new UnprocessableException();
             }
             return new NewKnowledge.Source(source.role(), source.document(), source.issueId(), source.outcome(),
                     CommandRules.required(source.locator(), 2000));

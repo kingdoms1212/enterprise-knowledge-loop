@@ -6,6 +6,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S060] 2026-12-09 acl DAO·BLO 직접 호출을 AccessHandOverService로 바꿈 (모듈 경계)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.organization.blo;
 
 import com.ekl.common.acl.AclResource;
@@ -15,6 +16,11 @@ import java.util.UUID;
 
 import com.ekl.common.acl.blo.AccessHandOverBlo;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.organization.DepartmentSuccession;
 import com.ekl.common.organization.dao.DepartmentSuccessionDao;
@@ -28,9 +34,7 @@ import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
@@ -198,8 +202,8 @@ class DepartmentSuccessionBloImpl implements DepartmentSuccessionBlo {
     private boolean manages(SessionContext session) { return auth.hasRole(session, "MANAGE_IDENTITY", null); }
     private boolean policyManager(SessionContext session) { return auth.hasRole(session, "MANAGE_POLICY", null); }
 
-    private ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT); }
-    private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT); }
-    private ResponseStatusException forbidden() { return new ResponseStatusException(HttpStatus.FORBIDDEN); }
-    private ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
+    private BusinessException invalid() { return new UnprocessableException(); }
+    private BusinessException conflict() { return new ConflictException(); }
+    private BusinessException forbidden() { return new ForbiddenException(); }
+    private BusinessException missing() { return new NotFoundException(); }
 }

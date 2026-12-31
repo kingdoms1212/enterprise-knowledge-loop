@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.blo;
 
 import java.time.OffsetDateTime;
@@ -10,8 +11,8 @@ import java.util.List;
 import java.util.UUID;
 
 import com.ekl.core.issue.IntakeChange;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.UnprocessableException;
 
 final class IssueCsv {
     private static final List<String> REQUIRED = List.of("title", "body", "product_code", "received_at");
@@ -103,7 +104,7 @@ final class IssueCsv {
         return value.isBlank() ? null : value;
     }
 
-    private static ResponseStatusException invalid() {
-        return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+    private static BusinessException invalid() {
+        return new UnprocessableException();
     }
 }

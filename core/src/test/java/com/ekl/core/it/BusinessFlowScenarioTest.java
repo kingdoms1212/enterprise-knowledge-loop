@@ -34,6 +34,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
 // [S082] 2026-12-30 문서 성격 제안과 사람 확정
+// [S099] 2027-01-01 업무 예외 타입으로 확인
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceSearchScope;
@@ -236,7 +237,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             assertThat(logs.messages).anyMatch(line -> line.contains("method=authenticate outcome=SUCCESS")
                     && line.contains("duration_ms="));
             assertThat(logs.messages).anyMatch(line -> line.contains("method=authenticate outcome=FAILURE")
-                    && line.contains("error_type=ResponseStatusException"));
+                    && line.contains("error_type=UnauthorizedException"));
             assertThat(logs.messages).anyMatch(line ->
                     line.contains("service=DocumentServiceImpl method=findReadable outcome=SUCCESS"));
             assertThat(logs.messages).noneMatch(line -> line.contains(password)

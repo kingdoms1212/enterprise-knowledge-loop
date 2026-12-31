@@ -2,6 +2,7 @@
 // [S069] 2026-12-26 모델 호출(임베딩·형태소·재정렬·생성) 동안 DB 트랜잭션이 열려 있지 않은지 확인
 // [S074] 2026-12-28 질의 횟수 제한: 버킷이 비면 DB·모델에 닿기 전에 429
 // [S090] 2026-12-30 시작 단계가 질문 확인(open)과 시작(start)으로 나뉘어도 모델 호출 동안 트랜잭션이 없음을 확인
+// [S099] 2027-01-01 업무 예외 타입으로 확인
 package com.ekl.core.retrieval.service;
 
 import com.ekl.core.retrieval.blo.DocumentQueryFlow;
@@ -63,9 +64,9 @@ class QueryTransactionsTest {
             failure = limited;
         }
         assertThat(failure).isNotNull();
-        assertThat(failure.getStatusCode().value()).isEqualTo(429);
-        assertThat(failure.getHeaders().getFirst("Retry-After")).isEqualTo("7");
-        assertThat(failure.getBody().getProperties()).containsEntry("code", "QUERY_RATE_LIMITED");
+        assertThat(failure.status()).isEqualTo(429);
+        assertThat(failure.headers().get("Retry-After")).isEqualTo("7");
+        assertThat(failure.properties()).containsEntry("code", "QUERY_RATE_LIMITED");
         assertThat(blo.calls).isEmpty();
     }
     @Test

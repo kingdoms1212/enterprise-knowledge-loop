@@ -3,6 +3,7 @@
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 // [S090] 2026-12-30 현재 세션 꺼내기를 LoginBlo에서 framework/session으로 옮김: Service 입구에서 한 번 부름
 // [S098] 2027-01-01 CurrentSession 인터페이스의 구현으로: 세션 저장소(Redis)에서 꺼냄, 동작 그대로
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.framework.session;
 
 import java.time.Duration;
@@ -10,11 +11,12 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.UnauthorizedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.convert.DurationStyle;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** {@link CurrentSession} over the session store (Redis in operation). */
 @Component
@@ -37,7 +39,7 @@ class StoredCurrentSession implements CurrentSession {
     @Override
     public SessionContext current(String sessionId, UUID accountId) {
         var stored = sessions.find(sessionId).filter(context -> context.accountId().equals(accountId))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new UnauthorizedException());
         var now = Instant.now();
         boolean stale = Instant.EPOCH.equals(stored.checkedAt());
         boolean due = recheck != null && !stored.checkedAt().plus(recheck).isAfter(now);
@@ -47,7 +49,7 @@ class StoredCurrentSession implements CurrentSession {
         var valid = validator.validContext(accountId, stored.employmentId(), stored.authVersion(), stored.assignmentId());
         if (valid.isEmpty()) {
             sessions.clear(sessionId);
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            throw new UnauthorizedException();
         }
         var checked = stored.checked(valid.get(), now);
         sessions.save(sessionId, checked);
@@ -60,8 +62,8 @@ class StoredCurrentSession implements CurrentSession {
         var entry = actor.context();
         if (entry != null && (entry.contextRevision() != current.contextRevision()
                 || !Objects.equals(entry.assignmentId(), current.assignmentId()))) {
-            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
-            failure.getBody().setProperty("code", "ASSIGNMENT_CHANGED");
+            var failure = new ConflictException();
+            failure.code(ErrorCode.ASSIGNMENT_CHANGED);
             throw failure;
         }
         return current;

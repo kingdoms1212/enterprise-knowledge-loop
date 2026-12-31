@@ -4,6 +4,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.KnowledgeFollowUpRow;
@@ -16,6 +17,10 @@ import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -23,9 +28,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.KnowledgeFollowUp;
 import com.ekl.core.knowledge.dao.KnowledgeFollowUpDao;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Design 3.6 and 4.4.1: knowledge candidates are found by a periodic job (never on screen open), shown only to people
@@ -111,17 +114,17 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
         if (row.knowledgeVersion() != null) {
             var knowledge = dao.candidateKnowledge(row.knowledgeVersion())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                    .orElseThrow(() -> new NotFoundException());
             var revision = revisions.revise(session, knowledge.knowledgeId(), knowledge.versionId());
             dao.promoteRevision(id, row.rowVersion(), revision.versionId());
             return new KnowledgeFollowUp.Promoted(null, revision.knowledgeId(), revision.versionId(), row.rowVersion() + 1);
         }
         if (!auth.hasRole(session, "DECIDE", row.department()) || !auth.hasRole(session, "CREATE", row.department())
                 || input.issueId() == null || !auth.check(session, input.issueId(), "ISSUE", "DECIDE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         if (dao.candidateIssues(id).stream().noneMatch(item -> item.id().equals(input.issueId()))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         dao.promote(id, row.rowVersion(), input.issueId());
         return new KnowledgeFollowUp.Promoted(input.issueId(), null, null, row.rowVersion() + 1);
@@ -132,7 +135,7 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
         commands.lockWork(session.organizationId());
         var row = visibleCandidate(session, id);
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
-        if (!auth.hasRole(session, "DECIDE", row.department())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "DECIDE", row.department())) throw new ForbiddenException();
         dao.dismiss(id, row.rowVersion(), CommandRules.required(input.reason(), 2000));
         return new CommandResult(id, null, row.rowVersion() + 1);
     }
@@ -150,14 +153,14 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
                                         KnowledgeFollowUp.ReviewComplete input) {
         commands.lockWork(session.organizationId());
         var row = dao.lockReviewDue(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (!readable(session, version, TYPE)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (!auth.check(session, version, TYPE, "WRITE").allowed()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+                .orElseThrow(() -> new NotFoundException());
+        if (!readable(session, version, TYPE)) throw new NotFoundException();
+        if (!auth.check(session, version, TYPE, "WRITE").allowed()) throw new ForbiddenException();
         CommandRules.requireVersion(row.rowVersion(), input.expectedVersion());
         var now = OffsetDateTime.now();
         var next = input.nextReviewAt() == null ? now.plusDays(reviewDays) : input.nextReviewAt();
         if (!next.isAfter(now) || next.isAfter(now.plus(3 * 365, ChronoUnit.DAYS))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         this.knowledge.setReviewDue(version, row.rowVersion(), next);
         audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "KNOWLEDGE_REVIEWED",
@@ -167,13 +170,13 @@ class KnowledgeFollowUpBloImpl implements KnowledgeFollowUpBlo {
 
     private KnowledgeFollowUpRow visibleCandidate(SessionContext session, UUID id) {
         var row = dao.lockCandidate(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         if (!row.department().equals(department(session))
                 || dao.candidateIssues(id).stream().anyMatch(item -> !readable(session, item.id(), "ISSUE"))
                 || (row.knowledgeVersion() != null && !readable(session, row.knowledgeVersion(), TYPE))) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
-        if (!"OPEN".equals(row.status())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!"OPEN".equals(row.status())) throw new ConflictException();
         return row;
     }
 

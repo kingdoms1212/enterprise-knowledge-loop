@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S090] 2026-12-30 분류 평가(EvaluationClassify)·실험 기록(EvaluationTracking)·공통 규칙(EvaluationRules)을 나눔(동작 같음)
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -18,6 +19,9 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.Evaluation;
@@ -29,9 +33,7 @@ import com.ekl.core.retrieval.dao.EvaluationQueryDao;
 import com.ekl.framework.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import static com.ekl.core.retrieval.blo.EvaluationRules.*;
@@ -95,7 +97,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         if (existing.isPresent()) {
             // Loading the same file again is a no-op; a different file under the same version is a conflict.
             if (java.util.Arrays.equals(sets.setHash(existing.get().id()).orElse(null), hash)) return existing.get().id();
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         var groups = input.items().stream().map(Evaluation.ItemInput::group).distinct().toList();
         boolean injection = "INJECTION".equals(input.task());
@@ -139,9 +141,9 @@ class EvaluationBloImpl implements EvaluationBlo {
     public Evaluation.Promoted promote(SessionContext session, UUID feedback, Evaluation.PromoteInput input) {
         manager(session);
         var org = session.organizationId();
-        var source = dao.answerFeedback(org, feedback).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (source.getKey().equals(session.accountId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        if (source.getValue()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var source = dao.answerFeedback(org, feedback).orElseThrow(() -> new NotFoundException());
+        if (source.getKey().equals(session.accountId())) throw new ForbiddenException();
+        if (source.getValue()) throw new ConflictException();
         if (input == null || blank(input.question()) || input.question().length() > 1000
                 || (list(input.expectedTitles()).isEmpty() && list(input.forbiddenTitles()).isEmpty())) {
             throw bad();
@@ -182,9 +184,9 @@ class EvaluationBloImpl implements EvaluationBlo {
         manager(session);
         var org = session.organizationId();
         if (input == null || input.evalSet() == null) throw bad();
-        var pipeline = queries.pipeline(org, version).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        var pipeline = queries.pipeline(org, version).orElseThrow(() -> new NotFoundException());
         var set = dao.sets(org).stream().filter(item -> item.id().equals(input.evalSet())).findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         if ("CLASSIFY".equals(set.task()) != !blank(input.triagePrompt())) throw bad();
         if ("CLASSIFY".equals(set.task())) return classify.runClassify(session, version, set, input.triagePrompt().strip());
         var items = dao.items(set.id(), org);
@@ -339,7 +341,7 @@ class EvaluationBloImpl implements EvaluationBlo {
     }
 
     private SessionContext manager(SessionContext session) {
-        if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ForbiddenException();
         return session;
     }
 

@@ -11,12 +11,14 @@
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 결재 표들의 소유 DAO(판 상태는 KnowledgeDao, 결과 확인·이슈 표시는 IssueDao, 감사는 AuditDao)
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.dao;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.core.knowledge.KnowledgeReview.Pending;
@@ -218,8 +220,7 @@ class KnowledgeReviewDaoImpl extends BaseDao<ApprovalLine> implements KnowledgeR
                     .and("step_kind", "AGREE")
                     .and("origin", "AUTO")
                     .and("department_id", exclude.department()));
-            if (excluded == 0) throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT);
+            if (excluded == 0) throw new UnprocessableException();
             agreements -= excluded;
         }
         for (var add : adds) {

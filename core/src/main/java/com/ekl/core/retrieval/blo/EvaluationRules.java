@@ -1,12 +1,13 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 EvaluationBloImpl에서 검증 상수와 작은 규칙을 옮김(동작 같음)
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.List;
 import java.util.Set;
+import com.ekl.framework.exception.BadRequestException;
+import com.ekl.framework.exception.BusinessException;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Fixed samples, limits and small rules the evaluation runs share. */
 final class EvaluationRules {
@@ -58,7 +59,7 @@ final class EvaluationRules {
         return value == null || value.isBlank();
     }
 
-    static ResponseStatusException bad() {
-        return new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    static BusinessException bad() {
+        return new BadRequestException();
     }
 }

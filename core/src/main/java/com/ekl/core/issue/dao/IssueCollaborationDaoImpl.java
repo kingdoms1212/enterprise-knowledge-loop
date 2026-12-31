@@ -4,6 +4,7 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 부서 협업 과제와 하위 표의 소유 DAO, T를 top-level 레코드로(과제 참조 쓰기는 IssueDao)
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.RecordContext;
@@ -15,16 +16,15 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.ekl.framework.exception.ConflictException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueCollaboration;
-import org.springframework.http.HttpStatus;
 import com.ekl.core.issue.IssueDepartmentTask;
 import com.ekl.framework.dao.BaseDao;
 import com.ekl.framework.dao.Table;
 import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import org.springframework.web.server.ResponseStatusException;
 
 @Repository
 /** The owner of department tasks with their transitions, opinions and actions; task references go to IssueDao. */
@@ -118,7 +118,7 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements 
                 """).param("org", session.organizationId()).param("issueId", issueId).param("primary", primary)
                 .param("actor", session.accountId()).param("target", input.department()).param("type", input.type())
                 .param("required", input.required()).param("note", input.note()).param("due", input.dueAt())
-                .query(UUID.class).optional().orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                .query(UUID.class).optional().orElseThrow(() -> new ConflictException());
     }
 
     @Override
@@ -135,7 +135,7 @@ class IssueCollaborationDaoImpl extends BaseDao<IssueDepartmentTask> implements 
                  where id = :id and row_version = :version
                 """).param("status", status).param("assignee", assignee).param("completion", completion)
                 .param("id", task.id()).param("version", task.rowVersion()).update();
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (updated != 1) throw new ConflictException();
     }
 
     @Override

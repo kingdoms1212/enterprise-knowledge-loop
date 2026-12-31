@@ -3,6 +3,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: IssueCommandDao를 합쳐 이슈와 이슈 하위 표(배정·상태 이력·연결·판단·결과·참조)의 유일한 쓰기 DAO로
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.LockedVoice;
@@ -23,11 +24,10 @@ import org.springframework.stereotype.Repository;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import com.ekl.framework.exception.ConflictException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
 
 @Repository
@@ -69,7 +69,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
                 .param("dept", issue.department()).param("type", issue.type()).param("urgency", issue.urgency())
                 .param("reason", issue.overrideReason()).param("actor", session.accountId())
                 .param("version", issue.version()).update();
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (updated != 1) throw new ConflictException();
         owned("casework.issue_assignments").insert(Values.of()
                 .orNull("issue_id", issue.id())
                 .orNull("handler_id", issue.handler())
@@ -135,7 +135,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
                 .and("close_note", note)
                 .increment("row_version"), Values.of("id", id)
                 .and("row_version", version));
-        if (updated != 1) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (updated != 1) throw new ConflictException();
         transition(id, state, "CLOSED", actor, note);
     }
 
@@ -504,7 +504,7 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
                 .param("document", reference.document()).param("knowledge", reference.knowledge())
                 .param("usage", reference.usage()).param("reason", reference.reason()).param("actor", actor)
                 .param("hash", policyHash).query(UUID.class).optional()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                .orElseThrow(() -> new ConflictException());
     }
 
     @Override

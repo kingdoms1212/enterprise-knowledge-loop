@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미: 반복은 Core에서, 모델을 기다리는 동안 트랜잭션·연결·잠금 없이
 // [S090] 2026-12-30 도우미가 다른 영역(이슈·검색)을 BLO로 조합: 도구는 각자 짧은 트랜잭션, 승인은 같은 트랜잭션
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.assistant.service;
 
 import com.ekl.core.assistant.blo.AssistantRunProgress;
@@ -15,6 +16,8 @@ import com.ekl.core.issue.blo.IssueIntakeBlo;
 import com.ekl.core.issue.blo.IssueWorkspaceBlo;
 import com.ekl.core.retrieval.DocumentQuery;
 import com.ekl.core.retrieval.blo.DocumentQueryBlo;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.ratelimit.RateLimitedException;
 import com.ekl.framework.ratelimit.RateLimiter;
 import com.ekl.framework.session.CurrentSession;
@@ -24,12 +27,10 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.core.assistant.Assistant;
 import com.ekl.core.assistant.blo.AssistantBlo;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The loop lives here, not in the AI service: the AI service only names the next step, so it never needs to call Core
@@ -78,7 +79,7 @@ class AssistantServiceImpl implements AssistantService {
 
     @Override
     public Assistant.Run run(RequestActor actor, UUID issueId) {
-        if (!enabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!enabled) throw new NotFoundException();
         var run = transaction.execute(status -> {
             var session = sessions.current(actor);
             return blo.begin(actor, session, issueId, workspace.find(session, issueId));
@@ -129,7 +130,7 @@ class AssistantServiceImpl implements AssistantService {
 
     /** The runner's runs on an issue they can read now. */
     private Assistant.Runs runs(SessionContext session, UUID issueId) {
-        if (workspace.find(session, issueId).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (workspace.find(session, issueId).isEmpty()) throw new NotFoundException();
         return blo.runs(session, issueId, true);
     }
 
@@ -179,7 +180,7 @@ class AssistantServiceImpl implements AssistantService {
     private void take(RequestActor actor) {
         var decision = limit.take(actor.accountId().toString());
         if (!decision.allowed()) {
-            throw new RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
+            throw new RateLimitedException(ErrorCode.QUERY_RATE_LIMITED, decision.retryAfterSeconds());
         }
     }
 
@@ -191,12 +192,12 @@ class AssistantServiceImpl implements AssistantService {
 
     @Override
     public Assistant.Decided approve(RequestActor actor, UUID proposalId, Assistant.Approve input) {
-        if (!enabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!enabled) throw new NotFoundException();
         return transaction.execute(status -> {
             var session = sessions.current(actor);
             var proposal = blo.owned(session, proposalId);
             var detail = workspace.find(session, proposal.issueId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                    .orElseThrow(() -> new NotFoundException());
             var approval = blo.approval(session, proposal, input, detail);
             if (approval.stale() != null) return approval.stale();
             // The existing business change, as the approver, in this transaction: a refusal rolls the approval back.
@@ -209,12 +210,12 @@ class AssistantServiceImpl implements AssistantService {
 
     @Override
     public Assistant.Decided reject(RequestActor actor, UUID proposalId, Assistant.Reject input) {
-        if (!enabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if (!enabled) throw new NotFoundException();
         return transaction.execute(status -> {
             var session = sessions.current(actor);
             var rejection = blo.rejection(session, proposalId, input);
             if (workspace.find(session, rejection.proposal().issueId()).isEmpty()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                throw new NotFoundException();
             }
             return blo.rejected(session, rejection);
         });

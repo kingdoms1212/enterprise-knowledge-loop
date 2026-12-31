@@ -5,9 +5,11 @@
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S073] 2026-12-28 AI 초안: 짧은 트랜잭션 사이에서 모델을 부른다
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.service;
 
 import java.util.UUID;
+import com.ekl.framework.exception.BusinessException;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
@@ -16,7 +18,6 @@ import com.ekl.framework.session.CurrentSession;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
@@ -48,8 +49,8 @@ class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
                 transaction.executeWithoutResult(status -> blo.completeRequested(work, outcome));
             }
         } catch (RuntimeException failure) {
-            var code = failure instanceof ResponseStatusException status
-                    ? "HTTP_" + status.getStatusCode().value() : failure.getMessage();
+            var code = failure instanceof BusinessException status
+                    ? "HTTP_" + status.status() : failure.getMessage();
             transaction.executeWithoutResult(status -> blo.failRequested(request.event(), code));
         }
         return true;

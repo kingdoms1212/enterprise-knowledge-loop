@@ -5,6 +5,7 @@
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 // [S090] 2026-12-30 현재 세션 꺼내기는 framework/session(CurrentSession)으로
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.auth.blo;
 
 import com.ekl.common.auth.AccountCredential;
@@ -17,6 +18,12 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
+import com.ekl.framework.exception.BadRequestException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.TooManyRequestsException;
+import com.ekl.framework.exception.UnauthorizedException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.auth.dao.AccountQueryDao;
@@ -26,10 +33,8 @@ import com.ekl.framework.session.SessionStore;
 import com.ekl.framework.session.StoredSessionContext;
 import com.ekl.framework.util.Hashes;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class LoginBloImpl implements LoginBlo {
@@ -72,8 +77,8 @@ class LoginBloImpl implements LoginBlo {
         // response never tells which employee numbers are valid.
         var subject = Hashes.sha256((organizationId + ":" + employeeNumber.strip()).getBytes(StandardCharsets.UTF_8));
         if (dao.locked(organizationId, subject)) {
-            var failure = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
-            failure.getBody().setProperty("code", "LOGIN_LOCKED");
+            var failure = new TooManyRequestsException();
+            failure.code(ErrorCode.LOGIN_LOCKED);
             throw failure;
         }
         var credential = accounts.findLocalCredential(organizationId, employeeNumber);
@@ -96,12 +101,12 @@ class LoginBloImpl implements LoginBlo {
                 identity.employmentId());
         var selected = active.size() == 1 ? active.getFirst().id() : null;
         var valid = accounts.validContext(identity.accountId(), identity.employmentId(), identity.authVersion(), selected)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new UnauthorizedException());
         var stored = new StoredSessionContext(valid.organizationId(), valid.accountId(), valid.employmentId(),
                 valid.employeeNumber(), valid.displayName(), valid.assignmentId(), 1, identity.authVersion(),
                 Instant.now());
         if (!sessions.save(sessionId, stored)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            throw new UnauthorizedException();
         }
         return stored.context();
     }
@@ -121,22 +126,22 @@ class LoginBloImpl implements LoginBlo {
     @Override
     public SessionContext selectAssignment(String sessionId, UUID accountId, UUID assignmentId, long expectedRevision) {
         if (assignmentId == null || expectedRevision < 1) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            throw new BadRequestException();
         }
         var context = current(sessionId, accountId);
         if (context.contextRevision() != expectedRevision) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
-        var stored = sessions.find(sessionId).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var stored = sessions.find(sessionId).orElseThrow(() -> new UnauthorizedException());
         var valid = accounts.validContext(accountId, stored.employmentId(), stored.authVersion(), assignmentId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new UnauthorizedException());
         if (valid.assignmentId() == null) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         // Two tabs switching at the same moment: the later write wins and both see its revision on the next request.
         var switched = stored.checked(valid, Instant.now()).withAssignment(assignmentId, Instant.now());
         if (!sessions.save(sessionId, switched)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            throw new UnauthorizedException();
         }
         return switched.context();
     }

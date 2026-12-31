@@ -2,6 +2,7 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -28,14 +29,17 @@ import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.organization.dao.DirectoryDao;
 import com.ekl.common.organization.dao.DirectoryQueryDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * CR87·CR88: request needs EMERGENCY_ACCESS_REQUEST and clearance at or above the resource level; decisions need
@@ -230,8 +234,8 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
         return resource;
     }
 
-    private ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
-    private ResponseStatusException forbidden() { return new ResponseStatusException(HttpStatus.FORBIDDEN); }
-    private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT); }
-    private ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT); }
+    private BusinessException missing() { return new NotFoundException(); }
+    private BusinessException forbidden() { return new ForbiddenException(); }
+    private BusinessException conflict() { return new ConflictException(); }
+    private BusinessException invalid() { return new UnprocessableException(); }
 }

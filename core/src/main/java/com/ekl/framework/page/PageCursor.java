@@ -1,13 +1,14 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S094] 2026-12-31 페이지 객체를 framework로: 쪽 크기 검사와 커서 만들기·읽기(잘못되면 422)를 한곳에
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.framework.page;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.UnprocessableException;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The request side of a cursor page: page size and the opaque cursor. Every bad value answers 422, as the list APIs
@@ -58,7 +59,7 @@ public final class PageCursor {
         }
     }
 
-    public static ResponseStatusException invalid() {
-        return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+    public static BusinessException invalid() {
+        return new UnprocessableException();
     }
 }

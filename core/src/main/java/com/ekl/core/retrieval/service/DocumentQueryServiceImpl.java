@@ -6,9 +6,11 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 질의와 같은 단계·횟수 제한, 생성 없이
 // [S083] 2026-12-30 도우미 관계 따라가기 도구(follow_relation)
 // [S090] 2026-12-30 세션은 Service 입구에서: 시작 단계의 잠금·세션, 재확인용 SessionCheck를 BLO에 넘김
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.service;
 
 import com.ekl.common.support.blo.CommandBlo;
+import com.ekl.framework.exception.ErrorCode;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionCheck;
@@ -55,7 +57,7 @@ class DocumentQueryServiceImpl implements DocumentQueryService {
         // One account's questions are counted across every server before any connection, lock or model is used.
         var decision = limit.take(actor.accountId().toString());
         if (!decision.allowed()) {
-            throw new com.ekl.framework.ratelimit.RateLimitedException("QUERY_RATE_LIMITED", decision.retryAfterSeconds());
+            throw new com.ekl.framework.ratelimit.RateLimitedException(ErrorCode.QUERY_RATE_LIMITED, decision.retryAfterSeconds());
         }
         var recheck = recheck(actor);
         var flow = transaction.execute(status -> start(actor, request));

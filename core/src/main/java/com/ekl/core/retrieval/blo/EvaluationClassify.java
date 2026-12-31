@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 EvaluationBloImpl에서 분류 평가(CLASSIFY) 적재와 실행을 옮김(동작 같음)
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import com.ekl.framework.exception.UnavailableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.TriagePort;
 import com.ekl.core.retrieval.Evaluation;
@@ -15,9 +17,7 @@ import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.EvalRunDao;
 import com.ekl.core.retrieval.dao.EvalSetDao;
 import com.ekl.core.retrieval.dao.EvaluationQueryDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import static com.ekl.core.retrieval.blo.EvaluationRules.*;
@@ -76,7 +76,7 @@ class EvaluationClassify {
     Evaluation.RunResult runClassify(SessionContext session, UUID version, Evaluation.SetSummary set, String prompt) {
         var org = session.organizationId();
         var port = triage.getIfAvailable();
-        if (port == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        if (port == null) throw new UnavailableException();
         var departments = dao.departments(org, DEPARTMENT_LIMIT);
         var candidates = new ArrayList<TriagePort.Candidate>();
         for (int i = 0; i < departments.size(); i++) {

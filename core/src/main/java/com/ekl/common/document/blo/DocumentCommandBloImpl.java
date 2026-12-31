@@ -6,6 +6,7 @@
 // [S010] 2026-11-29 문서 게시·회수 권한을 선택 발령 기준으로 판정
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.document.blo;
 
 import com.ekl.common.document.LockedDocument;
@@ -21,6 +22,10 @@ import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.document.DocumentChange;
 import com.ekl.common.document.dao.BlobDao;
@@ -31,9 +36,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.common.support.blob.BlobStore;
 import com.ekl.framework.util.Hashes;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class DocumentCommandBloImpl implements DocumentCommandBlo {
@@ -61,7 +64,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         if (input.folder() != null) {
             var read = auth.checkRead(session, input.folder(), "FOLDER");
             if (!read.allowed() || read.emergency()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                throw new NotFoundException();
             }
             requireFolderWrite(session, input.folder());
         }
@@ -109,7 +112,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
                 CommandRules.digest(version), 202, () -> {
                     CommandRules.requireVersion(document.revision(), version);
                     if (!dao.publishable(id, revision)) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new ConflictException();
                     }
                     dao.publish(id, revision, session.accountId(), document.revision());
                     commands.bumpPolicyEpoch(session.organizationId());
@@ -126,7 +129,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         requirePublisher(session, document, id);
         CommandRules.requireVersion(document.revision(), expectedVersion);
         if (!dao.unpublish(id, version, document.revision())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         var next = document.revision() + 1;
         commands.bumpPolicyEpoch(session.organizationId());
@@ -139,7 +142,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         commands.lockOrganization(session.organizationId());
         var document = locked(session, id, "DOCUMENT_MANAGE");
         if (!auth.hasRole(session, "DOCUMENT_MANAGE", document.department())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         CommandRules.requireVersion(document.revision(), input.expectedVersion());
         dao.retire(id, session.accountId(), CommandRules.required(input.reason(), 2000), document.revision());
@@ -150,30 +153,30 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
 
     private LockedDocument locked(SessionContext session, UUID id, String action) {
         var document = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var decision = auth.check(session, id, "DOCUMENT", action);
         if (!decision.allowed() || decision.emergency()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         return document;
     }
 
     private void requireUpload(SessionContext session, UUID department) {
         if (!auth.hasRole(session, "DOCUMENT_UPLOAD", department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
     }
 
     private void requireUploadTarget(SessionContext session, UUID department, Integer classification) {
         if (department == null || classification == null || classification < 0 || classification > 3) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         requireUpload(session, department);
     }
 
     private void requireFolderWrite(SessionContext session, UUID folder) {
         if (folder != null && !auth.check(session, folder, "FOLDER", "WRITE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
     }
 
@@ -189,7 +192,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         boolean manager = auth.hasRole(session, "DOCUMENT_MANAGE", document.department())
                 && auth.check(session, id, "DOCUMENT", "DOCUMENT_MANAGE").allowed();
         if (!uploader && !manager) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
     }
 
@@ -200,7 +203,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
             blobRecords.add(blob, file.hash(), file.content().length, file.mime(), "QUARANTINE", session.accountId());
             dao.addVersion(id, version, blob, file.hash(), file.mime(), session.accountId());
         } catch (DuplicateKeyException exception) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         dao.replaceCurrent(id, version, revision);
         var job = commands.enqueue("DOCUMENT", id, revision + 1, "ParseRequested", session.accountId(), version);
@@ -211,7 +214,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         var name = file.name() == null ? "" : file.name().toLowerCase(Locale.ROOT);
         var bytes = file.bytes();
         if (bytes == null || bytes.length == 0 || bytes.length > MAX_BYTES) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var mime = "";
         try {
@@ -226,10 +229,10 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
                 mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
             }
         } catch (IOException exception) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         if (mime.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         return new ValidatedFile(bytes, mime, Hashes.sha256(bytes));
     }

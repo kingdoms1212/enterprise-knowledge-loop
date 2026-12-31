@@ -5,6 +5,7 @@
 // [S022] 2026-11-29 배포 대상 미리보기
 // [S034] 2026-11-30 배포 대상 하위 포함·제외 규칙 저장과 추가 배포
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.distribution.blo;
 
 import com.ekl.core.distribution.TargetDepartment;
@@ -17,6 +18,10 @@ import java.util.Objects;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -25,9 +30,7 @@ import com.ekl.core.distribution.DistributionPlan;
 import com.ekl.core.distribution.DistributionPreview;
 import com.ekl.core.distribution.dao.DistributionDao;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class DistributionCommandBloImpl implements DistributionCommandBlo {
@@ -45,13 +48,13 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     @Override
     public CommandResult create(SessionContext session, String key, DistributionPlan input) {
         if (!auth.hasRole(session, "DISTRIBUTE", null)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         if (input.version() == null || input.departments() == null || input.departments().isEmpty()
                 || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)
                 || input.excludedOrEmpty().size() > 30 || input.excludedOrEmpty().stream().anyMatch(Objects::isNull)
                 || input.excludedOrEmpty().stream().anyMatch(input.departments()::contains)) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var reason = CommandRules.required(input.reason(), 2000);
         var departments = input.departments().stream().distinct().sorted().toList();
@@ -59,14 +62,14 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
         commands.lockWork(session.organizationId());
         if (dao.lockPublishedVersion(session.organizationId(), input.version()).isEmpty()
                 || !auth.check(session, input.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         var hash = CommandRules.digest(input.version(), departments, reason, input.ackRequired(),
                 input.descendants(), excluded);
         return commands.once(session, "POST /distributions", key, hash, 202, () -> {
             for (var department : departments) {
                 if (!dao.withinApprovedDepartment(session.organizationId(), input.version(), department)) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                    throw new ConflictException();
                 }
             }
             var id = UUID.randomUUID();
@@ -76,7 +79,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
                         input.descendants(), false));
                 excluded.forEach(department -> dao.addTarget(id, input.version(), department, false, true));
             } catch (DuplicateKeyException exception) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
             dao.enqueuePlan(id, session.accountId());
             var job = commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", session.accountId(), input.version());
@@ -86,27 +89,27 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
 
     @Override
     public java.util.List<com.ekl.core.distribution.TargetDepartmentNode> departments(SessionContext session) {
-        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ForbiddenException();
         return dao.departments(session.organizationId());
     }
 
     /** Counts only (3.8.4): readable, outside the sharing scope, or below the classification. Grants nothing. */
     @Override
     public DistributionPreview.Result preview(SessionContext session, DistributionPreview.Request input) {
-        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "DISTRIBUTE", null)) throw new ForbiddenException();
         if (input == null || input.version() == null || input.departments() == null || input.departments().isEmpty()
                 || input.departments().size() > 30 || input.departments().stream().anyMatch(Objects::isNull)
                 || (input.excluded() != null && (input.excluded().size() > 30
                     || input.excluded().stream().anyMatch(Objects::isNull)))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var level = dao.versionClassification(session.organizationId(), input.version()).orElse(null);
         if (level == null || !auth.check(session, input.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         var departments = dao.expand(session.organizationId(), input.departments().stream().distinct().toList(),
                 Boolean.TRUE.equals(input.includeDescendants()), input.excluded() == null ? List.of() : input.excluded());
-        if (departments.size() > 500) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (departments.size() > 500) throw new UnprocessableException();
         var members = departments.isEmpty() ? List.<DistributionMember>of()
                 : dao.members(session.organizationId(),
                         departments.stream().map(TargetDepartment::id).toList());
@@ -148,15 +151,15 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     public CommandResult redeliver(SessionContext session, UUID id, String key) {
         commands.lockWork(session.organizationId());
         var distribution = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         if (!auth.check(session, distribution.version(), "KNOWLEDGE_VERSION", "DISTRIBUTE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         return commands.once(session, "POST /distributions/" + id + "/redeliver", key, CommandRules.digest(id),
                 202, () -> {
                     if (!("FAILED".equals(distribution.state()) || "PARTIAL_FAILED".equals(distribution.state()))
                             || !dao.canRetry(id)) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new ConflictException();
                     }
                     dao.bumpRevision(id, distribution.revision());
                     var revision = distribution.revision() + 1;
@@ -169,15 +172,15 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     @Override
     public OffsetDateTime acknowledge(SessionContext session, UUID id) {
         if (session.assignmentId() == null) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         commands.lockWork(session.organizationId());
         var version = dao.lockReceipt(session, id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var read = auth.checkRead(session, version, "KNOWLEDGE_VERSION");
         if (!read.allowed() || read.emergency()
                 || !auth.check(session, version, "KNOWLEDGE_VERSION", "ACKNOWLEDGE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         return dao.acknowledge(id, session.accountId());
     }
@@ -185,7 +188,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
     @Override
     public void planAutomatic(SessionContext session, UUID version, UUID department, String reason) {
         if (!dao.withinApprovedDepartment(session.organizationId(), version, department)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         var id = UUID.randomUUID();
         dao.createAuto(id, version, session.accountId(), reason);
@@ -194,7 +197,7 @@ class DistributionCommandBloImpl implements DistributionCommandBlo {
 
     @Override
     public UUID queueAutomatic(SessionContext session, UUID version) {
-        var id = dao.plannedAuto(version).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        var id = dao.plannedAuto(version).orElseThrow(() -> new ConflictException());
         dao.enqueuePlan(id, session.accountId());
         return commands.enqueue("DISTRIBUTION", id, 1, "DistributionRequested", session.accountId(), version);
     }

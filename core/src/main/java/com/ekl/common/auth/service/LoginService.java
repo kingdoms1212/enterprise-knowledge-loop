@@ -3,6 +3,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.auth.service;
 
 import java.util.List;
@@ -11,10 +12,10 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 public interface LoginService {
     LoginIdentity authenticate(UUID organizationId, String employeeNumber, String password);
@@ -28,8 +29,8 @@ public interface LoginService {
         var entry = actor.context();
         if (entry != null && (entry.contextRevision() != current.contextRevision()
                 || !Objects.equals(entry.assignmentId(), current.assignmentId()))) {
-            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
-            failure.getBody().setProperty("code", "ASSIGNMENT_CHANGED");
+            var failure = new ConflictException();
+            failure.code(ErrorCode.ASSIGNMENT_CHANGED);
             throw failure;
         }
         return current;

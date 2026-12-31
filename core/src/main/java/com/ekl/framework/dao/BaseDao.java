@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조: 표 정보로 기본 SQL(권한 조회, 검색, insert, 버전 update, 조직 delete, 행 잠금)을 만듦
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.framework.dao;
 
 import java.util.ArrayList;
@@ -11,10 +12,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.http.HttpStatus;
+import com.ekl.framework.exception.ConflictException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * The base of every table DAO. The DAO names its table once ({@link Table}); at server start the column list is read
@@ -127,7 +127,7 @@ public abstract class BaseDao<T extends Record> extends TableAccess<T> implement
         parameters.put("__version", expectedVersion);
         int updated = jdbc().sql("update " + table().qualifiedName() + " set " + String.join(", ", assignments)
                 + " where " + table().idColumn() + " = :__id and " + version + " = :__version").params(parameters).update();
-        if (updated == 0) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (updated == 0) throw new ConflictException();
         return expectedVersion + 1;
     }
 

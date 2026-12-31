@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 호출 방향(Service → BLO → DAO)과 Base 구조를 구조 시험으로 고정
 // [S092] 2026-12-30 다른 객체의 Service·BLO·DAO 인터페이스 안 타입 참조 금지(오가는 데이터는 모델 패키지 top-level record로)
+// [S099] 2027-01-01 업무층(service·blo·dao)은 HTTP 타입(ResponseStatusException·HttpStatus)을 쓰지 않고 업무 예외를 던짐
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 package com.ekl.architecture;
 
@@ -178,6 +179,29 @@ class LayerRulesTest {
             }
         }
         check("nested-type", found);
+    }
+
+    /**
+     * Business classes (service, blo, dao packages) know no HTTP: they throw the framework's business exceptions
+     * (com.ekl.framework.exception), and GlobalExceptionHandler in the web layer is the one place that turns them
+     * into HTTP answers. No ResponseStatusException, ErrorResponseException or HttpStatus there.
+     */
+    @Test
+    void businessLayersThrowBusinessExceptionsNotHttp() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (!(inLayer(type, "service") || inLayer(type, "blo") || inLayer(type, "dao"))) continue;
+            for (var dependency : type.getDirectDependenciesFromSelf()) {
+                var target = dependency.getTargetClass().getName();
+                if (target.equals("org.springframework.web.server.ResponseStatusException")
+                        || target.equals("org.springframework.web.ErrorResponseException")
+                        || target.equals("org.springframework.http.HttpStatus")
+                        || target.equals("org.springframework.http.HttpStatusCode")) {
+                    found.add(outer(type) + " -> " + dependency.getTargetClass().getSimpleName());
+                }
+            }
+        }
+        check("http-in-business", found);
     }
 
     /** XxxDaoImpl and XxxDao, XxxBloImpl and XxxBlo, XxxServiceImpl and XxxService are one object. */

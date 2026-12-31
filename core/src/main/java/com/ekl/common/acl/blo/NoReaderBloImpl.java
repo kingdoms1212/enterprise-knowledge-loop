@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.acl.blo;
 
 import com.ekl.common.acl.NoReaderRow;
@@ -16,13 +17,15 @@ import com.ekl.common.acl.dao.NoReaderQueryDao;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * CR86: detection runs when an ACL is replaced, when an organization change is applied and once a day, never when the
@@ -106,7 +109,7 @@ class NoReaderBloImpl implements NoReaderBlo {
         var note = input.note() == null || input.note().isBlank() ? null : CommandRules.required(input.note(), 2000);
         boolean applied = "RETIRED".equals(input.resolution()) ? queries.disposed(row.resourceId())
                 : Boolean.TRUE.equals(readable(session.organizationId(), row.resourceId(), new HashMap<>()));
-        if (!applied) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (!applied) throw new ConflictException();
         dao.resolve(id, input.resolution(), session.accountId(), note);
         audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "NO_READER_RESOLVED",
                 row.resourceType(), row.resourceId()).reason(input.resolution()));
@@ -119,6 +122,6 @@ class NoReaderBloImpl implements NoReaderBlo {
                 || (row.ownerParentId() != null && auth.hasRole(session, "DOCUMENT_MANAGE", row.ownerParentId()));
     }
 
-    private ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
-    private ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT); }
+    private BusinessException missing() { return new NotFoundException(); }
+    private BusinessException invalid() { return new UnprocessableException(); }
 }

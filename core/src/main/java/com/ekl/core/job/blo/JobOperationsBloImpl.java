@@ -2,12 +2,16 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.job.blo;
 
 import java.util.List;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -19,9 +23,7 @@ import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.common.support.dao.OutboxDao;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.job.dao.JobOperationsDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class JobOperationsBloImpl implements JobOperationsBlo {
@@ -55,7 +57,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     public JobOperations.Dashboard dashboard(SessionContext session) {
         boolean retry = auth.hasRole(session, "RETRY_JOB", null);
         boolean distribute = auth.hasRole(session, "DISTRIBUTE", null);
-        if (!retry && !distribute) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!retry && !distribute) throw new ForbiddenException();
         var jobs = retry ? dao.recent(session.organizationId()).stream()
                 .filter(job -> authorized(session, job.resourceId(), job.resourceType(), "READ")).toList() : List.<JobOperations.Job>of();
         var distributions = distribute ? dao.distributions(session.organizationId()).stream()
@@ -69,7 +71,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
         requireRetryRole(session);
         return dao.find(session.organizationId(), id)
                 .filter(job -> authorized(session, job.resourceId(), job.resourceType(), "READ"))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
     }
 
     @Override
@@ -79,15 +81,15 @@ class JobOperationsBloImpl implements JobOperationsBlo {
         commands.lockWork(session.organizationId());
         var job = dao.find(session.organizationId(), id)
                 .filter(candidate -> authorized(session, candidate.resourceId(), candidate.resourceType(), "READ"))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         String writePermission = "DOCUMENT".equals(job.resourceType()) ? "DOCUMENT_MANAGE" : "WRITE";
         if (!authorized(session, job.resourceId(), job.resourceType(), writePermission)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         return commands.once(session, "POST /jobs/" + id + "/retry", key, CommandRules.digest(reason), 202, () -> {
             if (!"FAILED".equals(job.state()) || outbox.lock(id).isEmpty() || dao.find(session.organizationId(), id)
                     .filter(current -> "FAILED".equals(current.state())).isEmpty() || !resetSource(job)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
             outbox.requeue(id);
             audit.record(AuditEvent.allow(session.organizationId(), session.accountId(), "RETRY_JOB", "OUTBOX", id)
@@ -118,7 +120,7 @@ class JobOperationsBloImpl implements JobOperationsBlo {
     }
 
     private SessionContext requireRetryRole(SessionContext session) {
-        if (!auth.hasRole(session, "RETRY_JOB", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "RETRY_JOB", null)) throw new ForbiddenException();
         return session;
     }
 }

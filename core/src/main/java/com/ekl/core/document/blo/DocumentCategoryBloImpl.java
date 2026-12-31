@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
 // [S090] 2026-12-30 권한은 공통 BLO(AuthorizationBlo)로
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.document.blo;
 
 import java.util.LinkedHashMap;
@@ -9,6 +10,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.DocumentCategoryPort;
 import com.ekl.core.document.DocumentCategory;
@@ -18,9 +23,7 @@ import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.document.dao.DocumentDao;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -90,23 +93,23 @@ class DocumentCategoryBloImpl implements DocumentCategoryBlo {
         var category = decision.category();
         if (category == null || !DocumentCategoryPort.CATEGORIES.contains(category)
                 || (decision.expected() != null && !DocumentCategoryPort.CATEGORIES.contains(decision.expected()))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var department = documents.lockDepartment(session.organizationId(), document)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var read = authorization.checkRead(session, document, "DOCUMENT");
-        if (!read.allowed() || read.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (!mayDecide(session, document, department)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!read.allowed() || read.emergency()) throw new NotFoundException();
+        if (!mayDecide(session, document, department)) throw new ForbiddenException();
         var suggestion = dao.currentSuggestion(document).orElse(null);
         String reason = decision.reason() == null || decision.reason().isBlank() ? null : decision.reason().strip();
-        if (reason != null && reason.length() > 500) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (reason != null && reason.length() > 500) throw new UnprocessableException();
         boolean override = suggestion != null && !suggestion.category().equals(category);
         // Like triage: a person may confirm another value than the AI's, but says why. Without a differing suggestion
         // no reason is kept, so the reason always explains a difference from the AI.
-        if (override && reason == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "REASON_REQUIRED");
+        if (override && reason == null) throw new UnprocessableException("REASON_REQUIRED");
         var before = dao.confirmed(document).orElse(null);
         if (!documents.decideCategory(document, category, decision.expected(), override ? reason : null, session.accountId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         var after = new LinkedHashMap<String, Object>();
         after.put("category", category);

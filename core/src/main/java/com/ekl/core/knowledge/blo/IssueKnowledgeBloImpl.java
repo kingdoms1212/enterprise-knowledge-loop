@@ -9,6 +9,7 @@
 // [S073] 2026-12-28 AI 초안 원안: 모델 호출은 트랜잭션 밖, AI 원안과 사람 수정본 분리, 실패 시 재시도·틀 초안
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.SourcePolicy;
@@ -26,6 +27,9 @@ import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -45,9 +49,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
@@ -101,10 +103,10 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     public NewKnowledge.Created create(SessionContext session, UUID id, String key, IssueKnowledge input) {
         commands.lockWork(session.organizationId());
         var row = issues.lockClosedCase(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var access = authorization.checkRead(session, id, "ISSUE");
-        if (!access.allowed() || access.emergency()) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if (!mayDraft(session, row)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!access.allowed() || access.emergency()) throw new NotFoundException();
+        if (!mayDraft(session, row)) throw new ForbiddenException();
         var title = CommandRules.required(input.title(), 255);
         var applicability = input.applicability() == null ? null : CommandRules.required(input.applicability(), 2000);
         var result = commands.once(session, "POST /issues/" + id + "/knowledge-drafts", key,
@@ -273,7 +275,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     private static void requireDraftable(ClosedCase row) {
         if (!"CLOSED".equals(row.state()) || row.classification() == null || row.decision() == null
                 || (row.outcome() == null && !"NO_REPLY_NEEDED".equals(row.closeType()))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
     }
 

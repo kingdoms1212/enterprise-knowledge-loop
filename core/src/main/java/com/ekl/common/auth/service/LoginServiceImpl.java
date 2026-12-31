@@ -3,6 +3,7 @@
 // [S017] 2026-11-29 로그인 실패 반복 시 일시 잠금
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.auth.service;
 
 import java.util.List;
@@ -10,12 +11,12 @@ import java.util.UUID;
 
 import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.common.auth.LoginIdentity;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.UnauthorizedException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.blo.LoginBlo;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class LoginServiceImpl implements LoginService {
@@ -26,10 +27,10 @@ class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    @Transactional(noRollbackFor = ResponseStatusException.class)
+    @Transactional(noRollbackFor = BusinessException.class)
     public LoginIdentity authenticate(UUID organizationId, String employeeNumber, String password) {
         return blo.authenticate(organizationId, employeeNumber, password)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+                .orElseThrow(() -> new UnauthorizedException());
     }
 
     @Override

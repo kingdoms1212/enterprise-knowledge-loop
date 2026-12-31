@@ -1,12 +1,12 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S096] 2026-12-31 배포 실패 기록은 고정 코드만: Java 예외 이름·메시지가 작업 운영 응답에 나가지 않음
+// [S099] 2027-01-01 업무 예외 타입으로 확인
 package com.ekl.core.distribution.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import com.ekl.framework.exception.ForbiddenException;
 
 class DistributionFailureCodeTest {
     @Test
@@ -17,7 +17,7 @@ class DistributionFailureCodeTest {
 
     @Test
     void aRefusedCallKeepsOnlyItsStatus() {
-        assertThat(DistributionDeliveryServiceImpl.failureCode(new ResponseStatusException(HttpStatus.FORBIDDEN, "why")))
+        assertThat(DistributionDeliveryServiceImpl.failureCode(new ForbiddenException("why")))
                 .isEqualTo("HTTP_403");
     }
 }

@@ -18,6 +18,7 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -31,12 +32,12 @@ import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
+import com.ekl.framework.exception.BadRequestException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 import static com.ekl.core.retrieval.blo.QueryRules.*;
 
@@ -65,7 +66,7 @@ class QueryCandidates {
         String question = request.question() == null ? "" : request.question().strip();
         int topK = request.topK() == null ? 5 : request.topK();
         if (question.isBlank() || question.length() > 1000 || question.indexOf(0) >= 0 || topK < 1 || topK > 8) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            throw new BadRequestException();
         }
         flow.question = question;
         flow.topK = topK;
@@ -79,7 +80,7 @@ class QueryCandidates {
         if (flow.issueId != null) {
             var read = authorization.checkRead(flow.session, flow.issueId, "ISSUE");
             if (!read.allowed() || read.emergency()) {
-                throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                throw new NotFoundException();
             }
         }
         flow.pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);

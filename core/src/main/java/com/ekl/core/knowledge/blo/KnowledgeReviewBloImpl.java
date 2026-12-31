@@ -11,6 +11,7 @@
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.knowledge.blo;
 
 import java.util.List;
@@ -22,6 +23,11 @@ import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -30,9 +36,7 @@ import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeReview;
 import com.ekl.core.knowledge.dao.KnowledgeReviewDao;
 import com.ekl.core.knowledge.dao.KnowledgeWorkspaceDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
@@ -63,31 +67,31 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     @Override
     public UUID submit(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
         var row = dao.lockVersion(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         requireRead(session, version, TYPE);
         if (!session.accountId().equals(row.author()) || !auth.hasRole(session, "SUBMIT", row.department())
                 || !auth.check(session, version, TYPE, "SUBMIT").allowed()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         CommandRules.requireVersion(row.revision(), input.expectedVersion());
         if (!"DRAFT".equals(row.state())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         var reason = CommandRules.required(input.reason(), 2000);
         if (dao.hasPlaceholder(version, com.ekl.core.knowledge.IssueKnowledge.PLACEHOLDER)) {
-            var failure = new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-            failure.getBody().setProperty("code", "DRAFT_PLACEHOLDER");
+            var failure = new UnprocessableException();
+            failure.code(ErrorCode.DRAFT_PLACEHOLDER);
             throw failure;
         }
         if (dao.issueKnowledgeOff(version)) {
-            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
-            failure.getBody().setProperty("code", "KNOWLEDGE_REJECTED");
+            var failure = new ConflictException();
+            failure.code(ErrorCode.KNOWLEDGE_REJECTED);
             throw failure;
         }
         var adds = adjustments(input.adds(), row.department());
         var excludes = adjustments(input.excludes(), row.department());
         if (adds.stream().anyMatch(add -> excludes.stream().anyMatch(exclude -> exclude.department().equals(add.department())))) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var sources = sourceHash(session, version);
         distribution.planAutomatic(session, version, row.department(), reason);
@@ -98,11 +102,11 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     }
 
     private List<KnowledgeReview.Adjustment> adjustments(List<KnowledgeReview.Adjustment> input, UUID owner) {
-        if (input.size() > 10) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (input.size() > 10) throw new UnprocessableException();
         var seen = new java.util.HashSet<UUID>();
         return input.stream().map(item -> {
             if (item == null || item.department() == null || item.department().equals(owner) || !seen.add(item.department())) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                throw new UnprocessableException();
             }
             return new KnowledgeReview.Adjustment(item.department(), CommandRules.required(item.reason(), 2000));
         }).toList();
@@ -111,9 +115,9 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     @Override
     public KnowledgeReview.LinePreview linePreview(SessionContext session, UUID knowledge, UUID version) {
         var row = dao.lockVersion(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         requireRead(session, version, TYPE);
-        if (!session.accountId().equals(row.author())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!session.accountId().equals(row.author())) throw new ForbiddenException();
         var departments = dao.activeDepartments(session.organizationId());
         var owner = departments.stream().filter(item -> item.id().equals(row.department())).findFirst()
                 .orElse(new KnowledgeReview.LineDepartment(row.department(), null));
@@ -133,9 +137,9 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                         return access.allowed() && !access.emergency();
                     });
             if (!reader) {
-                var failure = new ResponseStatusException(HttpStatus.CONFLICT);
-                failure.getBody().setProperty("code", "AGREEMENT_READER_REQUIRED");
-                failure.getBody().setProperty("department_id", department.toString());
+                var failure = new ConflictException();
+                failure.code(ErrorCode.AGREEMENT_READER_REQUIRED);
+                failure.with("department_id", department.toString());
                 throw failure;
             }
         }
@@ -148,16 +152,16 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     @Override
     public long withdraw(SessionContext session, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
         var row = dao.lockVersion(session.organizationId(), knowledge, version)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         requireRead(session, version, TYPE);
         if (!session.accountId().equals(row.author())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         CommandRules.requireVersion(row.revision(), input.expectedVersion());
         var reason = CommandRules.required(input.reason(), 2000);
-        var line = dao.openLine(version).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        var line = dao.openLine(version).orElseThrow(() -> new ConflictException());
         if (!"REVIEW".equals(row.state())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         dao.withdraw(row, line, session.accountId(), reason);
         this.knowledge.returnToDraft(row.id());
@@ -170,23 +174,23 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     @Override
     public CommandResult decide(SessionContext session, UUID id, String key, KnowledgeReview.Decision input) {
         if (input.decision() == null || !DECISIONS.contains(input.decision())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var reason = "APPROVE".equals(input.decision()) && input.reason() == null
                 ? null : CommandRules.required(input.reason(), 2000);
         var step = dao.step(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var row = dao.lockVersion(session.organizationId(), step.knowledge(), step.version())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         requireRead(session, row.id(), TYPE);
         if (!canDecide(session, step)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         boolean approval = "APPROVE".equals(input.decision());
         boolean publish = approval && "FINAL".equals(step.kind());
         if (publish && (!auth.check(session, row.id(), TYPE, "PUBLISH").allowed()
                 || !auth.check(session, row.id(), TYPE, "DISTRIBUTE").allowed())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
         return commands.once(session, "POST /approval-steps/" + id + "/decision", key,
                 CommandRules.digest(input.decision(), reason, input.expectedVersion()), publish ? 202 : 200, () -> {
@@ -195,14 +199,14 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
                             || ("FINAL".equals(step.kind()) && !dao.earlierStepsDone(step.line()))
                             || dao.decidedByPerson(step.line(), session.accountId())
                             || !dao.stepForVersion(session.organizationId(), row.id(), session.assignmentId()).orElseThrow().id().equals(id)) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new ConflictException();
                     }
                     if (publish && !dao.matchesSubmission(row, sourceHash(session, row.id()), targetHash(row))) {
-                        throw new ResponseStatusException(HttpStatus.CONFLICT);
+                        throw new ConflictException();
                     }
                     if (approval && !publish) {
                         if (!dao.matchesSubmission(row, sourceHash(session, row.id()), targetHash(row))) {
-                            throw new ResponseStatusException(HttpStatus.CONFLICT);
+                            throw new ConflictException();
                         }
                         dao.agree(step, session.accountId(), reason);
                         return new CommandResult(row.id(), null, row.revision());
@@ -249,7 +253,7 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
         var sources = workspace.liveSources(version);
         if (sources.isEmpty() || sources.size() != workspace.sourceCount(version)
                 || sources.stream().anyMatch(source -> !source.current())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         sources.forEach(source -> {
             if (source.documentId() != null) requireRead(session, source.documentId(), "DOCUMENT");
@@ -268,7 +272,7 @@ class KnowledgeReviewBloImpl implements KnowledgeReviewBlo {
     private void requireRead(SessionContext session, UUID id, String type) {
         var access = auth.checkRead(session, id, type);
         if (!access.allowed() || access.emergency()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
     }
 }

@@ -2,12 +2,14 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.document.controller;
 
 import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.common.document.DocumentChange;
 import com.ekl.common.document.service.DocumentCommandService;
@@ -26,7 +28,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1/documents")
@@ -101,7 +102,7 @@ class DocumentCommandController {
 
     private DocumentChange.File file(MultipartFile content) throws IOException {
         if (content.isEmpty() || content.getSize() > 10L * 1024 * 1024) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         return new DocumentChange.File(content.getOriginalFilename(), content.getBytes());
     }

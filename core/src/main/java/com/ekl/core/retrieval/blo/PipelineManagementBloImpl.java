@@ -4,6 +4,7 @@
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
 // [S075] 2026-12-28 분류 방식을 키워드 규칙으로 되돌리기(관문 없이, 사유·감사 기록)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.Objects;
@@ -16,6 +17,12 @@ import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BadRequestException;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -23,9 +30,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.PipelineManagement;
 import com.ekl.core.retrieval.dao.EvaluationQueryDao;
 import com.ekl.core.retrieval.dao.PipelineManagementDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class PipelineManagementBloImpl implements PipelineManagementBlo {
@@ -111,7 +116,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
         manager(session);
         var org = session.organizationId();
         if (input == null || prompt == null || !prompt.matches("[a-z0-9][a-z0-9.-]{0,99}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            throw new BadRequestException();
         }
         commands.lockOrganization(org);
         var reason = CommandRules.required(input.reason(), 2000);
@@ -135,7 +140,7 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     public CommandResult useTriageRules(SessionContext session, String key, PipelineManagement.RulesSwitch input) {
         manager(session);
         var org = session.organizationId();
-        if (input == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (input == null) throw new BadRequestException();
         commands.lockOrganization(org);
         var reason = CommandRules.required(input.reason(), 2000);
         var hash = CommandRules.digest(reason, input.expectedActive());
@@ -155,25 +160,25 @@ class PipelineManagementBloImpl implements PipelineManagementBlo {
     public CommandResult setDuty(SessionContext session, UUID department, String key, PipelineManagement.DutyChange input) {
         manager(session);
         var org = session.organizationId();
-        if (input == null || department == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (input == null || department == null) throw new BadRequestException();
         var duty = input.duty() == null || input.duty().isBlank() ? null : input.duty().strip();
-        if (duty != null && duty.length() > 300) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (duty != null && duty.length() > 300) throw new UnprocessableException();
         var reason = CommandRules.required(input.reason(), 2000);
         commands.lockOrganization(org);
         return commands.once(session, "PUT /triage-departments/" + department + "/duty", key,
                 CommandRules.digest(duty, reason), 200, () -> {
-                    if (!directory.setDuty(org, department, duty)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    if (!directory.setDuty(org, department, duty)) throw new NotFoundException();
                     return new CommandResult(department, null, null);
                 });
     }
 
     private SessionContext manager(SessionContext session) {
-        if (!auth.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "MANAGE_PIPELINE", null)) throw new ForbiddenException();
         return session;
     }
 
-    private ResponseStatusException conflict() {
-        return new ResponseStatusException(HttpStatus.CONFLICT);
+    private BusinessException conflict() {
+        return new ConflictException();
     }
 
     /** [S075] Every change of the triage method is also an audit event (who, from what to what, why). */

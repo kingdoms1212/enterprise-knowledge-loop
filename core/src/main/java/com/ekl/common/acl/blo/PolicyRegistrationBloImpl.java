@@ -4,6 +4,7 @@
 // [S007] 2026-11-29 교차 부서 VOC 분류·Case 연결 시 정책 재계산
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.acl.blo;
 
 import com.ekl.common.acl.PolicyRegistrationTemplate;
@@ -20,9 +21,9 @@ import com.ekl.common.acl.RegistrationPolicyPreview;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
 import com.ekl.common.acl.PolicyRegistrationRule;
 import com.ekl.framework.blo.CommandRules;
-import org.springframework.http.HttpStatus;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.UnprocessableException;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
@@ -47,7 +48,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         policies.registerResource(registration);
         if (registration.parentId() != null) {
             if (!policies.inherit(registration)) {
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                throw new UnprocessableException();
             }
             graph.refreshPaths(List.of(registration.resourceId()));
             return;
@@ -62,7 +63,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     @Override
     public boolean recalculate(ResourcePolicyRegistration request) {
         var current = policies.lockTemplatePolicy(request.organizationId(), request.resourceId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                .orElseThrow(() -> new ConflictException());
         if (!"TEMPLATE".equals(current.origin()) || current.templateId() == null) {
             return false;
         }
@@ -70,10 +71,10 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
                 request.resourceId(), current.resourceType(), current.department(), current.classification(), null,
                 request.receivedDepartmentId(), request.primaryDepartmentId());
         var template = dao.templateById(registration.organizationId(), current.templateId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                .orElseThrow(() -> new ConflictException());
         var rules = dao.rules(registration, template.id());
         if (rules.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         validateRules(registration, rules);
         var acl = writeAcl(registration, rules);
@@ -91,8 +92,8 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     public void rehome(ResourcePolicyRegistration request) {
         requireDepartment(request);
         var current = policies.lockTemplatePolicy(request.organizationId(), request.resourceId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
-        if (!"TEMPLATE".equals(current.origin())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+                .orElseThrow(() -> new ConflictException());
+        if (!"TEMPLATE".equals(current.origin())) throw new ConflictException();
         var registration = new ResourcePolicyRegistration(request.organizationId(), request.actorId(),
                 request.resourceId(), current.resourceType(), request.departmentId(),
                 request.classification() == null ? current.classification() : request.classification(), null,
@@ -128,7 +129,7 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         requireDepartment(registration);
         if (registration.parentId() != null) {
             var parent = dao.inheritedPolicy(registration)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT));
+                    .orElseThrow(() -> new UnprocessableException());
             return new RegistrationPolicyPreview("INHERITED", parent.name(), parent.classification(),
                     parent.sharing(), summarize(dao.currentRules(parent.acl())));
         }
@@ -141,20 +142,20 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     private void requireDepartment(ResourcePolicyRegistration registration) {
         if (registration.departmentId() == null
                 || !dao.activeDepartment(registration.organizationId(), registration.departmentId())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
     }
 
     private SelectedTemplate selectTemplate(ResourcePolicyRegistration registration) {
         var level = registration.classification();
         if (level == null || level < 0 || level > 3) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
-        var template = dao.template(registration).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+        var template = dao.template(registration).orElseThrow(() -> new ConflictException());
         var rules = dao.rules(registration, template.id());
         if (rules.isEmpty() || !"NOT_APPLICABLE".equals(template.customerMode())
                 || !"NOT_APPLICABLE".equals(template.projectMode())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         validateRules(registration, rules);
         return new SelectedTemplate(template, rules);
@@ -171,18 +172,18 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
     private void validateRules(ResourcePolicyRegistration registration, List<PolicyRegistrationRule> rules) {
         if (rules.stream().anyMatch(rule -> "DENY".equals(rule.effect()))
                 && !dao.denyEnabled(registration.organizationId())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         if ("DOCUMENT".equals(registration.resourceType()) || "FOLDER".equals(registration.resourceType())) {
             var department = dao.departmentPrincipal(registration.organizationId(), registration.departmentId())
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
+                    .orElseThrow(() -> new ConflictException());
             var departmentRules = rules.stream().filter(rule -> department.equals(rule.principal())).toList();
             boolean canRead = departmentRules.stream().anyMatch(rule ->
                     "ALLOW".equals(rule.effect()) && "READ".equals(rule.action()));
             boolean explicitlyDenied = departmentRules.stream().anyMatch(rule ->
                     "DENY".equals(rule.effect()) && ("READ".equals(rule.action()) || "SEARCH".equals(rule.action())));
             if (!canRead || explicitlyDenied) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
         }
     }

@@ -3,6 +3,7 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -33,14 +34,17 @@ import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
@@ -155,7 +159,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
         CommandRules.requireVersion(proposal.version(), input.version());
         if (!"PENDING".equals(proposal.state())) throw conflict();
         var approver = registrationUser(session);
-        if (queries.authorIsPerson(proposal.author(), approver)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (queries.authorIsPerson(proposal.author(), approver)) throw new ForbiddenException();
         var reason = CommandRules.required(input.reason(), 2000);
         String state;
         if ("REJECT".equals(input.decision())) {
@@ -352,7 +356,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     }
 
     private SessionContext policyManager(SessionContext session) {
-        if (!auth.hasRole(session, "MANAGE_POLICY", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!auth.hasRole(session, "MANAGE_POLICY", null)) throw new ForbiddenException();
         return session;
     }
 
@@ -371,9 +375,9 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
         return queries.find(organization, id).filter(resource -> type.equals(resource.type())).orElseThrow(this::missing);
     }
 
-    private ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }
-    private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT); }
-    private ResponseStatusException invalid() { return new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT); }
+    private BusinessException missing() { return new NotFoundException(); }
+    private BusinessException conflict() { return new ConflictException(); }
+    private BusinessException invalid() { return new UnprocessableException(); }
 
     private record Propagate(UUID id, UUID acl) {}
     private record Plan(PolicyChangeResource source, PolicyChangeResource destination, UUID parent, List<Rule> rules, List<PolicyChangeResource> descendants,

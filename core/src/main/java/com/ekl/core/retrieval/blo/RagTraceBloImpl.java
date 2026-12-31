@@ -2,6 +2,7 @@
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.retrieval.blo;
 
 import java.util.HashMap;
@@ -13,13 +14,14 @@ import java.util.UUID;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.BadRequestException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.retrieval.RagTrace;
 import com.ekl.core.retrieval.dao.RagTraceDao;
 import com.ekl.framework.util.Hashes;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -46,9 +48,9 @@ class RagTraceBloImpl implements RagTraceBlo {
     @Override
     public List<RagTrace.Summary> recent(SessionContext session, String status, Integer limit) {
         manager(session);
-        if (status != null && !STATUSES.contains(status)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (status != null && !STATUSES.contains(status)) throw new BadRequestException();
         int size = limit == null ? 50 : limit;
-        if (size < 1 || size > 200) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        if (size < 1 || size > 200) throw new BadRequestException();
         return dao.recent(session.organizationId(), status, size);
     }
 
@@ -56,7 +58,7 @@ class RagTraceBloImpl implements RagTraceBlo {
     public RagTrace.Detail detail(SessionContext session, UUID id) {
         manager(session);
         var detail = dao.find(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         var readable = new HashMap<UUID, Boolean>();
         java.util.function.BiPredicate<UUID, String> reads = (resource, type) -> readable.computeIfAbsent(resource,
                 key -> canRead(session, resource, type));
@@ -107,7 +109,7 @@ class RagTraceBloImpl implements RagTraceBlo {
     }
 
     private SessionContext manager(SessionContext session) {
-        if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!authorization.hasRole(session, "MANAGE_PIPELINE", null)) throw new ForbiddenException();
         return session;
     }
 

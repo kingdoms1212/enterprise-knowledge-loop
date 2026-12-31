@@ -3,6 +3,7 @@
 // [S083] 2026-12-30 관계 따라가기 도구(follow_relation, 설정값): 검색 결과에서 지식그래프로 이어진 자료를 담당자 권한으로
 // [S090] 2026-12-30 도구 한 단계(AssistantToolStep)·실행 기록 보기(AssistantHistory)·글 자르기(AssistantText)를 나눔(동작 같음)
 // [S090] 2026-12-30 다른 영역(이슈·검색) 호출은 Service가 조합: 도구는 Tools로 받고, 승인은 Service가 이슈 BLO로 실행
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.assistant.blo;
 
 import com.ekl.core.assistant.StepRow;
@@ -21,6 +22,10 @@ import java.util.UUID;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
@@ -36,9 +41,7 @@ import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.retrieval.OutputGuard;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.json.JsonMapper;
 
 import static com.ekl.core.assistant.blo.AssistantText.*;
@@ -78,17 +81,17 @@ class AssistantBloImpl implements AssistantBlo {
     public AssistantRunProgress begin(RequestActor actor, SessionContext session, UUID issueId, java.util.Optional<IssueWorkspace.Detail> found) {
         // The runner must be able to read the issue now (no emergency access) and act on it in some way; the tools
         // and proposal kinds follow what the existing screens already allow this person.
-        var detail = found.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if ("CLOSED".equals(detail.issue().state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        var detail = found.orElseThrow(() -> new NotFoundException());
+        if ("CLOSED".equals(detail.issue().state())) throw new ConflictException();
         var run = new AssistantRunProgress();
         if (detail.canDecide()) {
             run.kinds.add("DECISION");
             if (!detail.knowledgeRequested()) run.kinds.add("KNOWLEDGE");
         }
         if (detail.canTriage()) run.kinds.add("TRIAGE");
-        if (run.kinds.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (run.kinds.isEmpty()) throw new ForbiddenException();
         var text = detail.cleanText() == null ? "" : detail.cleanText().strip();
-        if (text.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (text.isEmpty()) throw new ConflictException();
         run.actor = actor;
         run.session = session;
         run.epoch = dao.policyEpoch(session.organizationId());
@@ -120,7 +123,7 @@ class AssistantBloImpl implements AssistantBlo {
         run.current = current;
         dao.abandonStale(issueId, session.accountId(), deadline.multipliedBy(2));
         if (!dao.start(run.id, session, issueId, run.epoch, run.issueVersion, prompt)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         return run;
     }
@@ -287,14 +290,14 @@ class AssistantBloImpl implements AssistantBlo {
                     new IssueChange.KnowledgeSetting(true, proposal.issueVersion()), null, null);
             case "TRIAGE" -> {
                 if (input == null || input.handler() == null) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                    throw new UnprocessableException();
                 }
                 yield new AssistantApproval(proposal, note, null, null, null, "assistant-proposal-" + proposal.id(),
                         new IntakeChange.Triage((String) after.get("type"), (String) after.get("urgency"),
                                 UUID.fromString((String) after.get("department_id")), input.handler(), List.of(),
                                 cut("VOC 처리 도우미 제안 승인: " + proposal.reason(), 2000), proposal.issueVersion()));
             }
-            default -> throw new ResponseStatusException(HttpStatus.CONFLICT);
+            default -> throw new ConflictException();
         };
     }
 
@@ -327,8 +330,8 @@ class AssistantBloImpl implements AssistantBlo {
     public ProposalRow owned(SessionContext session, UUID proposalId) {
         var proposal = dao.lockProposal(session.organizationId(), proposalId)
                 .filter(p -> p.actor().equals(session.accountId()))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (!"PROPOSED".equals(proposal.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+                .orElseThrow(() -> new NotFoundException());
+        if (!"PROPOSED".equals(proposal.state())) throw new ConflictException();
         return proposal;
     }
 

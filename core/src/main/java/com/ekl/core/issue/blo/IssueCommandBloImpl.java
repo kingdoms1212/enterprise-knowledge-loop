@@ -9,6 +9,7 @@
 // [S024] 2026-11-29 지식화를 종결 옵션으로
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.LockedIssue;
@@ -18,6 +19,12 @@ import java.util.UUID;
 import com.ekl.common.acl.ResourcePolicyRegistration;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.blo.PolicyRegistrationBlo;
+import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.exception.ConflictException;
+import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.exception.ForbiddenException;
+import com.ekl.framework.exception.NotFoundException;
+import com.ekl.framework.exception.UnprocessableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
@@ -26,9 +33,7 @@ import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 @Component
 class IssueCommandBloImpl implements IssueCommandBlo {
@@ -53,7 +58,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     @Override
     public long confirmTriage(SessionContext session, TriagedIssue issue, String fromState) {
         if (!dao.handlerInDepartment(session.organizationId(), issue.department(), issue.handler())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         // The main department becomes the owner: its template, with the received and main departments as relations.
         policies.rehome(new ResourcePolicyRegistration(session.organizationId(), session.accountId(), issue.id(), TYPE,
@@ -69,8 +74,8 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         var context = dao.handlerSession(session.organizationId(), department, handler).orElse(null);
         var access = context == null ? null : auth.checkRead(context, id, TYPE);
         if (access == null || !access.allowed() || access.emergency()) {
-            var failure = new ResponseStatusException(HttpStatus.CONFLICT);
-            failure.getBody().setProperty("code", "PRIMARY_DEPARTMENT_CANNOT_READ");
+            var failure = new ConflictException();
+            failure.code(ErrorCode.PRIMARY_DEPARTMENT_CANNOT_READ);
             throw failure;
         }
     }
@@ -81,15 +86,15 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         commands.lockWork(session.organizationId());
         if (input == null || input.target() == null || !LINK_TYPES.contains(input.type())
                 || "DUPLICATE_OF".equals(input.type())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var note = input.note() == null || input.note().isBlank() ? null : CommandRules.required(input.note(), 2000);
         var row = dao.lock(session.organizationId(), id).orElseThrow(this::missing);
         requireLinkAccess(session, id, row);
-        if (id.equals(input.target())) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+        if (id.equals(input.target())) throw new UnprocessableException();
         dao.linkTarget(session.organizationId(), input.target()).orElseThrow(this::missing);
         if (!readable(session, input.target())) throw missing();
-        if (dao.activeLink(id, input.target(), input.type())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (dao.activeLink(id, input.target(), input.type())) throw new ConflictException();
         var link = dao.addLink(session, id, input.target(), input.type(), note);
         return new CommandResult(link, null, null);
     }
@@ -110,7 +115,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     public CommandResult closeDuplicate(SessionContext session, UUID id, String key, IssueChange.Duplicate input) {
         commands.lockWork(session.organizationId());
         if (input == null || input.target() == null || id.equals(input.target())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var note = input.note() == null || input.note().isBlank() ? null : CommandRules.required(input.note(), 2000);
         var row = dao.lock(session.organizationId(), id).orElseThrow(this::missing);
@@ -118,10 +123,10 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         var hash = CommandRules.digest(input.target(), note, input.expectedVersion());
         return commands.once(session, "POST /issues/" + id + "/duplicate", key, hash, 200, () -> {
             CommandRules.requireVersion(row.version(), input.expectedVersion());
-            if ("CLOSED".equals(row.state()) || dao.unfinishedTasks(id)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            if ("CLOSED".equals(row.state()) || dao.unfinishedTasks(id)) throw new ConflictException();
             var target = dao.linkTarget(session.organizationId(), input.target()).orElseThrow(this::missing);
             if (!readable(session, target.id())) throw missing();
-            if ("DUPLICATE".equals(target.closedReason())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            if ("DUPLICATE".equals(target.closedReason())) throw new ConflictException();
             dao.addLink(session, id, target.id(), "DUPLICATE_OF", note);
             dao.closeDuplicate(id, row.state(), row.version(), session.accountId(), note);
             return new CommandResult(id, null, row.version() + 1);
@@ -134,7 +139,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         boolean allowed = row.department() == null
                 ? auth.hasRole(session, "VOICE_TRIAGE", null)
                 : auth.hasRole(session, "DECIDE", row.department()) && auth.check(session, id, TYPE, "DECIDE").allowed();
-        if (!allowed) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if (!allowed) throw new ForbiddenException();
     }
 
     private boolean readable(SessionContext session, UUID id) {
@@ -142,17 +147,17 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         return access.allowed() && !access.emergency();
     }
 
-    private ResponseStatusException missing() {
-        return new ResponseStatusException(HttpStatus.NOT_FOUND);
+    private BusinessException missing() {
+        return new NotFoundException();
     }
 
     @Override
     public IssueChange.HandlerOptions handlerOptions(SessionContext session, UUID id) {
         var row = dao.handlerContext(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (row.department() == null) throw new ResponseStatusException(HttpStatus.CONFLICT);
+                .orElseThrow(() -> new NotFoundException());
+        if (row.department() == null) throw new ConflictException();
         requireDecisionAccess(session, id, row.department());
-        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if ("CLOSED".equals(row.state())) throw new ConflictException();
         return new IssueChange.HandlerOptions(row.handler(), dao.handlers(session.organizationId(), row.department()));
     }
 
@@ -160,13 +165,13 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     public CommandResult changeHandler(SessionContext session, UUID id, IssueChange.Handler input) {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
-        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if ("CLOSED".equals(row.state())) throw new ConflictException();
         var reason = CommandRules.required(input.reason(), 2000);
         if (input.id() == null || !dao.handlerInDepartment(session.organizationId(), row.department(), input.id())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var current = dao.handlerContext(session.organizationId(), id).orElseThrow();
-        if (current.handler().equals(input.id())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (current.handler().equals(input.id())) throw new ConflictException();
         dao.changeHandler(id, input.id(), session.accountId(), reason);
         return new CommandResult(id, null, row.version() + 1);
     }
@@ -175,8 +180,8 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     public CommandResult setKnowledge(SessionContext session, UUID id, IssueChange.KnowledgeSetting input) {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
-        if (input.enabled() == null) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
-        if ("CLOSED".equals(row.state())) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        if (input.enabled() == null) throw new UnprocessableException();
+        if ("CLOSED".equals(row.state())) throw new ConflictException();
         if (input.enabled() == row.knowledgeRequested()) return new CommandResult(id, null, row.version());
         dao.setKnowledge(id, row.version(), input.enabled(), session.accountId());
         return new CommandResult(id, null, row.version() + 1);
@@ -187,10 +192,10 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         var row = locked(session, id);
         CommandRules.requireVersion(row.version(), input.expectedVersion());
         if ("CLOSED".equals(row.state())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         if (input.analysis() != null && !dao.validAnalysis(id, input.analysis())) {
-            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            throw new UnprocessableException();
         }
         var decision = CommandRules.required(input.decision(), 20_000);
         var reason = CommandRules.required(input.reason(), 2000);
@@ -214,7 +219,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         return commands.once(session, "POST /issues/" + id + "/close", key, hash, 200, () -> {
             CommandRules.requireVersion(row.version(), input.expectedVersion());
             if ("CLOSED".equals(row.state()) || dao.unfinishedTasks(id)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT);
+                throw new ConflictException();
             }
             var decision = closeDecision(session, id, row, type, note, outcome, reference);
             var nextRevision = row.version() + 1;
@@ -236,7 +241,7 @@ class IssueCommandBloImpl implements IssueCommandBlo {
         return switch (type) {
             case "NO_REPLY_NEEDED" -> {
                 if (outcome != null || reference != null) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                    throw new UnprocessableException();
                 }
                 var requiredNote = CommandRules.required(note, 2000);
                 yield dao.addDecision(id, actor, row.decision(), null, requiredNote, "NO_REPLY_NEEDED");
@@ -244,10 +249,10 @@ class IssueCommandBloImpl implements IssueCommandBlo {
             case "RESOLVED" -> {
                 if (outcome == null || outcome.result() == null || !OUTCOME_RESULTS.contains(outcome.result())
                         || reference != null) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                    throw new UnprocessableException();
                 }
                 if (row.decision() == null) {
-                    throw new ResponseStatusException(HttpStatus.CONFLICT);
+                    throw new ConflictException();
                 }
                 var summary = CommandRules.required(outcome.summary(), 20_000);
                 dao.addOutcome(id, row.decision(),
@@ -257,14 +262,14 @@ class IssueCommandBloImpl implements IssueCommandBlo {
             case "AI_REFERENCE" -> {
                 if (outcome != null || reference == null
                         || (reference.document() == null) == (reference.knowledge() == null)) {
-                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+                    throw new UnprocessableException();
                 }
                 var reason = CommandRules.required(reference.reason(), 2000);
                 var source = dao.publishedSource(session.organizationId(), reference)
-                        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                        .orElseThrow(() -> new NotFoundException());
                 var access = auth.checkRead(session, source.resource(), source.type());
                 if (!access.allowed() || access.emergency()) {
-                    throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                    throw new NotFoundException();
                 }
                 var decision = dao.addDecision(id, actor, row.decision(), null, reason, "AI_REFERENCE");
                 dao.recordReference(id, actor, decision,
@@ -274,17 +279,17 @@ class IssueCommandBloImpl implements IssueCommandBlo {
                 }
                 yield decision;
             }
-            default -> throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
+            default -> throw new UnprocessableException();
         };
     }
 
     private LockedIssue locked(SessionContext session, UUID id) {
         commands.lockWork(session.organizationId());
         var row = dao.lock(session.organizationId(), id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .orElseThrow(() -> new NotFoundException());
         if (row.department() == null) {
             if (!readable(session, id)) throw missing();
-            throw new ResponseStatusException(HttpStatus.CONFLICT);
+            throw new ConflictException();
         }
         requireDecisionAccess(session, id, row.department());
         return row;
@@ -292,10 +297,10 @@ class IssueCommandBloImpl implements IssueCommandBlo {
 
     private void requireDecisionAccess(SessionContext session, UUID id, UUID department) {
         if (!auth.check(session, id, "ISSUE", "DECIDE").allowed()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+            throw new NotFoundException();
         }
         if (!auth.hasRole(session, "DECIDE", department)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            throw new ForbiddenException();
         }
     }
 }
