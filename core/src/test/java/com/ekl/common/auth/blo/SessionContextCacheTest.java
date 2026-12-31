@@ -119,7 +119,7 @@ class SessionContextCacheTest {
                 return List.of(new AssignmentSummary(FIRST, DEPARTMENT, "Support", "PRIMARY"));
             }
         };
-        return new LoginBloImpl(database, database, sessions, new com.ekl.framework.session.CurrentSession(sessions, database, recheck),
+        return new LoginBloImpl(database, database, sessions, com.ekl.framework.session.CurrentSession.over(sessions, database, recheck),
                 assignments, passwords, 5, 900, 300);
     }
 

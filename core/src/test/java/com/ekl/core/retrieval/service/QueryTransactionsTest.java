@@ -34,9 +34,14 @@ class QueryTransactionsTest {
             UUID.randomUUID(), "E", "N", UUID.randomUUID(), 1);
     /** The session at the Service entrance, without Redis. */
     private static final com.ekl.framework.session.CurrentSession SESSIONS =
-            new com.ekl.framework.session.CurrentSession(null, null, "") {
+            new com.ekl.framework.session.CurrentSession() {
                 @Override
                 public SessionContext current(String sessionId, UUID accountId) {
+                    return SESSION;
+                }
+
+                @Override
+                public SessionContext current(RequestActor actor) {
                     return SESSION;
                 }
             };
