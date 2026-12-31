@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S051] 2026-12-09 검색 검증(추적) 화면
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.retrieval.blo;
 
 import java.util.HashMap;
@@ -13,9 +14,9 @@ import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.RagTrace;
 import com.ekl.core.retrieval.dao.RagTraceDao;
+import com.ekl.framework.util.Hashes;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -97,7 +98,7 @@ class RagTraceBloImpl implements RagTraceBlo {
 
     /** A short, stable reference that lets two traces be compared without exposing the chunk id. */
     private static String reference(UUID chunk) {
-        return HexFormat.of().formatHex(LocalBlobStore.sha256(chunk.toString().getBytes(UTF_8))).substring(0, 10);
+        return HexFormat.of().formatHex(Hashes.sha256(chunk.toString().getBytes(UTF_8))).substring(0, 10);
     }
 
     private static String snippet(String text) {

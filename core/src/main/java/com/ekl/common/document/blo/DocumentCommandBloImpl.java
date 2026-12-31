@@ -5,6 +5,7 @@
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S010] 2026-11-29 문서 게시·회수 권한을 선택 발령 기준으로 판정
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.common.document.blo;
 
 import com.ekl.common.document.LockedDocument;
@@ -27,7 +28,8 @@ import com.ekl.common.document.dao.DocumentDao;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.common.support.blob.BlobStore;
+import com.ekl.framework.util.Hashes;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -39,12 +41,12 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
     private final AuthorizationBlo auth;
     private final PolicyRegistrationBlo policies;
     private final CommandBlo commands;
-    private final LocalBlobStore blobs;
+    private final BlobStore blobs;
     private final DocumentDao dao;
     private final BlobDao blobRecords;
 
     DocumentCommandBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                           CommandBlo commands, LocalBlobStore blobs, DocumentDao dao, BlobDao blobRecords) {
+                           CommandBlo commands, BlobStore blobs, DocumentDao dao, BlobDao blobRecords) {
         this.auth = auth;
         this.policies = policies;
         this.commands = commands;
@@ -229,7 +231,7 @@ class DocumentCommandBloImpl implements DocumentCommandBlo {
         if (mime.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT);
         }
-        return new ValidatedFile(bytes, mime, LocalBlobStore.sha256(bytes));
+        return new ValidatedFile(bytes, mime, Hashes.sha256(bytes));
     }
 
     private boolean isWordDocument(byte[] bytes) throws IOException {

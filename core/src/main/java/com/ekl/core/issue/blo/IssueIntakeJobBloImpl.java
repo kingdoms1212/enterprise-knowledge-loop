@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S071] 2026-12-28 분류 제안을 로컬 LLM으로: 후보는 Core가 고르고, 모델 대기 중 잠금 없음, 실패하면 규칙 결과로 채우고 수동 확인 표시
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.IssueIntakeJobReference;
@@ -23,7 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.common.support.blob.BlobStore;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.TriagePort;
 import com.ekl.common.support.OutboxLease;
@@ -33,6 +34,7 @@ import com.ekl.core.issue.dao.IssueIntakeJobDao;
 import com.ekl.framework.cluster.ClusterBusyException;
 import com.ekl.framework.cluster.ClusterPermits;
 import com.ekl.framework.cluster.ClusterSettings;
+import com.ekl.framework.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -56,7 +58,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
                     + "(?:이름|성명|주소|계좌|카드번호|password|address|account number)\\s*[:：]");
     private static final Pattern TERM = Pattern.compile("[\\p{L}\\p{N}]{2,20}");
 
-    private final LocalBlobStore blobs;
+    private final BlobStore blobs;
     private final IssueIntakeJobDao dao;
     private final IssueDao issues;
     private final OutboxDao jobs;
@@ -65,7 +67,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
     private final ClusterSettings settings;
     private final JsonMapper json;
 
-    IssueIntakeJobBloImpl(LocalBlobStore blobs, IssueIntakeJobDao dao, IssueDao issues, OutboxDao jobs,
+    IssueIntakeJobBloImpl(BlobStore blobs, IssueIntakeJobDao dao, IssueDao issues, OutboxDao jobs,
                           ObjectProvider<TriagePort> triage, ClusterPermits permits, ClusterSettings settings,
                           JsonMapper json) {
         this.blobs = blobs;
@@ -92,7 +94,7 @@ class IssueIntakeJobBloImpl implements IssueIntakeJobBlo {
         String body;
         try {
             var bytes = blobs.read(input.blob(), 400_000);
-            if (!MessageDigest.isEqual(input.hash(), LocalBlobStore.sha256(bytes))) {
+            if (!MessageDigest.isEqual(input.hash(), Hashes.sha256(bytes))) {
                 throw new IOException("VOC blob checksum disagrees");
             }
             body = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();

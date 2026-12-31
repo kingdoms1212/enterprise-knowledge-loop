@@ -4,6 +4,7 @@
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 // [S090] 2026-12-30 현재 세션 꺼내기는 framework/session(CurrentSession)으로
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.common.auth.blo;
 
 import com.ekl.common.auth.AccountCredential;
@@ -23,7 +24,7 @@ import com.ekl.common.auth.dao.LoginDao;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.SessionStore;
 import com.ekl.framework.session.StoredSessionContext;
-import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.framework.util.Hashes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -69,7 +70,7 @@ class LoginBloImpl implements LoginBlo {
         }
         // Throttling is keyed by organization and employee number whether or not the account exists, so the
         // response never tells which employee numbers are valid.
-        var subject = LocalBlobStore.sha256((organizationId + ":" + employeeNumber.strip()).getBytes(StandardCharsets.UTF_8));
+        var subject = Hashes.sha256((organizationId + ":" + employeeNumber.strip()).getBytes(StandardCharsets.UTF_8));
         if (dao.locked(organizationId, subject)) {
             var failure = new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
             failure.getBody().setProperty("code", "LOGIN_LOCKED");

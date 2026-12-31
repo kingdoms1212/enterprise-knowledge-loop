@@ -5,6 +5,7 @@
 // [S036] 2026-11-30 지식 초안 공식 근거 추가·제거
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.LockedVersion;
@@ -19,13 +20,13 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.common.audit.ResourceAccessAudit;
 import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.distribution.blo.DistributionCommandBlo;
 import com.ekl.core.knowledge.KnowledgeDraftEdit;
 import com.ekl.core.knowledge.KnowledgeRetirement;
 import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.framework.util.Hashes;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -68,7 +69,7 @@ class KnowledgeCommandBloImpl implements KnowledgeCommandBlo {
         }
         var body = CommandRules.required(input.body(), 100_000);
         dao.editDraft(version, row.revision(), session.accountId(), body,
-                LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
+                Hashes.sha256(body.getBytes(StandardCharsets.UTF_8)));
         return new CommandResult(version, null, row.revision() + 1);
     }
 

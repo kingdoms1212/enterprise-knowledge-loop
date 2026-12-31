@@ -1,15 +1,14 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
-package com.ekl.common.support.service;
+// [S097] 2027-01-01 BlobStore 인터페이스의 로컬 디스크 구현(패키지 안에서만 보임), SHA-256은 framework Hashes로
+package com.ekl.common.support.blob;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 
 import org.apache.logging.log4j.LogManager;
@@ -20,7 +19,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Component
-public class LocalBlobStore {
+class LocalBlobStore implements BlobStore {
     private static final Logger LOGGER = LogManager.getLogger(LocalBlobStore.class);
     private final Path root;
 
@@ -28,6 +27,7 @@ public class LocalBlobStore {
         this.root = Path.of(root).toAbsolutePath().normalize();
     }
 
+    @Override
     public String store(byte[] bytes) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             throw new IllegalStateException("Blob storage requires transaction synchronization");
@@ -57,6 +57,7 @@ public class LocalBlobStore {
         return key;
     }
 
+    @Override
     public byte[] read(String key, int maxBytes) throws IOException {
         var path = root.resolve(UUID.fromString(key).toString());
         try (var stream = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
@@ -65,14 +66,6 @@ public class LocalBlobStore {
                 throw new IOException("Blob exceeds the read limit");
             }
             return bytes;
-        }
-    }
-
-    public static byte[] sha256(byte[] bytes) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException(exception);
         }
     }
 }

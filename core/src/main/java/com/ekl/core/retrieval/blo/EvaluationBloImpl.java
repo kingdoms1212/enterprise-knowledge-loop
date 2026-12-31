@@ -6,6 +6,7 @@
 // [S071] 2026-12-28 VOC 분류 평가(CLASSIFY): 분류 프롬프트의 유형·메인 부서 정확도를 키워드 규칙과 비교
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S090] 2026-12-30 분류 평가(EvaluationClassify)·실험 기록(EvaluationTracking)·공통 규칙(EvaluationRules)을 나눔(동작 같음)
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -18,7 +19,6 @@ import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.OutputGuard;
@@ -26,6 +26,7 @@ import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.core.retrieval.dao.EvalRunDao;
 import com.ekl.core.retrieval.dao.EvalSetDao;
 import com.ekl.core.retrieval.dao.EvaluationQueryDao;
+import com.ekl.framework.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -89,7 +90,7 @@ class EvaluationBloImpl implements EvaluationBlo {
                 || input.version() < 1 || input.items() == null || input.items().isEmpty() || input.items().size() > 500) {
             throw bad();
         }
-        var hash = LocalBlobStore.sha256(json.writeValueAsString(input).getBytes(UTF_8));
+        var hash = Hashes.sha256(json.writeValueAsString(input).getBytes(UTF_8));
         var existing = dao.set(input.task(), input.split(), input.version());
         if (existing.isPresent()) {
             // Loading the same file again is a no-op; a different file under the same version is a conflict.
@@ -169,7 +170,7 @@ class EvaluationBloImpl implements EvaluationBlo {
         fingerprint.put("feedback", feedback.toString());
         fingerprint.put("item", item);
         var set = sets.insertSet(FEEDBACK_TASK, FEEDBACK_SPLIT, version,
-                LocalBlobStore.sha256(json.writeValueAsString(fingerprint).getBytes(UTF_8)));
+                Hashes.sha256(json.writeValueAsString(fingerprint).getBytes(UTF_8)));
         previousItems.forEach(old -> sets.copyItem(old.id(), set));
         var created = sets.insertItem(set, item, null, session.accountId());
         sets.insertItemSource(created, feedback, session.accountId());

@@ -2,6 +2,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.DetailRow;
@@ -21,11 +22,12 @@ import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.common.support.AuthorizedPage;
 import com.ekl.framework.page.CursorPage;
-import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.common.support.blob.BlobStore;
 import com.ekl.common.audit.ResourceAccessAudit;
 import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.core.issue.dao.IssueWorkspaceDao;
+import com.ekl.framework.util.Hashes;
 import org.springframework.stereotype.Component;
 
 /**
@@ -41,10 +43,10 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
     private final IssueWorkspaceDao dao;
     private final AuthorizationBlo authorization;
     private final AuditBlo audit;
-    private final LocalBlobStore blobs;
+    private final BlobStore blobs;
 
     IssueWorkspaceBloImpl(IssueWorkspaceDao dao, AuthorizationBlo authorization, AuditBlo audit,
-                          LocalBlobStore blobs) {
+                          BlobStore blobs) {
         this.dao = dao;
         this.authorization = authorization;
         this.audit = audit;
@@ -126,7 +128,7 @@ class IssueWorkspaceBloImpl implements IssueWorkspaceBlo {
     private Optional<IssueWorkspace.Raw> readOriginal(RawInput input) {
         try {
             var bytes = blobs.read(input.blob(), 400_000);
-            if (!MessageDigest.isEqual(input.checksum(), LocalBlobStore.sha256(bytes))) return Optional.empty();
+            if (!MessageDigest.isEqual(input.checksum(), Hashes.sha256(bytes))) return Optional.empty();
             var original = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
             return Optional.of(new IssueWorkspace.Raw(input.title(), original));
         } catch (IOException | IllegalArgumentException failure) {

@@ -12,6 +12,7 @@
 // [S061] 2026-12-10 GraphRAG: 권한 필터를 통과한 출처의 엔티티·관계만 따라가는 그래프 확장
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S091] 2026-12-30 표 소유: Base 밖 예외(권한 조건 검색), 검색 기록 표 4개의 소유를 @OwnsTables로 밝힘
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.retrieval.dao;
 
 import com.ekl.core.retrieval.DocumentNeighbor;
@@ -25,7 +26,6 @@ import java.util.stream.Collectors;
 
 import com.ekl.common.acl.SearchFilter;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.EmbeddingModel;
 import com.ekl.core.retrieval.DocumentQuery;
@@ -35,6 +35,7 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import com.ekl.framework.dao.OwnsTables;
+import com.ekl.framework.util.Hashes;
 import org.springframework.stereotype.Repository;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,9 +46,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 class DocumentQueryDaoImpl implements DocumentQueryDao {
     /** Retrieval configurations recorded per request (hashes of these labels go to ops.rag_requests). */
     private static final Map<String, byte[]> CONFIGS = Map.of(
-            "FTS", LocalBlobStore.sha256("content-fts-v2:simple:prefix".getBytes(UTF_8)),
-            "HYBRID_RULE", LocalBlobStore.sha256("content-hybrid-v2:rrf60:coverage".getBytes(UTF_8)),
-            "HYBRID_MODEL", LocalBlobStore.sha256("content-hybrid-v2:rrf60:model-rerank".getBytes(UTF_8)));
+            "FTS", Hashes.sha256("content-fts-v2:simple:prefix".getBytes(UTF_8)),
+            "HYBRID_RULE", Hashes.sha256("content-hybrid-v2:rrf60:coverage".getBytes(UTF_8)),
+            "HYBRID_MODEL", Hashes.sha256("content-hybrid-v2:rrf60:model-rerank".getBytes(UTF_8)));
     /**
      * Search candidates. During a pipeline switch the previous pipeline's index stays searchable until the reindex
      * worker replaces the active index revision with one built by the new pipeline, so search never goes empty.

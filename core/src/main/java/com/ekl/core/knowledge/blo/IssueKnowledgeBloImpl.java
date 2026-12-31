@@ -8,6 +8,7 @@
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S073] 2026-12-28 AI 초안 원안: 모델 호출은 트랜잭션 밖, AI 원안과 사람 수정본 분리, 실패 시 재시도·틀 초안
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.SourcePolicy;
@@ -29,7 +30,6 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
@@ -40,6 +40,7 @@ import com.ekl.core.ai.KnowledgeDraftPort;
 import com.ekl.framework.cluster.ClusterBusyException;
 import com.ekl.framework.cluster.ClusterPermits;
 import com.ekl.framework.cluster.ClusterSettings;
+import com.ekl.framework.util.Hashes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -322,7 +323,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
         knowledgeVersions.createDraft(session, knowledge, version, new NewKnowledge(title,
                 noAction ? "REFERENCE" : "FAIL".equals(row.result()) ? "LESSON" : "SOLUTION", body,
                 List.of(source), row.classification(), null, null),
-                LocalBlobStore.sha256(body.getBytes(StandardCharsets.UTF_8)));
+                Hashes.sha256(body.getBytes(StandardCharsets.UTF_8)));
         knowledgeVersions.addSource(version, source, new SourcePolicy(row.id(), "ISSUE",
                 row.department(), row.classification()));
         dependencies.addDependency(version, row.id());

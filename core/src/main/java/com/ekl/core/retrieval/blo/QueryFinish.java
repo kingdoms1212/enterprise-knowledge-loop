@@ -18,6 +18,7 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.retrieval.blo;
 
 import java.util.LinkedHashMap;
@@ -29,7 +30,6 @@ import java.util.concurrent.TimeUnit;
 import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.common.support.service.LocalBlobStore;
 import com.ekl.core.ai.GenerationPort;
 import com.ekl.core.retrieval.DocumentQuery.Generation;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
@@ -41,6 +41,7 @@ import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
+import com.ekl.framework.util.Hashes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -89,7 +90,7 @@ class QueryFinish {
         var auditReason = prepared.allFiltered() ? "ALL_FILTERED" : result.outcomeReason();
         var recorded = result.status().equals("ANSWERED") || generated != null ? sent : Map.<String, Hit>of();
         dao.record(session, prepared.pipeline(), prepared.issueId(),
-                LocalBlobStore.sha256(prepared.question().getBytes(UTF_8)), latency, result, auditReason,
+                Hashes.sha256(prepared.question().getBytes(UTF_8)), latency, result, auditReason,
                 prepared.config(), prepared.retrieved(), new LinkedHashMap<>(recorded), prepared.trace());
         return result;
     }

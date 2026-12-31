@@ -6,6 +6,7 @@
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 package com.ekl.core.issue.blo;
 
 import java.nio.charset.StandardCharsets;
@@ -19,13 +20,14 @@ import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
-import com.ekl.common.support.service.LocalBlobStore;
+import com.ekl.common.support.blob.BlobStore;
 import com.ekl.core.issue.TriagedIssue;
 
 import com.ekl.core.issue.IntakeChange;
 import com.ekl.common.document.dao.BlobDao;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.issue.dao.IssueIntakeDao;
+import com.ekl.framework.util.Hashes;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -35,14 +37,14 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
     private final AuthorizationBlo auth;
     private final PolicyRegistrationBlo policies;
     private final CommandBlo commands;
-    private final LocalBlobStore blobs;
+    private final BlobStore blobs;
     private final IssueIntakeDao dao;
     private final IssueCommandBlo issues;
     private final IssueDao issueRows;
     private final BlobDao blobRecords;
 
     IssueIntakeBloImpl(AuthorizationBlo auth, PolicyRegistrationBlo policies,
-                        CommandBlo commands, LocalBlobStore blobs, IssueIntakeDao dao, IssueCommandBlo issues,
+                        CommandBlo commands, BlobStore blobs, IssueIntakeDao dao, IssueCommandBlo issues,
                         IssueDao issueRows, BlobDao blobRecords) {
         this.issueRows = issueRows;
         this.blobRecords = blobRecords;
@@ -116,7 +118,7 @@ class IssueIntakeBloImpl implements IssueIntakeBlo {
                     input.receivedAt(), channel, urgency, originalExternalId);
             var dataset = dao.dataset(session.organizationId(), channel, synthetic);
             var blob = blobs.store(raw);
-            blobRecords.add(blob, LocalBlobStore.sha256(raw), raw.length, "text/plain; charset=utf-8", "RAW_SENSITIVE",
+            blobRecords.add(blob, Hashes.sha256(raw), raw.length, "text/plain; charset=utf-8", "RAW_SENSITIVE",
                     session.accountId());
             issueRows.createVoice(session, id, department, channel, externalId, fingerprint, normalized, blob, dataset);
             dao.provenance(dataset, id, normalized.externalId());
