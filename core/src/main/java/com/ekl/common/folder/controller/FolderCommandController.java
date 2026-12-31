@@ -1,12 +1,12 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
+// [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
 package com.ekl.common.folder.controller;
 
 import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.common.folder.FolderChange;
 import com.ekl.common.folder.service.FolderCommandService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -36,7 +36,8 @@ class FolderCommandController {
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> create(HttpServletRequest request, Authentication authentication,
                                      @RequestHeader(value = "Idempotency-Key", required = false) String key,
-                                     @RequestBody FolderChange.Create input) {
+                                     @RequestBody FolderChangeCreateRequest inputRequest) {
+        var input = FolderConverter.model(inputRequest);
         var result = folders.create(RequestActor.from(request, authentication), key, input);
         return Map.of("folder_id", result.id(), "row_version", result.rowVersion());
     }
@@ -44,7 +45,8 @@ class FolderCommandController {
     @PatchMapping("/{id}")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> rename(HttpServletRequest request, Authentication authentication,
-                                     @PathVariable("id") UUID id, @RequestBody FolderChange.Rename input) {
+                                     @PathVariable("id") UUID id, @RequestBody FolderChangeRenameRequest inputRequest) {
+        var input = FolderConverter.model(inputRequest);
         var result = folders.rename(RequestActor.from(request, authentication), id, input);
         return Map.of("folder_id", result.id(), "row_version", result.rowVersion());
     }
