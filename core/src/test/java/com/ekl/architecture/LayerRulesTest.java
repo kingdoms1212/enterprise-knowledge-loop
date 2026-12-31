@@ -254,6 +254,69 @@ class LayerRulesTest {
         System.out.println("ARCH|page-type|0 known violation(s) left");
     }
 
+    /**
+     * Controllers answer and read their own DTOs (records in the controller package), never a model record: the
+     * handler's return type and request body hold no record from outside a controller package, except the framework's
+     * page and command result. Maps and plain values (UUID, time and the like) need no DTO. No class outside a
+     * controller package uses a controller's Request/Response DTO.
+     */
+    @Test
+    void controllersSpeakInTheirOwnDtos() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (!type.isAnnotatedWith(org.springframework.web.bind.annotation.RestController.class)) continue;
+            for (var method : type.getMethods()) {
+                if (!handler(method)) continue;
+                for (var used : records(method.getReturnType())) {
+                    found.add(outer(type) + "." + method.getName() + " returns " + used);
+                }
+                for (var parameter : method.getParameters()) {
+                    if (!parameter.isAnnotatedWith(org.springframework.web.bind.annotation.RequestBody.class)) continue;
+                    for (var used : records(parameter.getType())) {
+                        found.add(outer(type) + "." + method.getName() + " reads " + used);
+                    }
+                }
+            }
+        }
+        for (var type : classes) {
+            if (type.getPackageName().endsWith(".controller")) continue;
+            for (var dependency : type.getDirectDependenciesFromSelf()) {
+                var target = dependency.getTargetClass();
+                if (target.getPackageName().endsWith(".controller")
+                        && (target.getSimpleName().endsWith("Request") || target.getSimpleName().endsWith("Response"))) {
+                    found.add(outer(type) + " uses controller DTO " + target.getSimpleName());
+                }
+            }
+        }
+        org.assertj.core.api.Assertions.assertThat(found).as("controller speaking in a model").isEmpty();
+        System.out.println("ARCH|controller-dto|0 known violation(s) left");
+    }
+
+    private static final Set<String> FRAMEWORK_ANSWERS = Set.of("com.ekl.framework.page.CursorPage",
+            "com.ekl.framework.blo.CommandResult");
+
+    private static boolean handler(com.tngtech.archunit.core.domain.JavaMethod method) {
+        for (var annotation : List.of("Get", "Post", "Put", "Patch", "Delete", "Request")) {
+            if (method.isAnnotatedWith("org.springframework.web.bind.annotation." + annotation + "Mapping")) return true;
+        }
+        return false;
+    }
+
+    /** The records from outside a controller package in the type and its type arguments. */
+    private static Set<String> records(com.tngtech.archunit.core.domain.JavaType type) {
+        var out = new TreeSet<String>();
+        var raw = type.toErasure();
+        if (raw.isArray()) raw = raw.getBaseComponentType();
+        if (raw.isRecord() && raw.getPackageName().startsWith("com.ekl.") && !raw.getPackageName().endsWith(".controller")
+                && !FRAMEWORK_ANSWERS.contains(raw.getName())) {
+            out.add(raw.getName().substring("com.ekl.".length()));
+        }
+        if (type instanceof com.tngtech.archunit.core.domain.JavaParameterizedType parameterized) {
+            for (var argument : parameterized.getActualTypeArguments()) out.addAll(records(argument));
+        }
+        return out;
+    }
+
     private static void check(String rule, Set<String> found) {
         var known = KNOWN.stream().filter(line -> line.startsWith(rule + ": "))
                 .map(line -> line.substring(rule.length() + 2)).collect(java.util.stream.Collectors.toSet());
