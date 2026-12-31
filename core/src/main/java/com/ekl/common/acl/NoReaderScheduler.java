@@ -2,6 +2,7 @@
 // [S021] 2026-11-29 긴급 열람과 볼 수 있는 사람이 없는 자료 관리
 // [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
 // [S070] 2026-12-26 서버 여러 대 중 한 대만 실행(BatchRunner 이름 잠금)
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.common.acl;
 
 import com.ekl.common.acl.service.NoReaderService;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 /** Daily check for resources nobody can read after leaves and transfers (design 3.15.2), one transaction per organization. */
 @Component
 class NoReaderScheduler implements BatchJob {
+    static final String NAME = "no-reader-check";
     private final NoReaderService service;
 
     NoReaderScheduler(NoReaderService service) {
@@ -22,7 +24,7 @@ class NoReaderScheduler implements BatchJob {
 
     @Override
     public String name() {
-        return "no-reader-check";
+        return NAME;
     }
 
     @Override
@@ -39,17 +41,15 @@ class NoReaderScheduler implements BatchJob {
     @EnableScheduling
     @ConditionalOnExpression("${ekl.no-reader.enabled:true} and '${ekl.batch.scheduler:core}' == 'core'")
     static class Trigger {
-        private final NoReaderScheduler job;
         private final com.ekl.framework.batch.BatchRunner runner;
 
-        Trigger(NoReaderScheduler job, com.ekl.framework.batch.BatchRunner runner) {
-            this.job = job;
+        Trigger(com.ekl.framework.batch.BatchRunner runner) {
             this.runner = runner;
         }
 
         @Scheduled(cron = "${ekl.no-reader.cron:0 30 3 * * *}")
         void daily() {
-            runner.runOnce(job);
+            runner.runOnce(NAME);
         }
     }
 }

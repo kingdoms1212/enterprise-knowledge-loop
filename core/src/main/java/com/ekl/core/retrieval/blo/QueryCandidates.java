@@ -19,109 +19,26 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval.blo;
 
-import java.util.ArrayList;
 import java.util.List;
 
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.acl.blo.AuthorizationBlo;
-import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Request;
-import com.ekl.core.retrieval.KeywordQuery;
-import com.ekl.core.retrieval.dao.DocumentQueryDao;
-import com.ekl.framework.exception.BadRequestException;
-import com.ekl.framework.exception.NotFoundException;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
-
-/** Phase 1 and 2 of a question: start (tx) and the permission-filtered search with graph candidates (tx). */
-@Component
-class QueryCandidates {
-    private final AuthorizationBlo authorization;
-    private final DocumentQueryDao dao;
-    private final CommandBlo commands;
-    private final QueryChecks checks;
-    private final int graphDepth;
-
-    QueryCandidates(AuthorizationBlo authorization, DocumentQueryDao dao, CommandBlo commands, QueryChecks checks,
-                    @Value("${ekl.retrieval.graph-depth:1}") int graphDepth) {
-        if (graphDepth < -1 || graphDepth > 2) throw new IllegalArgumentException("ekl.retrieval.graph-depth must be -1..2");
-        this.authorization = authorization;
-        this.dao = dao;
-        this.commands = commands;
-        this.checks = checks;
-        this.graphDepth = graphDepth;
-    }
-
+interface QueryCandidates {
     /** The question and its size, checked before anything else (400). */
-    DocumentQueryFlow open(Request request) {
-        var flow = new DocumentQueryFlow();
-        String question = request.question() == null ? "" : request.question().strip();
-        int topK = request.topK() == null ? 5 : request.topK();
-        if (question.isBlank() || question.length() > 1000 || question.indexOf(0) >= 0 || topK < 1 || topK > 8) {
-            throw new BadRequestException();
-        }
-        flow.question = question;
-        flow.topK = topK;
-        flow.issueId = request.issueId();
-        return flow;
-    }
+    DocumentQueryFlow open(Request request);
 
     /** The linked issue must be readable; reads the active pipeline. The Service took the lock and the session. */
-    void start(DocumentQueryFlow flow, SessionContext session) {
-        flow.session = session;
-        if (flow.issueId != null) {
-            var read = authorization.checkRead(flow.session, flow.issueId, "ISSUE");
-            if (!read.allowed() || read.emergency()) {
-                throw new NotFoundException();
-            }
-        }
-        flow.pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
-        if (flow.pipeline == null) flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
-    }
+    void start(DocumentQueryFlow flow, SessionContext session);
 
-    void retrieve(DocumentQueryFlow flow, SessionCheck recheck) {
-        if (flow.early != null) return;
-        commands.lockOrganizationForQuery(flow.session.organizationId());
-        var pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
-        if (pipeline == null) {
-            flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
-            return;
-        }
-        // Another pipeline was activated after the question was embedded: its index cannot be searched with the old
-        // vector or morphemes, so this question runs keyword-only on the new index (degraded).
-        if (!java.util.Objects.equals(pipeline.model(), flow.pipeline.model())) flow.vector = null;
-        if (pipeline.kiwi() != flow.pipeline.kiwi()) flow.keywords = KeywordQuery.of(flow.question);
-        flow.pipeline = pipeline;
-        // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
-        // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
-        var filter = authorization.searchFilter(flow.session);
-        flow.filter = filter;
-        flow.trace.filter(filter.searchAclIds().size());
-        flow.trace.stage("filter");
-        var retrieved = filter.isEmpty() ? List.<Hit>of()
-                : dao.search(filter, flow.keywords, pipeline, flow.vector, 20);
-        flow.trace.stage("search");
-        retrieved = withGraph(false, filter, pipeline, flow.keywords, retrieved);
-        flow.trace.stage("graph");
-        flow.retrieved = retrieved;
-        flow.allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
-        flow.config = flow.vector == null ? "FTS" : "HYBRID_RULE";
-        flow.reranked = null;
-        if (retrieved.isEmpty()) {
-            flow.early = response(flow.id, "NO_EVIDENCE", "NO_EVIDENCE");
-        } else if (!checks.stillAllowed(recheck, flow.session, retrieved)) {
-            // Checked right before any chunk text leaves Core for the reranker.
-            flow.early = response(flow.id, "DENIED", "ACL_CHANGED");
-        }
-    }
+    void retrieve(DocumentQueryFlow flow, SessionCheck recheck);
 
     /**
      * GraphRAG: adds resources linked to the search hits through the knowledge graph, after the search and before
@@ -130,14 +47,5 @@ class QueryCandidates {
      * A graph depth of -1 turns the graph off (evaluation baseline).
      */
     List<Hit> withGraph(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
-                                List<Hit> retrieved) {
-        if (graphDepth < 0 || retrieved.isEmpty()) return retrieved;
-        var seeds = retrieved.stream().map(Hit::revision).distinct().toList();
-        var neighbors = dao.graphNeighbors(pipelineIndex, filter, pipeline, seeds, keywords, graphDepth, GRAPH_LIMIT);
-        if (neighbors.isEmpty()) return retrieved;
-        var chunks = retrieved.stream().map(Hit::chunk).collect(java.util.stream.Collectors.toSet());
-        var merged = new ArrayList<>(retrieved);
-        neighbors.stream().filter(hit -> chunks.add(hit.chunk())).forEach(merged::add);
-        return List.copyOf(merged);
-    }
+            List<Hit> retrieved);
 }

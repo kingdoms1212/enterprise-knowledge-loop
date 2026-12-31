@@ -2,6 +2,7 @@
 // [S020] 2026-11-29 지식화 후보 감지와 지식 재검토 기한
 // [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
 // [S070] 2026-12-26 서버 여러 대 중 한 대만 실행(BatchRunner 이름 잠금)
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.knowledge;
 
 import com.ekl.core.knowledge.service.KnowledgeFollowUpService;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 /** Periodic knowledge candidate detection (design 4.4.1: found by a job, never computed on screen open). */
 @Component
 class KnowledgeCandidateScheduler implements BatchJob {
+    static final String NAME = "knowledge-candidates";
     private final KnowledgeFollowUpService followUps;
 
     KnowledgeCandidateScheduler(KnowledgeFollowUpService followUps) {
@@ -22,7 +24,7 @@ class KnowledgeCandidateScheduler implements BatchJob {
 
     @Override
     public String name() {
-        return "knowledge-candidates";
+        return NAME;
     }
 
     @Override
@@ -35,18 +37,16 @@ class KnowledgeCandidateScheduler implements BatchJob {
     @EnableScheduling
     @ConditionalOnExpression("${ekl.knowledge-candidates.enabled:true} and '${ekl.batch.scheduler:core}' == 'core'")
     static class Trigger {
-        private final KnowledgeCandidateScheduler job;
         private final com.ekl.framework.batch.BatchRunner runner;
 
-        Trigger(KnowledgeCandidateScheduler job, com.ekl.framework.batch.BatchRunner runner) {
-            this.job = job;
+        Trigger(com.ekl.framework.batch.BatchRunner runner) {
             this.runner = runner;
         }
 
         @Scheduled(initialDelayString = "${ekl.knowledge-candidates.initial-delay-ms:60000}",
                 fixedDelayString = "${ekl.knowledge-candidates.poll-ms:3600000}")
         void detect() {
-            runner.runOnce(job);
+            runner.runOnce(NAME);
         }
     }
 }

@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval;
 
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,6 @@ class KeywordQueryTest {
 
     @Test
     void literalVectorIsLocaleIndependent() {
-        assertThat(TextEmbedding.literal(new float[] {0.5f, -1.25f})).isEqualTo("[0.5000000,-1.250000]");
+        assertThat(ModelTextEmbedding.literal(new float[] {0.5f, -1.25f})).isEqualTo("[0.5000000,-1.250000]");
     }
 }

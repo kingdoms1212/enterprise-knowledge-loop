@@ -2,6 +2,7 @@
 // [S052] 2026-12-09 원장과 검색 조회 표의 정합성 점검
 // [S067] 2026-12-20 Airflow·MLflow 연결 자리(배치 작업·실험 기록 인터페이스와 설정값)
 // [S070] 2026-12-26 서버 여러 대 중 한 대만 실행(BatchRunner 이름 잠금)
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.common.acl;
 
 import com.ekl.common.acl.service.PolicyGraphCheckService;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 /** Daily comparison of the search lookup tables with the ledger (design 6.5.2). */
 @Component
 class PolicyGraphCheckScheduler implements BatchJob {
+    static final String NAME = "policy-graph-check";
     private final PolicyGraphCheckService service;
 
     PolicyGraphCheckScheduler(PolicyGraphCheckService service) {
@@ -21,7 +23,7 @@ class PolicyGraphCheckScheduler implements BatchJob {
 
     @Override
     public String name() {
-        return "policy-graph-check";
+        return NAME;
     }
 
     @Override
@@ -34,17 +36,15 @@ class PolicyGraphCheckScheduler implements BatchJob {
     @Component
     @ConditionalOnExpression("${ekl.policy-graph-check.enabled:true} and '${ekl.batch.scheduler:core}' == 'core'")
     static class Trigger {
-        private final PolicyGraphCheckScheduler job;
         private final com.ekl.framework.batch.BatchRunner runner;
 
-        Trigger(PolicyGraphCheckScheduler job, com.ekl.framework.batch.BatchRunner runner) {
-            this.job = job;
+        Trigger(com.ekl.framework.batch.BatchRunner runner) {
             this.runner = runner;
         }
 
         @Scheduled(cron = "${ekl.policy-graph-check.cron:0 50 3 * * *}")
         void daily() {
-            runner.runOnce(job);
+            runner.runOnce(NAME);
         }
     }
 }

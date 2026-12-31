@@ -18,88 +18,23 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval.blo;
 
-import com.ekl.core.retrieval.DocumentNeighbor;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Response;
-import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.framework.session.SessionCheck;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+interface QuerySelection {
+    Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck);
 
-/** Phase 3 of a question: the context, chosen and checked again before any text goes to the model (tx). */
-@Component
-class QuerySelection {
-    private final DocumentQueryDao dao;
-    private final CommandBlo commands;
-    private final QueryChecks checks;
-    private final int graphDepth;
-    private final boolean graphSlot;
-    private final boolean procedureSlot;
-    private final int neighborChars;
-    private final boolean slotFromContext;
-
-    QuerySelection(DocumentQueryDao dao, CommandBlo commands, QueryChecks checks,
-                   @Value("${ekl.retrieval.graph-depth:1}") int graphDepth,
-                   @Value("${ekl.retrieval.graph-slot:true}") boolean graphSlot,
-                   @Value("${ekl.retrieval.procedure-slot:false}") boolean procedureSlot,
-                   @Value("${ekl.retrieval.neighbor-chars:400}") int neighborChars,
-                   @Value("${ekl.retrieval.graph-slot-from-context:true}") boolean slotFromContext) {
-        if (neighborChars < 0 || neighborChars > 2000) throw new IllegalArgumentException("ekl.retrieval.neighbor-chars must be 0..2000");
-        this.dao = dao;
-        this.commands = commands;
-        this.checks = checks;
-        this.graphDepth = graphDepth;
-        this.graphSlot = graphSlot;
-        this.procedureSlot = procedureSlot;
-        this.neighborChars = neighborChars;
-        this.slotFromContext = slotFromContext;
-    }
-
-    Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck) {
-        if (flow.early == null) {
-            commands.lockOrganizationForQuery(flow.session.organizationId());
-            // The policy epoch moves with every permission, publication and organization change. A move since the
-            // search means the candidates were filtered with old permissions: search again rather than answer
-            // "permission changed" for a change that may not touch this question.
-            var current = dao.pipeline(flow.session.organizationId()).orElse(null);
-            if (retry && !flow.pipeline.equals(current)) return null;
-        }
-        if (flow.early != null) return prepared(flow, Map.of(), false, flow.early);
-        var retrieved = flow.retrieved;
-        if (flow.reranked != null) flow.config = "HYBRID_MODEL";
-        var hits = procedureSlot(flow.question, retrieved, graphSlot(false, flow.filter, flow.pipeline, flow.keywords,
-                retrieved, flow.reranked != null ? flow.reranked : flow.vector == null
-                        ? retrieved.subList(0, Math.min(flow.topK, retrieved.size()))
-                        : ruleRerank(flow.question, retrieved, flow.topK)));
-        boolean degraded = flow.vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
-                || (flow.pipeline.reranker() != null && flow.reranked == null);
-        if (!checks.stillAllowed(recheck, flow.session, hits)) {
-            return prepared(flow, Map.of(), degraded, response(flow.id, "DENIED", "ACL_CHANGED"));
-        }
-        var sent = new LinkedHashMap<String, Hit>();
-        for (var hit : withNeighbors(hits)) sent.put("s" + (sent.size() + 1), hit);
-        return prepared(flow, sent, degraded, null);
-    }
-
-    Prepared prepared(DocumentQueryFlow flow, Map<String, Hit> sent, boolean degraded, Response early) {
-        return new Prepared(flow.id, flow.started, flow.session, flow.pipeline, flow.issueId, flow.question,
-                flow.retrieved, sent, flow.config, degraded, flow.allFiltered, flow.trace, early);
-    }
+    Prepared prepared(DocumentQueryFlow flow, Map<String, Hit> sent, boolean degraded, Response early);
 
     /**
      * Multi-hop context: the reranker scores each chunk against the question alone, so a resource that is only linked
@@ -108,20 +43,7 @@ class QuerySelection {
      * is used, so it went through the same filter and is checked again with the rest before any text is sent.
      */
     List<Hit> graphSlot(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
-                                List<Hit> retrieved, List<Hit> hits) {
-        if (!graphSlot || graphDepth < 0 || hits.isEmpty() || hits.stream().anyMatch(Hit::fromGraph)) return hits;
-        if (slotFromContext) return slotFromContext(pipelineIndex, filter, pipeline, keywords, retrieved, hits);
-        var neighbor = dao.graphNeighbors(pipelineIndex, filter, pipeline, List.of(hits.get(0).revision()), keywords,
-                graphDepth, 1);
-        if (neighbor.isEmpty()) return hits;
-        var revision = neighbor.get(0).revision();
-        var candidate = retrieved.stream().filter(hit -> hit.fromGraph() && hit.revision().equals(revision)).findFirst();
-        if (candidate.isEmpty()) return hits;
-        // With a single hit the neighbour is added beside it; otherwise it takes the lowest place.
-        var slotted = new ArrayList<>(hits.size() < 2 ? hits : hits.subList(0, hits.size() - 1));
-        slotted.add(candidate.get());
-        return List.copyOf(slotted);
-    }
+            List<Hit> retrieved, List<Hit> hits);
 
     /**
      * [S083] A chunk is often one sentence, so a runbook found by its last step ("충전 뒤 원래 업체로 되돌린다") reaches
@@ -130,48 +52,7 @@ class QuerySelection {
      * Only the text sent to the model changes: the source, its citation and its permission stay those of the hit.
      * Two hits of one revision become one source (fewer sources then, never other documents).
      */
-    List<Hit> withNeighbors(List<Hit> hits) {
-        if (neighborChars <= 0 || hits.isEmpty()) return hits;
-        var byHit = new HashMap<UUID, List<DocumentNeighbor>>();
-        for (var near : dao.neighbors(hits.stream().map(Hit::chunk).toList(), neighborChars)) {
-            byHit.computeIfAbsent(near.hit(), key -> new ArrayList<>()).add(near);
-        }
-        // Chunks of one revision become one source: the higher-ranked hit carries them in document order and the
-        // others leave the context, so the model reads a runbook once and whole rather than in pieces.
-        var merged = new LinkedHashMap<UUID, List<Hit>>();
-        for (var hit : hits) merged.computeIfAbsent(hit.revision(), key -> new ArrayList<>()).add(hit);
-        var result = new ArrayList<Hit>();
-        for (var group : merged.values()) {
-            var hit = group.get(0);
-            var ordinals = new HashMap<UUID, Integer>();
-            var texts = new HashMap<Integer, String>();
-            for (var sibling : group) {
-                for (var near : byHit.getOrDefault(sibling.chunk(), List.of())) {
-                    if (near.distance() == 0) texts.put(near.ordinal(), sibling.text());
-                }
-            }
-            int chars = 0;
-            for (var near : byHit.getOrDefault(hit.chunk(), List.of())) {
-                if (texts.containsKey(near.ordinal())) continue;
-                if (chars + near.text().length() > neighborChars) continue;
-                texts.put(near.ordinal(), near.text());
-                chars += near.text().length();
-            }
-            if (texts.size() < 2) {
-                result.addAll(group);
-                continue;
-            }
-            var text = String.join("\n", new java.util.TreeMap<>(texts).values());
-            result.add(new Hit(hit.chunk(), hit.revision(), hit.resource(), hit.type(), hit.version(), hit.acl(),
-                    hit.policyRevision(), hit.versionNumber(), hit.title(), hit.page(), hit.paragraph(), text, hit.rank(),
-                    hit.vectorReady(), hit.keywordRank(), hit.vectorRank(), hit.graphHops(), hit.graphLink(), hit.path()));
-        }
-        return List.copyOf(result);
-    }
-
-    /** [S083] A question that asks what to do ("어떻게", "조치" ...), not what something is. */
-    private static final java.util.regex.Pattern ACTION_QUESTION =
-            java.util.regex.Pattern.compile("어떻게|방법|조치|해결|대처|대응|처리해");
+    List<Hit> withNeighbors(List<Hit> hits);
 
     /**
      * [S083] Category as a priority, never a filter: when the question asks what to do and no document in the
@@ -179,54 +60,5 @@ class QuerySelection {
      * candidate already in {@code retrieved} takes the lowest place that is not the graph candidate. Candidates come
      * only from {@code retrieved}, so they passed the same permission filter and are checked again before sending.
      */
-    List<Hit> procedureSlot(String question, List<Hit> retrieved, List<Hit> hits) {
-        if (!procedureSlot || hits.size() < 2 || !ACTION_QUESTION.matcher(question).find()) return hits;
-        var versions = retrieved.stream().filter(hit -> "DOCUMENT".equals(hit.type())).map(Hit::version).distinct().toList();
-        if (versions.isEmpty()) return hits;
-        var categories = dao.documentCategories(versions);
-        if (hits.stream().anyMatch(hit -> "PROCEDURE".equals(categories.get(hit.version())))) return hits;
-        var inContext = hits.stream().map(Hit::resource).collect(java.util.stream.Collectors.toSet());
-        var procedures = retrieved.stream().filter(hit -> !inContext.contains(hit.resource())
-                && "PROCEDURE".equals(categories.get(hit.version()))).toList();
-        if (procedures.isEmpty()) return hits;
-        // A procedure the knowledge graph tied to the context comes first; otherwise the best-ranked one.
-        var chosen = procedures.stream().filter(Hit::fromGraph).findFirst().orElse(procedures.get(0));
-        var slotted = new ArrayList<>(hits);
-        int place = slotted.size() - 1;
-        if (slotted.get(place).fromGraph()) place--;
-        slotted.set(place, chosen);
-        return List.copyOf(slotted);
-    }
-
-    /**
-     * [S083] The words of a question often match look-alike documents better than the record that names the cause, so
-     * the top hit is a look-alike and its graph neighbour is not the runbook. Here every context hit is a seed, and the
-     * neighbour of the highest-ranked seed that has one takes the last place. As before, only a neighbour that is also
-     * a search candidate (same filter) is used, and it is checked again with the rest before any text is sent.
-     */
-    private List<Hit> slotFromContext(boolean pipelineIndex, SearchFilter filter, Pipeline pipeline, String keywords,
-                                      List<Hit> retrieved, List<Hit> hits) {
-        var seeds = hits.stream().map(Hit::revision).distinct().toList();
-        var inContext = hits.stream().map(Hit::revision).collect(java.util.stream.Collectors.toSet());
-        var candidates = retrieved.stream().map(Hit::revision).collect(java.util.stream.Collectors.toSet());
-        var neighbors = dao.graphNeighbors(pipelineIndex, filter, pipeline, seeds, keywords, graphDepth, 10).stream()
-                .filter(hit -> hit.path() != null && !inContext.contains(hit.revision())
-                        && candidates.contains(hit.revision()))
-                .toList();
-        for (var seed : seeds) {
-            var chosen = neighbors.stream().filter(hit -> seed.equals(hit.path().seedRevision())).findFirst();
-            if (chosen.isEmpty()) continue;
-            var slotted = new ArrayList<>(hits);
-            if (hits.size() < 2) {
-                slotted.add(chosen.get());
-                return List.copyOf(slotted);
-            }
-            // The lowest place that is not the seed itself, so the walk shown with the source starts in the context.
-            int place = slotted.size() - 1;
-            if (slotted.get(place).revision().equals(seed)) place--;
-            slotted.set(place, chosen.get());
-            return List.copyOf(slotted);
-        }
-        return hits;
-    }
+    List<Hit> procedureSlot(String question, List<Hit> retrieved, List<Hit> hits);
 }

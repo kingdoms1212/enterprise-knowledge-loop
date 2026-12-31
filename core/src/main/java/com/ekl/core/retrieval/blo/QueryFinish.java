@@ -19,136 +19,28 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval.blo;
 
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
-import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.acl.blo.AuthorizationBlo;
-import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.ai.GenerationPort;
 import com.ekl.core.retrieval.DocumentQuery.Generation;
-import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Response;
-import com.ekl.core.retrieval.InternalLinks;
-import com.ekl.core.retrieval.KeywordQuery;
-import com.ekl.core.retrieval.OutputGuard;
-import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.framework.util.Hashes;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
-import static java.nio.charset.StandardCharsets.UTF_8;
-
-/** Phase 4 of a question and the assistant tools: permissions checked again, output checked, request recorded (tx). */
-@Component
-class QueryFinish {
-    private final AuthorizationBlo authorization;
-    private final DocumentQueryDao dao;
-    private final CommandBlo commands;
-    private final QueryChecks checks;
-    private final QuerySelection selection;
-    private final int graphDepth;
-
-    QueryFinish(AuthorizationBlo authorization, DocumentQueryDao dao, CommandBlo commands, QueryChecks checks,
-                QuerySelection selection, @Value("${ekl.retrieval.graph-depth:1}") int graphDepth) {
-        this.authorization = authorization;
-        this.dao = dao;
-        this.commands = commands;
-        this.checks = checks;
-        this.selection = selection;
-        this.graphDepth = graphDepth;
-    }
-
-    Response finish(Prepared prepared, Generation generated, SessionCheck recheck) {
-        var session = prepared.session();
-        commands.lockOrganizationForQuery(session.organizationId());
-        var sent = prepared.sent();
-        Response result;
-        if (prepared.early() != null) {
-            result = prepared.early();
-        } else if (generated == null || generated.answer() == null) {
-            result = failed(prepared.id(), generated == null ? "AI_UNAVAILABLE" : generated.failure());
-        } else {
-            // A permission or policy change committed while the model was writing is caught here, under the lock
-            // that permission changes take exclusively.
-            var hits = List.copyOf(sent.values());
-            result = checks.stillAllowed(recheck, session, hits) ? accept(prepared, generated.answer())
-                    : response(prepared.id(), "DENIED", "ACL_CHANGED");
-        }
-        if (prepared.pipeline() == null) return result;
-        var latency = (int) Math.min(Integer.MAX_VALUE,
-                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - prepared.started()));
-        var auditReason = prepared.allFiltered() ? "ALL_FILTERED" : result.outcomeReason();
-        var recorded = result.status().equals("ANSWERED") || generated != null ? sent : Map.<String, Hit>of();
-        dao.record(session, prepared.pipeline(), prepared.issueId(),
-                Hashes.sha256(prepared.question().getBytes(UTF_8)), latency, result, auditReason,
-                prepared.config(), prepared.retrieved(), new LinkedHashMap<>(recorded), prepared.trace());
-        return result;
-    }
+interface QueryFinish {
+    Response finish(Prepared prepared, Generation generated, SessionCheck recheck);
 
     /** Output checks on a generated answer; the answer is only returned when every one passes. */
-    Response accept(Prepared prepared, GenerationPort.GeneratedAnswer result) {
-        var id = prepared.id();
-        var sent = prepared.sent();
-        var flags = result.flags() == null ? List.<String>of() : result.flags();
-        if (flags.contains("NO_EVIDENCE")) {
-            return response(id, "NO_EVIDENCE", "NO_EVIDENCE");
-        }
-        // The AI service already removes links; this second check stays in case it did not.
-        if (!MODES.contains(result.mode()) || OutputGuard.blocks(result.answer())) {
-            return response(id, "FAILED", "OUTPUT_BLOCKED");
-        }
-        var keys = result.citationKeys();
-        if (keys == null || keys.isEmpty() || !sent.keySet().containsAll(keys)) {
-            return response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
-        }
-        var sources = keys.stream().distinct().map(key -> sent.get(key).source(key)).toList();
-        // [S074] A link to an EKL detail page stays only when the asking user may read its target now (checked under
-        // the same query lock as the sources); otherwise only its text stays. The release-gate probe has no reader,
-        // so it keeps none.
-        var session = prepared.session();
-        var answer = InternalLinks.keepReadable(result.answer(), (type, resource) -> session != null
-                && checks.readable(session, type, resource)).answer();
-        // The answer is still returned when links were removed or a source looked like an injection attempt;
-        // the reason is kept for audit and evaluation.
-        var reason = flags.contains("INJECTION_SUSPECTED") ? "INJECTION_SUSPECTED"
-                : flags.contains("OUTPUT_BLOCKED") ? "OUTPUT_BLOCKED" : null;
-        return new Response(id, "ANSWERED", reason, prepared.degraded(), result.mode(), answer, sources);
-    }
+    Response accept(Prepared prepared, GenerationPort.GeneratedAnswer result);
 
     /** [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). */
-    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck) {
-        if (flow.early != null) return "DENIED".equals(flow.early.status()) ? null : List.of();
-        commands.lockOrganizationForQuery(flow.session.organizationId());
-        var hits = flow.reranked != null ? flow.reranked : flow.vector == null
-                ? flow.retrieved.subList(0, Math.min(flow.topK, flow.retrieved.size()))
-                : ruleRerank(flow.question, flow.retrieved, flow.topK);
-        if (!checks.stillAllowed(recheck, flow.session, hits)) return null;
-        return hits.stream().map(hit -> new com.ekl.core.retrieval.DocumentQuery.Found(hit.resource(), hit.type(),
-                hit.version(), hit.title(), hit.text())).toList();
-    }
+    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck);
 
     List<com.ekl.core.retrieval.DocumentQuery.Found> related(SessionContext session, UUID resource, String title,
-                                                             int limit, SessionCheck recheck) {
-        commands.lockOrganizationForQuery(session.organizationId());
-        var pipeline = dao.pipeline(session.organizationId()).orElse(null);
-        var filter = authorization.searchFilter(session);
-        if (pipeline == null || graphDepth < 0 || filter.isEmpty()) return List.of();
-        var seeds = dao.eligibleRevisions(filter, resource);
-        if (seeds.isEmpty()) return List.of();
-        var keywords = KeywordQuery.of(title == null ? "" : title);
-        var hits = selection.withNeighbors(dao.graphNeighbors(false, filter, pipeline, seeds, keywords, graphDepth, limit));
-        if (!checks.stillAllowed(recheck, session, hits)) return null;
-        return hits.stream().map(hit -> new com.ekl.core.retrieval.DocumentQuery.Found(hit.resource(), hit.type(),
-                hit.version(), hit.title(), contextText(hit, true))).toList();
-    }
+            int limit, SessionCheck recheck);
 }

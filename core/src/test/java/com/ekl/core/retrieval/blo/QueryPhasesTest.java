@@ -2,6 +2,7 @@
 // [S069] 2026-12-26 짧은 트랜잭션 질의 단계: 권한 판 번호가 바뀌면 다시 검색, 권한이 빠지면 차단
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별 클래스로 나눈 뒤에도 같은 단계 순서로 확인
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval.blo;
 
 import java.lang.reflect.Proxy;
@@ -168,16 +169,16 @@ class QueryPhasesTest {
         });
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
-        var models = new QueryModelCalls((ObjectProvider) none, (ObjectProvider) none, embedding((ObjectProvider) none),
+        var models = new QueryModelCallsImpl((ObjectProvider) none, (ObjectProvider) none, embedding((ObjectProvider) none),
                 false, false, "", new com.ekl.framework.cluster.LocalCluster(),
                 org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
                         .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
         int graphDepth = slotFromContext ? 1 : -1;
-        var checks = new QueryChecks(authorization, dao);
-        var candidates = new QueryCandidates(authorization, dao, commands, checks, graphDepth);
-        var selection = new QuerySelection(dao, commands, checks, graphDepth, slotFromContext, procedureSlot,
+        var checks = new QueryChecksImpl(authorization, dao);
+        var candidates = new QueryCandidatesImpl(authorization, dao, commands, checks, graphDepth);
+        var selection = new QuerySelectionImpl(dao, commands, checks, graphDepth, slotFromContext, procedureSlot,
                 neighborChars, slotFromContext);
-        var finish = new QueryFinish(authorization, dao, commands, checks, selection, graphDepth);
+        var finish = new QueryFinishImpl(authorization, dao, commands, checks, selection, graphDepth);
         return new Q(new DocumentQueryBloImpl(authorization, dao, candidates, selection, finish, models), selection);
     }
 
@@ -224,9 +225,9 @@ class QueryPhasesTest {
 
     private static TextEmbedding embedding(ObjectProvider<com.ekl.core.ai.RetrievalModelPort> models) {
         try {
-            var constructor = TextEmbedding.class.getDeclaredConstructor(ObjectProvider.class);
+            var constructor = Class.forName("com.ekl.core.retrieval.ModelTextEmbedding").getDeclaredConstructor(ObjectProvider.class);
             constructor.setAccessible(true);
-            return constructor.newInstance(models);
+            return (TextEmbedding) constructor.newInstance(models);
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
         }

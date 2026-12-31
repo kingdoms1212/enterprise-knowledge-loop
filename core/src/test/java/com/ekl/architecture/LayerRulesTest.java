@@ -5,6 +5,7 @@
 // [S101] 2027-01-01 업무층(service·blo) 클래스는 상속 없이 인터페이스 구현과 조합으로(Base 상속은 DAO 같은 기술 공통층만)
 // [S102] 2027-01-01 업무 패키지(common·core 아래 영역) 사이 순환 금지
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -225,6 +226,33 @@ class LayerRulesTest {
             }
         }
         check("business-inheritance", found);
+    }
+
+    /**
+     * A business class receives other beans through their interfaces: a constructor parameter of a com.ekl bean class
+     * (an object Spring creates, not a value or a record) is a concrete-class injection. Framework technical classes
+     * (com.ekl.framework) are outside this rule.
+     */
+    @Test
+    void businessClassesInjectInterfaces() {
+        var found = new TreeSet<String>();
+        for (var type : classes) {
+            if (type.getPackageName().startsWith("com.ekl.framework.")) continue;
+            if (type.isInterface() || type.isRecord() || type.isAnonymousClass()) continue;
+            if (!bean(type)) continue;
+            for (var constructor : type.getConstructors()) {
+                for (var parameter : constructor.getRawParameterTypes()) {
+                    if (parameter.getName().startsWith("com.ekl.") && !parameter.isInterface() && bean(parameter)) {
+                        found.add(outer(type) + " <- " + parameter.getSimpleName());
+                    }
+                }
+            }
+        }
+        check("concrete-injection", found);
+    }
+
+    private static boolean bean(JavaClass type) {
+        return type.isMetaAnnotatedWith("org.springframework.stereotype.Component");
     }
 
     /**

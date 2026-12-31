@@ -18,51 +18,21 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
+// [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 package com.ekl.core.retrieval.blo;
 
 import java.util.List;
 import java.util.UUID;
-
-import com.ekl.common.acl.ResourceSearchScope;
-import com.ekl.common.acl.SearchFilter;
-import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
-import com.ekl.core.retrieval.dao.DocumentQueryDao;
 import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
-import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
-
-/** The permission re-checks between a question's phases. */
-@Component
-class QueryChecks {
-    private final AuthorizationBlo authorization;
-    private final DocumentQueryDao dao;
-
-    QueryChecks(AuthorizationBlo authorization, DocumentQueryDao dao) {
-        this.authorization = authorization;
-        this.dao = dao;
-    }
-
+interface QueryChecks {
     /**
      * The asker's session is unchanged and every hit is still searchable under the same policy, read again now. Run
      * before any chunk text leaves Core (rerank, answer) and before an answer is returned.
      */
-    boolean stillAllowed(SessionCheck recheck, SessionContext session, List<Hit> hits) {
-        var current = recheck.current();
-        if (!current.equals(session)) {
-            return false;
-        }
-        var scopes = SOURCE_TYPES.stream().flatMap(type -> authorization.searchableScopes(current,
-                hits.stream().filter(hit -> type.equals(hit.type())).map(Hit::resource).distinct().toList(), type).stream())
-                .toList();
-        return hits.stream().allMatch(hit -> scopes.contains(new ResourceSearchScope(current.organizationId(),
-                hit.resource(), hit.acl(), hit.policyRevision())) && dao.isCurrent(current.organizationId(), hit));
-    }
+    boolean stillAllowed(SessionCheck recheck, SessionContext session, List<Hit> hits);
 
-    boolean readable(SessionContext session, String type, UUID resource) {
-        var access = authorization.checkRead(session, resource, type);
-        return access.allowed() && !access.emergency();
-    }
+    boolean readable(SessionContext session, String type, UUID resource);
 }
