@@ -35,7 +35,6 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `recordAccess(ResourceAccessAudit)` | void | - | - |
-| `findEvent(UUID, UUID, OffsetDateTime)` | Optional<AuditEventSummary> | - | - |
 
 ## DAO
 
@@ -53,7 +52,6 @@ flowchart LR
 |---|---|---|---|
 | `recordAccess(ResourceAccessAudit)` | void | - | - |
 | `record(AuditEvent)` | void | after_meta is built in SQL so each value keeps its database type in the JSON (a timestamptz stays in the database's format), as the business DAOs wrote it before the audit insert moved here. | - |
-| `findEvent(UUID, UUID, OffsetDateTime)` | Optional<AuditEventSummary> | - | - |
 
 ## 모델(계층 사이를 오가는 데이터)
 

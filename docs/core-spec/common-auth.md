@@ -15,22 +15,20 @@ flowchart LR
     n1["LoginService"]
   end
   subgraph BLO["BLO"]
-    n2["AuthBlo"]
-    n3["LoginBlo"]
+    n2["LoginBlo"]
   end
   subgraph DAO["DAO"]
-    n4["AccountQueryDao"]
-    n5["AuthDao"]
-    n6["LoginDao"]
+    n3["AccountQueryDao"]
+    n4["AuthDao"]
+    n5["LoginDao"]
   end
   subgraph worker["작업자"]
-    n7["CoreSecurity"]
+    n6["CoreSecurity"]
   end
+  n2 --> n3
+  n2 --> n4
   n2 --> n5
-  n3 --> n4
-  n3 --> n5
-  n3 --> n6
-  n1 --> n3
+  n1 --> n2
   n0 --> n1
 ```
 
@@ -40,7 +38,7 @@ flowchart LR
 |---|---|
 | Controller | 1 |
 | Service | 1 |
-| BLO | 2 |
+| BLO | 1 |
 | DAO | 3 |
 | 작업자 | 1 |
 
@@ -84,16 +82,6 @@ flowchart LR
 | `endSessions(Collection<UUID>)` | int | The accounts left, were disabled or had their password or roles reset: every session of theirs ends now, on every server. | 없음 | - |
 
 ## BLO
-
-### AuthBlo / AuthBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/common/auth/blo/AuthBlo.java`](../../core/src/main/java/com/ekl/common/auth/blo/AuthBlo.java)
-- 주입받는 것: `AuthDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findActiveAssignments(UUID, UUID)` | List<AssignmentSummary> | - | - |
 
 ### LoginBlo / LoginBloImpl
 

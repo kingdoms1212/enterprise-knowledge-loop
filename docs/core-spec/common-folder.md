@@ -15,26 +15,24 @@ flowchart LR
     n1["FolderCommandService"]
   end
   subgraph BLO["BLO"]
-    n2["FolderBlo"]
-    n3["FolderCommandBlo"]
+    n2["FolderCommandBlo"]
   end
   subgraph DAO["DAO"]
-    n4["FolderDao"]
+    n3["FolderDao"]
   end
   subgraph other["다른 영역"]
-    n5["AclDao"]
-    n6["AuthorizationBlo"]
-    n7["CommandBlo"]
-    n8["PolicyRegistrationBlo"]
+    n4["AclDao"]
+    n5["AuthorizationBlo"]
+    n6["CommandBlo"]
+    n7["PolicyRegistrationBlo"]
   end
   n2 --> n4
-  n3 --> n5
-  n3 --> n6
-  n3 --> n7
-  n3 --> n4
-  n3 --> n8
+  n2 --> n5
+  n2 --> n6
+  n2 --> n3
+  n2 --> n7
   n0 --> n1
-  n1 --> n3
+  n1 --> n2
 ```
 
 ## 한눈에
@@ -43,7 +41,7 @@ flowchart LR
 |---|---|
 | Controller | 1 |
 | Service | 1 |
-| BLO | 2 |
+| BLO | 1 |
 | DAO | 1 |
 
 ## Controller
@@ -76,16 +74,6 @@ flowchart LR
 | `archive(RequestActor, UUID)` | void | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
 
 ## BLO
-
-### FolderBlo / FolderBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/common/folder/blo/FolderBlo.java`](../../core/src/main/java/com/ekl/common/folder/blo/FolderBlo.java)
-- 주입받는 것: `FolderDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findReadable(UUID, ReadScope)` | Optional<FolderSummary> | The row id under a permission decision made for that same resource (empty for another resource). | - |
 
 ### FolderCommandBlo / FolderCommandBloImpl
 

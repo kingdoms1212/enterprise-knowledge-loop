@@ -22,63 +22,61 @@ flowchart LR
     n8["IssueWorkspaceService"]
   end
   subgraph BLO["BLO"]
-    n9["IssueBlo"]
-    n10["IssueCollaborationBlo"]
-    n11["IssueCommandBlo"]
-    n12["IssueIntakeBlo"]
-    n13["IssueIntakeJobBlo"]
-    n14["IssueWorkspaceBlo"]
+    n9["IssueCollaborationBlo"]
+    n10["IssueCommandBlo"]
+    n11["IssueIntakeBlo"]
+    n12["IssueIntakeJobBlo"]
+    n13["IssueWorkspaceBlo"]
   end
   subgraph DAO["DAO"]
-    n15["IssueCollaborationDao"]
-    n16["IssueDao"]
-    n17["IssueIntakeDao"]
-    n18["IssueIntakeJobDao"]
-    n19["IssueWorkspaceDao"]
+    n14["IssueCollaborationDao"]
+    n15["IssueDao"]
+    n16["IssueIntakeDao"]
+    n17["IssueIntakeJobDao"]
+    n18["IssueWorkspaceDao"]
   end
   subgraph worker["작업자"]
-    n20["IssueIntakeScheduler"]
+    n19["IssueIntakeScheduler"]
   end
   subgraph other["다른 영역"]
-    n21["AuditBlo"]
-    n22["AuthorizationBlo"]
-    n23["BlobDao"]
-    n24["CommandBlo"]
-    n25["OutboxDao"]
-    n26["PolicyRegistrationBlo"]
+    n20["AuditBlo"]
+    n21["AuthorizationBlo"]
+    n22["BlobDao"]
+    n23["CommandBlo"]
+    n24["OutboxDao"]
+    n25["PolicyRegistrationBlo"]
   end
-  n9 --> n16
-  n10 --> n22
-  n10 --> n24
-  n10 --> n15
-  n10 --> n16
+  n9 --> n21
+  n9 --> n23
+  n9 --> n14
+  n9 --> n15
   n0 --> n4
-  n4 --> n10
-  n11 --> n22
-  n11 --> n24
-  n11 --> n16
-  n11 --> n26
+  n4 --> n9
+  n10 --> n21
+  n10 --> n23
+  n10 --> n15
+  n10 --> n25
   n1 --> n5
-  n5 --> n11
-  n12 --> n22
-  n12 --> n23
-  n12 --> n24
-  n12 --> n11
-  n12 --> n16
-  n12 --> n17
-  n12 --> n26
+  n5 --> n10
+  n11 --> n21
+  n11 --> n22
+  n11 --> n23
+  n11 --> n10
+  n11 --> n15
+  n11 --> n16
+  n11 --> n25
   n2 --> n7
-  n13 --> n16
+  n12 --> n15
+  n12 --> n17
+  n12 --> n24
+  n6 --> n12
+  n19 --> n6
+  n7 --> n11
+  n13 --> n20
+  n13 --> n21
   n13 --> n18
-  n13 --> n25
-  n6 --> n13
-  n20 --> n6
-  n7 --> n12
-  n14 --> n21
-  n14 --> n22
-  n14 --> n19
   n3 --> n8
-  n8 --> n14
+  n8 --> n13
 ```
 
 ## 한눈에
@@ -87,7 +85,7 @@ flowchart LR
 |---|---|
 | Controller | 4 |
 | Service | 5 |
-| BLO | 6 |
+| BLO | 5 |
 | DAO | 5 |
 | 작업자 | 1 |
 
@@ -232,16 +230,6 @@ flowchart LR
 | `similar(RequestActor, UUID)` | Optional<List<IssueWorkspace.Similar>> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
 
 ## BLO
-
-### IssueBlo / IssueBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/issue/blo/IssueBlo.java`](../../core/src/main/java/com/ekl/core/issue/blo/IssueBlo.java)
-- 주입받는 것: `IssueDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findReadable(UUID, ReadScope)` | Optional<IssueSummary> | The row id under a permission decision made for that same resource (empty for another resource). | - |
 
 ### IssueCollaborationBlo / IssueCollaborationBloImpl
 

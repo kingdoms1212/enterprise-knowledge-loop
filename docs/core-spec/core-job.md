@@ -24,73 +24,70 @@ flowchart LR
     n8["DocumentIndexJobBlo"]
     n9["DocumentParseJobBlo"]
     n10["GraphExtractionBlo"]
-    n11["JobBlo"]
-    n12["JobOperationsBlo"]
-    n13["KeywordTokenBlo"]
-    n14["VectorBackfillBlo"]
+    n11["JobOperationsBlo"]
+    n12["KeywordTokenBlo"]
+    n13["VectorBackfillBlo"]
   end
   subgraph DAO["DAO"]
-    n15["DocumentIndexDao"]
-    n16["DocumentParseJobDao"]
-    n17["GraphExtractionDao"]
-    n18["JobDao"]
-    n19["JobOperationsDao"]
+    n14["DocumentIndexDao"]
+    n15["DocumentParseJobDao"]
+    n16["GraphExtractionDao"]
+    n17["JobOperationsDao"]
   end
   subgraph worker["작업자"]
-    n20["DocumentCategoryScheduler"]
-    n21["DocumentIndexScheduler"]
-    n22["DocumentParseScheduler"]
-    n23["DocumentParseWorker"]
-    n24["GraphExtractionScheduler"]
-    n25["KeywordTokenScheduler"]
-    n26["VectorBackfillScheduler"]
+    n18["DocumentCategoryScheduler"]
+    n19["DocumentIndexScheduler"]
+    n20["DocumentParseScheduler"]
+    n21["DocumentParseWorker"]
+    n22["GraphExtractionScheduler"]
+    n23["KeywordTokenScheduler"]
+    n24["VectorBackfillScheduler"]
   end
   subgraph other["다른 영역"]
-    n27["AuditDao"]
-    n28["AuthorizationBlo"]
-    n29["CommandBlo"]
-    n30["DocumentCategoryService"]
-    n31["DocumentDao"]
-    n32["IssueDao"]
-    n33["KnowledgeDao"]
-    n34["OutboxDao"]
+    n25["AuditDao"]
+    n26["AuthorizationBlo"]
+    n27["CommandBlo"]
+    n28["DocumentCategoryService"]
+    n29["DocumentDao"]
+    n30["IssueDao"]
+    n31["KnowledgeDao"]
+    n32["OutboxDao"]
   end
-  n20 --> n30
+  n18 --> n28
+  n7 --> n29
+  n7 --> n14
   n7 --> n31
-  n7 --> n15
-  n7 --> n33
-  n8 --> n29
+  n8 --> n27
   n8 --> n7
-  n8 --> n15
-  n8 --> n33
-  n8 --> n34
-  n21 --> n1
+  n8 --> n14
+  n8 --> n31
+  n8 --> n32
+  n19 --> n1
   n1 --> n8
-  n9 --> n31
-  n9 --> n16
-  n9 --> n34
+  n9 --> n29
+  n9 --> n15
+  n9 --> n32
   n2 --> n9
-  n22 --> n23
-  n23 --> n2
-  n10 --> n17
-  n24 --> n3
+  n20 --> n21
+  n21 --> n2
+  n10 --> n16
+  n22 --> n3
   n3 --> n10
-  n11 --> n18
-  n12 --> n27
-  n12 --> n28
-  n12 --> n29
-  n12 --> n31
-  n12 --> n32
-  n12 --> n19
-  n12 --> n34
+  n11 --> n25
+  n11 --> n26
+  n11 --> n27
+  n11 --> n29
+  n11 --> n30
+  n11 --> n17
+  n11 --> n32
   n0 --> n4
-  n4 --> n12
-  n13 --> n15
-  n25 --> n5
-  n5 --> n13
-  n14 --> n15
-  n26 --> n6
-  n6 --> n14
+  n4 --> n11
+  n12 --> n14
+  n23 --> n5
+  n5 --> n12
+  n13 --> n14
+  n24 --> n6
+  n6 --> n13
 ```
 
 ## 한눈에
@@ -99,8 +96,8 @@ flowchart LR
 |---|---|
 | Controller | 1 |
 | Service | 6 |
-| BLO | 8 |
-| DAO | 5 |
+| BLO | 7 |
+| DAO | 4 |
 | 작업자 | 7 |
 
 ## Controller
@@ -250,16 +247,6 @@ flowchart LR
 | `extract(GraphExtractionJob)` | ExtractedGraph | Calls the AI service; runs outside any transaction. | - |
 | `complete(GraphExtractionJob, ExtractedGraph)` | boolean | - | - |
 
-### JobBlo / JobBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/job/blo/JobBlo.java`](../../core/src/main/java/com/ekl/core/job/blo/JobBlo.java)
-- 주입받는 것: `JobDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findOutboxJob(UUID, UUID)` | Optional<JobSummary> | - | - |
-
 ### JobOperationsBlo / JobOperationsBloImpl
 
 - 계층: BLO
@@ -351,19 +338,6 @@ flowchart LR
 | `next(List<UUID>, int)` | Optional<GraphExtractionJob> | - | - |
 | `store(GraphExtractionJob, ExtractedGraph)` | boolean | Stores the graph for the revision; false when the revision was replaced or already extracted meanwhile. | - |
 | `closeReplaced()` | int | Closes relations whose source revision was replaced, so search stops following them. | - |
-
-### JobDao / JobDaoImpl
-
-- 계층: DAO
-- 원본: [`core/src/main/java/com/ekl/core/job/dao/JobDao.java`](../../core/src/main/java/com/ekl/core/job/dao/JobDao.java)
-- 주입받는 것: `JdbcClient`
-- 소유 표: 없음(조회 전용)
-- Base: QueryDao
-- [고유 SQL]: 0곳
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findOutboxJob(UUID, UUID)` | Optional<JobSummary> | - | - |
 
 ### JobOperationsDao / JobOperationsDaoImpl
 

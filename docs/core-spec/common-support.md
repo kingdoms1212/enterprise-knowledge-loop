@@ -10,25 +10,23 @@
 flowchart LR
   subgraph BLO["BLO"]
     n0["CommandBlo"]
-    n1["IdempotencyBlo"]
   end
   subgraph DAO["DAO"]
-    n2["CommandDao"]
-    n3["OutboxDao"]
+    n1["CommandDao"]
+    n2["OutboxDao"]
   end
   subgraph worker["작업자"]
-    n4["BlobStore"]
+    n3["BlobStore"]
   end
+  n0 --> n1
   n0 --> n2
-  n0 --> n3
-  n1 --> n2
 ```
 
 ## 한눈에
 
 | 계층 | 수 |
 |---|---|
-| BLO | 2 |
+| BLO | 1 |
 | DAO | 2 |
 | 작업자 | 1 |
 
@@ -50,16 +48,6 @@ flowchart LR
 | `once(SessionContext, String, String, byte[], int, Supplier<CommandResult>)` | CommandResult | - | Conflict 409 |
 | `locked(SessionContext, CommandLock, Supplier<T>, Consumer<T>, ToLongFunction<T>, Long)` | T | The fixed order of a command on one row: the organization lock, then the row (locked and read by row, which throws its own 404), then access (throws 404 or 403), then the version check (422 without a version, 409 when it differs). | - |
 
-### IdempotencyBlo / IdempotencyBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/common/support/blo/IdempotencyBlo.java`](../../core/src/main/java/com/ekl/common/support/blo/IdempotencyBlo.java)
-- 주입받는 것: `CommandDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findMatchingResponseStatus(UUID, String, String, byte[])` | Optional<Integer> | - | - |
-
 ## DAO
 
 ### CommandDao / CommandDaoImpl
@@ -70,7 +58,7 @@ flowchart LR
 - 주입받는 것: `JdbcClient`, `String`
 - 소유 표: ops.idempotency_keys
 - Base: BaseDao
-- [고유 SQL]: 3곳
+- [고유 SQL]: 2곳
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
@@ -81,7 +69,6 @@ flowchart LR
 | `claim(SessionContext, String, String, byte[])` | boolean | - | - |
 | `replay(SessionContext, String, String, byte[])` | CommandResult | - | Conflict 409 |
 | `complete(SessionContext, String, String, int, CommandResult)` | void | - | - |
-| `findMatchingResponseStatus(UUID, String, String, byte[])` | Optional<Integer> | - | - |
 
 ### OutboxDao / OutboxDaoImpl
 

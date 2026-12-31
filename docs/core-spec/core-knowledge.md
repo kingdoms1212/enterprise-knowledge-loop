@@ -26,109 +26,107 @@ flowchart LR
   end
   subgraph BLO["BLO"]
     n12["IssueKnowledgeBlo"]
-    n13["KnowledgeBlo"]
-    n14["KnowledgeCommandBlo"]
-    n15["KnowledgeDraftBlo"]
-    n16["KnowledgeFollowUpBlo"]
-    n17["KnowledgeReviewBlo"]
-    n18["KnowledgeRevisionBlo"]
-    n19["KnowledgeWorkspaceBlo"]
+    n13["KnowledgeCommandBlo"]
+    n14["KnowledgeDraftBlo"]
+    n15["KnowledgeFollowUpBlo"]
+    n16["KnowledgeReviewBlo"]
+    n17["KnowledgeRevisionBlo"]
+    n18["KnowledgeWorkspaceBlo"]
   end
   subgraph DAO["DAO"]
-    n20["IssueKnowledgeDao"]
-    n21["KnowledgeDao"]
-    n22["KnowledgeDraftDao"]
-    n23["KnowledgeFollowUpDao"]
-    n24["KnowledgeReviewDao"]
-    n25["KnowledgeRevisionDao"]
-    n26["KnowledgeWorkspaceDao"]
+    n19["IssueKnowledgeDao"]
+    n20["KnowledgeDao"]
+    n21["KnowledgeDraftDao"]
+    n22["KnowledgeFollowUpDao"]
+    n23["KnowledgeReviewDao"]
+    n24["KnowledgeRevisionDao"]
+    n25["KnowledgeWorkspaceDao"]
   end
   subgraph worker["작업자"]
-    n27["IssueKnowledgeDraftScheduler"]
-    n28["KnowledgeCandidateScheduler"]
+    n26["IssueKnowledgeDraftScheduler"]
+    n27["KnowledgeCandidateScheduler"]
   end
   subgraph other["다른 영역"]
-    n29["AuditBlo"]
-    n30["AuditDao"]
-    n31["AuthorizationBlo"]
-    n32["CommandBlo"]
-    n33["DistributionCommandBlo"]
-    n34["IssueDao"]
-    n35["IssueIntakeJobDao"]
-    n36["OutboxDao"]
-    n37["PolicyGraphBlo"]
-    n38["PolicyGraphDao"]
-    n39["PolicyRegistrationBlo"]
+    n28["AuditBlo"]
+    n29["AuditDao"]
+    n30["AuthorizationBlo"]
+    n31["CommandBlo"]
+    n32["DistributionCommandBlo"]
+    n33["IssueDao"]
+    n34["IssueIntakeJobDao"]
+    n35["OutboxDao"]
+    n36["PolicyGraphBlo"]
+    n37["PolicyGraphDao"]
+    n38["PolicyRegistrationBlo"]
   end
+  n12 --> n30
   n12 --> n31
-  n12 --> n32
+  n12 --> n33
   n12 --> n34
-  n12 --> n35
+  n12 --> n19
   n12 --> n20
   n12 --> n21
-  n12 --> n22
+  n12 --> n35
   n12 --> n36
   n12 --> n37
   n12 --> n38
-  n12 --> n39
   n0 --> n6
-  n27 --> n6
+  n26 --> n6
   n6 --> n12
+  n27 --> n9
+  n13 --> n28
+  n13 --> n30
+  n13 --> n31
+  n13 --> n32
+  n13 --> n20
   n13 --> n21
-  n28 --> n9
-  n14 --> n29
+  n13 --> n36
+  n13 --> n37
+  n1 --> n7
+  n7 --> n13
+  n14 --> n30
   n14 --> n31
-  n14 --> n32
-  n14 --> n33
+  n14 --> n20
   n14 --> n21
-  n14 --> n22
+  n14 --> n17
+  n14 --> n36
   n14 --> n37
   n14 --> n38
-  n1 --> n7
-  n7 --> n14
-  n15 --> n31
-  n15 --> n32
-  n15 --> n21
-  n15 --> n22
-  n15 --> n18
-  n15 --> n37
-  n15 --> n38
-  n15 --> n39
   n2 --> n8
-  n8 --> n15
+  n8 --> n14
+  n15 --> n29
+  n15 --> n30
+  n15 --> n31
+  n15 --> n20
+  n15 --> n22
+  n15 --> n17
+  n3 --> n9
+  n9 --> n15
+  n16 --> n29
   n16 --> n30
   n16 --> n31
   n16 --> n32
-  n16 --> n21
+  n16 --> n33
+  n16 --> n20
   n16 --> n23
-  n16 --> n18
-  n3 --> n9
-  n9 --> n16
-  n17 --> n30
-  n17 --> n31
-  n17 --> n32
-  n17 --> n33
-  n17 --> n34
-  n17 --> n21
-  n17 --> n24
-  n17 --> n26
+  n16 --> n25
   n4 --> n10
-  n10 --> n32
-  n10 --> n17
+  n10 --> n31
+  n10 --> n16
+  n17 --> n29
+  n17 --> n30
+  n17 --> n20
+  n17 --> n24
+  n17 --> n36
+  n17 --> n37
+  n17 --> n38
+  n18 --> n28
   n18 --> n30
-  n18 --> n31
-  n18 --> n21
+  n18 --> n16
   n18 --> n25
-  n18 --> n37
-  n18 --> n38
-  n18 --> n39
-  n19 --> n29
-  n19 --> n31
-  n19 --> n17
-  n19 --> n26
   n5 --> n11
-  n11 --> n32
-  n11 --> n19
+  n11 --> n31
+  n11 --> n18
 ```
 
 ## 한눈에
@@ -137,7 +135,7 @@ flowchart LR
 |---|---|
 | Controller | 6 |
 | Service | 6 |
-| BLO | 8 |
+| BLO | 7 |
 | DAO | 7 |
 | 작업자 | 2 |
 
@@ -316,16 +314,6 @@ flowchart LR
 | `failRequested(UUID, String)` | void | - | - |
 | `DraftWork(RequestedDraft, UUID, UUID, long, String, KnowledgeDraftPort.Material)` | record | [S073] What the model gets: only the closed issue's own record, read while the issue was locked. | - |
 | `DraftOutcome(KnowledgeDraftPort.Draft, String, boolean)` | record | - | - |
-
-### KnowledgeBlo / KnowledgeBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/knowledge/blo/KnowledgeBlo.java`](../../core/src/main/java/com/ekl/core/knowledge/blo/KnowledgeBlo.java)
-- 주입받는 것: `KnowledgeDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `findReadable(UUID, ReadScope)` | Optional<KnowledgeVersionSummary> | The row id under a permission decision made for that same resource (empty for another resource). | - |
 
 ### KnowledgeCommandBlo / KnowledgeCommandBloImpl
 

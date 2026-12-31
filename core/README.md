@@ -36,7 +36,7 @@ com.ekl
 │  │                 다른 영역에 맡기는 일의 인터페이스(FolderPlacement·DocumentPlacement·PrincipalDirectory·ClearanceDirectory)
 │  ├─ document/      문서 등록·버전·게시·회수, 파싱 포트
 │  ├─ folder/        폴더 생성·이동·보관, 권한 상속
-│  ├─ group/ organization/ user/   조직·부서·사용자·그룹, 조직 승계
+│  ├─ organization/   조직·부서, 조직 승계
 │  ├─ audit/         감사 기록(AuditDao, 추가만)
 │  └─ support/       멱등 키, 조직 잠금(검색 게이트)·명령 실행(CommandBlo: 잠금 → 행 → 권한 → 버전 순서), 작업 대기열(OutboxDao), 원본 저장(BlobStore)
 └─ core/          EKL 업무

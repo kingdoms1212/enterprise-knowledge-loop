@@ -32,85 +32,82 @@ flowchart LR
     n16["QueryModelCalls"]
     n17["QuerySelection"]
     n18["RagTraceBlo"]
-    n19["RetrievalBlo"]
   end
   subgraph DAO["DAO"]
-    n20["DocumentQueryDao"]
-    n21["EvalRunDao"]
-    n22["EvalSetDao"]
-    n23["EvaluationQueryDao"]
-    n24["PipelineManagementDao"]
-    n25["RagTraceDao"]
-    n26["RetrievalDao"]
+    n19["DocumentQueryDao"]
+    n20["EvalRunDao"]
+    n21["EvalSetDao"]
+    n22["EvaluationQueryDao"]
+    n23["PipelineManagementDao"]
+    n24["RagTraceDao"]
   end
   subgraph worker["작업자"]
-    n27["TextEmbedding"]
-    n28["TrackingConfiguration"]
+    n25["TextEmbedding"]
+    n26["TrackingConfiguration"]
   end
   subgraph other["다른 영역"]
-    n29["AuditDao"]
-    n30["AuthorizationBlo"]
-    n31["CommandBlo"]
-    n32["DirectoryDao"]
-    n33["DocumentDao"]
-    n34["KnowledgeDao"]
-    n35["OutboxDao"]
+    n27["AuditDao"]
+    n28["AuthorizationBlo"]
+    n29["CommandBlo"]
+    n30["DirectoryDao"]
+    n31["DocumentDao"]
+    n32["KnowledgeDao"]
+    n33["OutboxDao"]
   end
-  n8 --> n30
-  n8 --> n20
+  n8 --> n28
+  n8 --> n19
   n8 --> n13
   n8 --> n15
   n8 --> n16
   n8 --> n17
   n0 --> n4
-  n4 --> n31
+  n4 --> n29
   n4 --> n8
-  n9 --> n30
+  n9 --> n28
   n9 --> n8
+  n9 --> n19
   n9 --> n20
   n9 --> n21
-  n9 --> n22
   n9 --> n10
-  n9 --> n23
+  n9 --> n22
   n9 --> n11
+  n10 --> n20
   n10 --> n21
   n10 --> n22
-  n10 --> n23
   n10 --> n11
   n1 --> n5
   n5 --> n9
+  n12 --> n27
+  n12 --> n28
   n12 --> n29
   n12 --> n30
   n12 --> n31
+  n12 --> n22
   n12 --> n32
   n12 --> n33
   n12 --> n23
-  n12 --> n34
-  n12 --> n35
-  n12 --> n24
   n2 --> n6
   n6 --> n12
-  n13 --> n30
-  n13 --> n31
-  n13 --> n20
+  n13 --> n28
+  n13 --> n29
+  n13 --> n19
   n13 --> n14
-  n14 --> n30
-  n14 --> n20
-  n15 --> n30
-  n15 --> n31
-  n15 --> n20
+  n14 --> n28
+  n14 --> n19
+  n15 --> n28
+  n15 --> n29
+  n15 --> n19
   n15 --> n14
   n15 --> n17
-  n16 --> n27
-  n17 --> n31
-  n17 --> n20
+  n16 --> n25
+  n17 --> n29
+  n17 --> n19
   n17 --> n14
-  n18 --> n29
-  n18 --> n30
-  n18 --> n25
+  n18 --> n27
+  n18 --> n28
+  n18 --> n24
   n3 --> n7
   n7 --> n18
-  n19 --> n26
 ```
 
 ## 한눈에
@@ -119,8 +116,8 @@ flowchart LR
 |---|---|
 | Controller | 4 |
 | Service | 4 |
-| BLO | 12 |
-| DAO | 7 |
+| BLO | 11 |
+| DAO | 6 |
 | 작업자 | 2 |
 
 ## Controller
@@ -385,16 +382,6 @@ flowchart LR
 | `recent(SessionContext, String, Integer)` | List<RagTrace.Summary> | - | BadRequest 400, Forbidden 403 |
 | `detail(SessionContext, UUID)` | RagTrace.Detail | - | Forbidden 403, NotFound 404 |
 
-### RetrievalBlo / RetrievalBloImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/retrieval/blo/RetrievalBlo.java`](../../core/src/main/java/com/ekl/core/retrieval/blo/RetrievalBlo.java)
-- 주입받는 것: `RetrievalDao`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `searchKeywords(ResourceSearchScope, String, int)` | List<KeywordHit> | - | - |
-
 ## DAO
 
 ### DocumentQueryDao / DocumentQueryDaoImpl
@@ -522,19 +509,6 @@ flowchart LR
 | `sources(UUID)` | List<RagTrace.StoredSource> | - | - |
 | `paths(UUID)` | List<RagTrace.StoredPath> | - | - |
 
-### RetrievalDao / RetrievalDaoImpl
-
-- 계층: DAO
-- 원본: [`core/src/main/java/com/ekl/core/retrieval/dao/RetrievalDao.java`](../../core/src/main/java/com/ekl/core/retrieval/dao/RetrievalDao.java)
-- 주입받는 것: `JdbcClient`
-- 소유 표: 없음(조회 전용)
-- Base: QueryDao
-- [고유 SQL]: 0곳
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `searchKeywords(ResourceSearchScope, String, int)` | List<KeywordHit> | - | - |
-
 ## 작업자
 
 ### TextEmbedding / ModelTextEmbedding
@@ -565,4 +539,3 @@ flowchart LR
 | EvalRun | record | One gate run of a pipeline version against an evaluation set. |
 | EvalSet | record | One evaluation set: a task, a split (DEV or HOLDOUT) and its version. |
 | ExperimentTracker | interface | Where finished evaluation runs are also recorded for trend comparison (MLflow). |
-| KeywordHit | record |  |

@@ -30,7 +30,7 @@ flowchart TB
   end
   subgraph common["com.ekl.common — 여러 업무가 함께 쓰는 기능"]
     acl["acl(권한)"] --- auth["auth(로그인)"] --- document["document"] --- folder["folder"]
-    organization["organization·group·user"] --- audit["audit"] --- support["support(명령·멱등·대기열)"]
+    organization["organization"] --- audit["audit"] --- support["support(명령·멱등·대기열)"]
   end
   subgraph framework["com.ekl.framework — 업무를 모르는 기술 기반"]
     dao["dao(Base)"] --- exception["exception"] --- session["session"] --- page["page"]
