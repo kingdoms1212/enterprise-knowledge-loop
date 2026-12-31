@@ -1,13 +1,13 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S055] 2026-12-09 승인된 피드백을 평가 질문으로 승격(DEV 묶음)
+// [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
 package com.ekl.core.retrieval.controller;
 
 import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.retrieval.Evaluation;
 import com.ekl.core.retrieval.service.EvaluationService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,19 +29,22 @@ class EvaluationController {
     }
 
     @PostMapping("/eval-sets")
-    public Map<String, UUID> loadSet(HttpServletRequest request, Authentication auth, @RequestBody Evaluation.SetInput body) {
+    public Map<String, UUID> loadSet(HttpServletRequest request, Authentication auth, @RequestBody EvaluationSetInputRequest bodyRequest) {
+        var body = RetrievalConverter.model(bodyRequest);
         return Map.of("eval_set_id", service.loadSet(RequestActor.from(request, auth), body));
     }
 
     @PostMapping("/feedback/{id}/eval-items")
-    public Evaluation.Promoted promote(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                       @RequestBody Evaluation.PromoteInput body) {
-        return service.promote(RequestActor.from(request, auth), id, body);
+    public EvaluationPromotedResponse promote(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                       @RequestBody EvaluationPromoteInputRequest bodyRequest) {
+        var body = RetrievalConverter.model(bodyRequest);
+        return RetrievalConverter.response(service.promote(RequestActor.from(request, auth), id, body));
     }
 
     @PostMapping("/pipelines/{id}/eval-runs")
-    public Evaluation.RunResult run(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
-                                    @RequestBody Evaluation.RunInput body) {
-        return service.run(RequestActor.from(request, auth), id, body);
+    public EvaluationRunResultResponse run(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id,
+                                    @RequestBody EvaluationRunInputRequest bodyRequest) {
+        var body = RetrievalConverter.model(bodyRequest);
+        return RetrievalConverter.response(service.run(RequestActor.from(request, auth), id, body));
     }
 }
