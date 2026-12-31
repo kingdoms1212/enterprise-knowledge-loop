@@ -8,9 +8,9 @@ body|com.ekl.common.acl.PolicyChange$Decision|com.ekl.common.acl.controller.Poli
 body|com.ekl.common.acl.PolicyChange$Edit|com.ekl.common.acl.controller.PolicyChangeEditRequest|com.ekl.common.acl.controller.AclConverter
 body|com.ekl.common.acl.PolicyChange$Move|com.ekl.common.acl.controller.PolicyChangeMoveRequest|com.ekl.common.acl.controller.AclConverter
 body|com.ekl.common.acl.PolicyChange$Rule|com.ekl.common.acl.controller.PolicyChangeRuleRequest|com.ekl.common.acl.controller.AclConverter
-body|com.ekl.common.document.DocumentChange$PolicyPreview|com.ekl.common.document.controller.DocumentChangePolicyPreviewRequest|com.ekl.common.document.controller.DocumentConverter
-body|com.ekl.common.document.DocumentChange$Publish|com.ekl.common.document.controller.DocumentChangePublishRequest|com.ekl.common.document.controller.DocumentConverter
-body|com.ekl.common.document.DocumentChange$Retire|com.ekl.common.document.controller.DocumentChangeRetireRequest|com.ekl.common.document.controller.DocumentConverter
+body|com.ekl.common.document.DocumentChange$PolicyPreview|com.ekl.core.document.controller.DocumentChangePolicyPreviewRequest|com.ekl.core.document.controller.DocumentConverter
+body|com.ekl.common.document.DocumentChange$Publish|com.ekl.core.document.controller.DocumentChangePublishRequest|com.ekl.core.document.controller.DocumentConverter
+body|com.ekl.common.document.DocumentChange$Retire|com.ekl.core.document.controller.DocumentChangeRetireRequest|com.ekl.core.document.controller.DocumentConverter
 body|com.ekl.common.folder.FolderChange$Create|com.ekl.common.folder.controller.FolderChangeCreateRequest|com.ekl.common.folder.controller.FolderConverter
 body|com.ekl.common.folder.FolderChange$Rename|com.ekl.common.folder.controller.FolderChangeRenameRequest|com.ekl.common.folder.controller.FolderConverter
 body|com.ekl.common.organization.DepartmentSuccession$Approval|com.ekl.common.organization.controller.DepartmentSuccessionApprovalRequest|com.ekl.common.organization.controller.OrganizationConverter
@@ -70,8 +70,8 @@ ret|com.ekl.common.acl.PolicyChange$Principal|com.ekl.common.acl.controller.Poli
 ret|com.ekl.common.acl.PolicyChange$Result|com.ekl.common.acl.controller.PolicyChangeResultResponse|com.ekl.common.acl.controller.AclConverter
 ret|com.ekl.common.acl.PolicyChange$Rule|com.ekl.common.acl.controller.PolicyChangeRuleResponse|com.ekl.common.acl.controller.AclConverter
 ret|com.ekl.common.acl.PolicyChange$View|com.ekl.common.acl.controller.PolicyChangeViewResponse|com.ekl.common.acl.controller.AclConverter
-ret|com.ekl.common.acl.RegistrationPolicyPreview$RuleSummary|com.ekl.common.document.controller.RegistrationPolicyPreviewRuleSummaryResponse|com.ekl.common.document.controller.DocumentConverter
-ret|com.ekl.common.acl.RegistrationPolicyPreview|com.ekl.common.document.controller.RegistrationPolicyPreviewResponse|com.ekl.common.document.controller.DocumentConverter
+ret|com.ekl.common.acl.RegistrationPolicyPreview$RuleSummary|com.ekl.core.document.controller.RegistrationPolicyPreviewRuleSummaryResponse|com.ekl.core.document.controller.DocumentConverter
+ret|com.ekl.common.acl.RegistrationPolicyPreview|com.ekl.core.document.controller.RegistrationPolicyPreviewResponse|com.ekl.core.document.controller.DocumentConverter
 ret|com.ekl.common.auth.AssignmentSummary|com.ekl.common.auth.controller.AssignmentSummaryResponse|com.ekl.common.auth.controller.AuthConverter
 ret|com.ekl.common.document.DocumentSummary|com.ekl.core.document.controller.DocumentSummaryResponse|com.ekl.core.document.controller.DocumentConverter
 ret|com.ekl.common.document.DocumentVersionSummary|com.ekl.core.document.controller.DocumentVersionSummaryResponse|com.ekl.core.document.controller.DocumentConverter

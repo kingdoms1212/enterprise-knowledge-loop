@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.distribution.service.DistributionCommandService;
+import com.ekl.core.distribution.service.DistributionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -26,9 +26,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/distributions")
 class DistributionCommandController {
-    private final DistributionCommandService distributions;
+    private final DistributionService distributions;
 
-    DistributionCommandController(DistributionCommandService distributions) {
+    DistributionCommandController(DistributionService distributions) {
         this.distributions = distributions;
     }
 

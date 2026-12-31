@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.knowledge.service.KnowledgeCommandService;
+import com.ekl.core.knowledge.service.KnowledgeService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -22,9 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/knowledge")
 class KnowledgeCommandController {
-    private final KnowledgeCommandService knowledge;
+    private final KnowledgeService knowledge;
 
-    KnowledgeCommandController(KnowledgeCommandService knowledge) {
+    KnowledgeCommandController(KnowledgeService knowledge) {
         this.knowledge = knowledge;
     }
 

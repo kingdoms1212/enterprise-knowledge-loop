@@ -8,7 +8,7 @@ import java.util.UUID;
 import com.ekl.framework.session.RequestActor;
 import com.ekl.core.document.DocumentLibrary;
 import com.ekl.framework.page.CursorPage;
-import com.ekl.core.document.service.DocumentLibraryService;
+import com.ekl.core.document.service.DocumentService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -20,9 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 class DocumentLibraryController {
-    private final DocumentLibraryService library;
+    private final DocumentService library;
 
-    DocumentLibraryController(DocumentLibraryService library) {
+    DocumentLibraryController(DocumentService library) {
         this.library = library;
     }
 

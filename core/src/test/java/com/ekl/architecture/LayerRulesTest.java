@@ -6,6 +6,7 @@
 // [S102] 2027-01-01 업무 패키지(common·core 아래 영역) 사이 순환 금지
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S107] 2027-01-01 상속은 framework Base 템플릿(BaseServiceImpl·BaseCrudServiceImpl·BaseBloImpl·BaseCrudBloImpl)만 허용, 업무 클래스끼리는 금지
 package com.ekl.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -208,9 +209,10 @@ class LayerRulesTest {
     }
 
     /**
-     * Business classes are built by implementing interfaces and composing injected ones, never by inheriting: a class
-     * in a service or blo package extends nothing (exceptions and the framework itself aside). Inheritance stays in the
-     * technical layer (the DAO base classes in com.ekl.framework.dao).
+     * Business classes are built by implementing interfaces and composing injected ones. The one inheritance allowed
+     * is a framework template: a class in a service or blo package may extend only a com.ekl.framework Base class
+     * (BaseServiceImpl, BaseCrudServiceImpl, BaseBloImpl, BaseCrudBloImpl), never another business class (exceptions
+     * aside). The DAO base classes stay in com.ekl.framework.dao.
      */
     @Test
     void businessClassesInheritNothing() {
@@ -221,7 +223,9 @@ class LayerRulesTest {
             if (type.isInterface() || type.isEnum() || type.isRecord() || type.isAnonymousClass()) continue;
             if (type.isAssignableTo(Throwable.class)) continue;
             var parent = type.getRawSuperclass();
-            if (parent.isPresent() && !parent.get().getName().equals("java.lang.Object")) {
+            if (parent.isPresent() && !parent.get().getName().equals("java.lang.Object")
+                    && !(parent.get().getPackageName().startsWith("com.ekl.framework.")
+                    && parent.get().getSimpleName().startsWith("Base"))) {
                 found.add(outer(type) + " extends " + parent.get().getName().substring(parent.get().getName().lastIndexOf('.') + 1));
             }
         }

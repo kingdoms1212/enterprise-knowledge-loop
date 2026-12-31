@@ -6,7 +6,7 @@ package com.ekl.core.document.controller;
 import com.ekl.framework.web.Convert;
 import java.util.UUID;
 
-import com.ekl.core.document.service.DocumentAccessService;
+import com.ekl.core.document.service.DocumentService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/documents")
 class DocumentController {
-    private final DocumentAccessService documents;
+    private final DocumentService documents;
 
-    DocumentController(DocumentAccessService documents) {
+    DocumentController(DocumentService documents) {
         this.documents = documents;
     }
 

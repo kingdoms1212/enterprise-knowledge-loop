@@ -7,7 +7,7 @@ package com.ekl.core.knowledge.controller;
 import java.util.Map;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.knowledge.service.KnowledgeDraftService;
+import com.ekl.core.knowledge.service.KnowledgeService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,9 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/knowledge")
 class KnowledgeDraftController {
-    private final KnowledgeDraftService knowledge;
+    private final KnowledgeService knowledge;
 
-    KnowledgeDraftController(KnowledgeDraftService knowledge) {
+    KnowledgeDraftController(KnowledgeService knowledge) {
         this.knowledge = knowledge;
     }
 

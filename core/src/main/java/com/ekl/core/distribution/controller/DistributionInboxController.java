@@ -5,7 +5,7 @@ package com.ekl.core.distribution.controller;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.page.CursorPage;
-import com.ekl.core.distribution.service.DistributionInboxService;
+import com.ekl.core.distribution.service.DistributionService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -15,9 +15,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 class DistributionInboxController {
-    private final DistributionInboxService inbox;
+    private final DistributionService inbox;
 
-    DistributionInboxController(DistributionInboxService inbox) {
+    DistributionInboxController(DistributionService inbox) {
         this.inbox = inbox;
     }
 

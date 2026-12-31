@@ -3,6 +3,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S009] 2026-11-29 검색 게이트 잠금 범위 축소와 대기 상한
 // [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 한 곳에(locked), BLO는 이것을 부름
+// [S107] 2027-01-01 framework CommandGuard 구현(기본 쓰기 템플릿은 업무 잠금으로 locked를 부름)
 package com.ekl.common.support.blo;
 
 import java.util.UUID;
@@ -14,7 +15,7 @@ import com.ekl.common.support.CommandLock;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.framework.blo.CommandResult;
 
-public interface CommandBlo {
+public interface CommandBlo extends com.ekl.framework.blo.CommandGuard {
     void lockOrganization(UUID organization);
     void lockOrganizationForQuery(UUID organization);
     void lockWork(UUID organization);
@@ -30,4 +31,10 @@ public interface CommandBlo {
      */
     <T> T locked(SessionContext session, CommandLock lock, Supplier<T> row, Consumer<T> access,
                  ToLongFunction<T> version, Long expectedVersion);
+
+    @Override
+    default <T> T lockedForWork(SessionContext session, Supplier<T> row, Consumer<T> access,
+                                ToLongFunction<T> version, Long expectedVersion) {
+        return locked(session, CommandLock.WORK, row, access, version, expectedVersion);
+    }
 }

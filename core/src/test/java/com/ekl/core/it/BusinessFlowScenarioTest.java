@@ -36,6 +36,7 @@
 // [S082] 2026-12-30 문서 성격 제안과 사람 확정
 // [S099] 2027-01-01 업무 예외 타입으로 확인
 // [S103] 2027-01-01 시험에서만 쓰던 Service(조회 위임 15개)를 지우고 시험은 BLO 인터페이스로 확인
+// [S107] 2027-01-01 기본 조회 템플릿(BaseBlo get·list)이 개별 권한 판정과 같은 행만 읽는지 확인
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceSearchScope;
@@ -65,6 +66,10 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
     private org.springframework.session.FindByIndexNameSessionRepository<? extends org.springframework.session.Session> sessionRepository;
     @org.springframework.beans.factory.annotation.Autowired
     private com.ekl.common.auth.service.LoginService loginService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ekl.common.document.blo.DocumentBlo documentRows;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ekl.core.issue.blo.IssueBlo issueRows;
     private AccessSteps access;
     private IssueSteps issues;
     private RetrievalSteps retrievalSteps;
@@ -506,7 +511,49 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             }
         }
         assertThat(compared).isPositive();
+        int templateRows = 0;
+        for (var session : sessions) {
+            templateRows += assertTemplateReadsMatchChecks(session, "DOCUMENT", documentRows,
+                    com.ekl.common.document.DocumentRow::id);
+            templateRows += assertTemplateReadsMatchChecks(session, "ISSUE", issueRows, com.ekl.core.issue.IssueSummary::id);
+        }
+        assertThat(templateRows).isPositive();
         assertSearchFilterMatchesEvaluation();
+    }
+
+    /**
+     * The base read template reads only what a single check allows: get returns a row only under a normal READ
+     * grant (never through an emergency grant), and list pages only through rows get returns.
+     */
+    private <T extends Record> int assertTemplateReadsMatchChecks(com.ekl.framework.session.SessionContext session,
+                                                                   String type,
+                                                                   com.ekl.framework.blo.BaseBlo<T> blo,
+                                                                   java.util.function.Function<T, UUID> idOf) {
+        var ids = jdbc.queryForList("""
+                select p.resource_id from iam.resource_policies p join iam.secured_resources r on r.id = p.resource_id
+                 where p.organization_id = ? and r.resource_type = ? order by p.resource_id
+                """, UUID.class, session.organizationId(), type);
+        var got = new java.util.HashSet<UUID>();
+        for (var id : ids) {
+            var read = authorization.check(session, id, type, "READ");
+            var row = blo.get(session, id);
+            if (row.isPresent()) {
+                assertThat(read.allowed() && !read.emergency()).as("template get %s %s", type, id).isTrue();
+                assertThat(idOf.apply(row.get())).isEqualTo(id);
+                got.add(id);
+            }
+        }
+        var listed = new java.util.HashSet<UUID>();
+        String cursor = null;
+        do {
+            var page = blo.list(session, com.ekl.framework.dao.Query.all(), cursor, 7);
+            page.items().forEach(row -> listed.add(idOf.apply(row)));
+            cursor = page.nextCursor();
+        } while (cursor != null);
+        // A list may show less than single reads (a dependency whose closure is not computed yet hides the row from
+        // the list SQL), never more.
+        assertThat(got).as("template list %s for %s", type, session.assignmentId()).containsAll(listed);
+        return listed.size();
     }
 
     /**

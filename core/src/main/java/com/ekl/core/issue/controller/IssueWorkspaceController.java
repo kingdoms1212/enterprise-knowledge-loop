@@ -12,7 +12,7 @@ import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
 import com.ekl.framework.page.CursorPage;
-import com.ekl.core.issue.service.IssueWorkspaceService;
+import com.ekl.core.issue.service.IssueService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -27,9 +27,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/issues")
 class IssueWorkspaceController {
-    private final IssueWorkspaceService workspace;
+    private final IssueService workspace;
 
-    IssueWorkspaceController(IssueWorkspaceService workspace) {
+    IssueWorkspaceController(IssueService workspace) {
         this.workspace = workspace;
     }
 

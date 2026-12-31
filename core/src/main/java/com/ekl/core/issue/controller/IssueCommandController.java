@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
-import com.ekl.core.issue.service.IssueCommandService;
+import com.ekl.core.issue.service.IssueService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -29,9 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/issues")
 class IssueCommandController {
-    private final IssueCommandService cases;
+    private final IssueService cases;
 
-    IssueCommandController(IssueCommandService cases) {
+    IssueCommandController(IssueService cases) {
         this.cases = cases;
     }
 
