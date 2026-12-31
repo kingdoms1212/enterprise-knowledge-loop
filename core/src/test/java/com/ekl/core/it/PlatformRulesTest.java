@@ -1,4 +1,5 @@
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
+// [S103] 2027-01-01 조회 위임 Service를 지워 시험은 BLO 인터페이스로 읽음(BLO는 트랜잭션 프록시가 아님)
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceReadScope;
@@ -12,7 +13,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.springframework.aop.support.AopUtils;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.utility.MountableFile;
@@ -135,7 +135,7 @@ class PlatformRulesTest extends IntegrationTestBase {
     @Test
     @Sql("/document-library.sql")
     @Transactional
-    void readsDocumentsAndFoldersThroughTheirServiceInterfaces() {
+    void readsDocumentsAndFoldersThroughTheirBloInterfaces() {
         var organizationId = fixtureId(1);
         var departmentId = fixtureId(2);
         var aclId = fixtureId(4);
@@ -144,8 +144,8 @@ class PlatformRulesTest extends IntegrationTestBase {
         var documentScope = new ResourceReadScope(organizationId, documentId, aclId, 1);
         var folderScope = new ResourceReadScope(organizationId, folderId, aclId, 1);
 
-        assertThat(AopUtils.isAopProxy(documents)).isTrue();
-        assertThat(AopUtils.isAopProxy(folders)).isTrue();
+        assertThat(documents).isInstanceOf(com.ekl.common.document.blo.DocumentBlo.class);
+        assertThat(folders).isInstanceOf(com.ekl.common.folder.blo.FolderBlo.class);
         assertThat(documents.findReadable(documentId, documentScope)).hasValueSatisfying(document -> {
             assertThat(document.title()).isEqualTo("Search runbook");
             assertThat(document.folderId()).isEqualTo(folderId);
@@ -172,7 +172,7 @@ class PlatformRulesTest extends IntegrationTestBase {
     @Test
     @Sql({"/document-library.sql", "/core-layer-fixtures.sql"})
     @Transactional
-    void queriesCommonAndEklPackagesThroughTheirServiceInterfaces() {
+    void queriesCommonAndEklPackagesThroughTheirBloInterfaces() {
         var organizationId = fixtureId(1);
         var accountId = fixtureId(3);
         var documentId = fixtureId(6);
