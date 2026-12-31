@@ -10,6 +10,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.SourcePolicy;
@@ -37,7 +38,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.IssueKnowledge;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
-import com.ekl.core.knowledge.ClosedCase;
+import com.ekl.core.issue.ClosedCase;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
 import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.KnowledgeDraftPort;

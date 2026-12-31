@@ -1,7 +1,8 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S090] 2026-12-30 목록 한 쪽을 권한 조건 SQL 한 번으로(filtered)
-package com.ekl.common.support;
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
+package com.ekl.common.acl;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,8 +11,6 @@ import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
-import com.ekl.common.acl.ResourceReadScope;
-import com.ekl.common.acl.ReadFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.page.CursorPage;
 import com.ekl.framework.page.PageCursor;

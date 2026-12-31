@@ -3,6 +3,7 @@
 // [S027] 2026-11-29 유사 이슈 후보와 AI 결과 피드백 API
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.DetailRow;
@@ -20,7 +21,7 @@ import java.util.UUID;
 
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
-import com.ekl.common.support.AuthorizedPage;
+import com.ekl.common.acl.AuthorizedPage;
 import com.ekl.framework.page.CursorPage;
 import com.ekl.common.support.blob.BlobStore;
 import com.ekl.common.audit.ResourceAccessAudit;

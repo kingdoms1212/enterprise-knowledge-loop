@@ -2,6 +2,7 @@
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S090] 2026-12-30 Base 구조(BaseDao), 받은 배포 목록을 권한 조건 SQL 한 번으로
 // [S091] 2026-12-30 표 소유: 화면 조회만 하는 QueryDao(쓰기 없음)
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.distribution.dao;
 
 import java.time.OffsetDateTime;
@@ -11,7 +12,6 @@ import java.util.UUID;
 
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.distribution.DistributionInbox;
-import com.ekl.core.knowledge.KnowledgeVersionSummary;
 import com.ekl.framework.dao.QueryDao;
 import com.ekl.framework.dao.ReadAccess;
 import org.springframework.jdbc.core.simple.JdbcClient;

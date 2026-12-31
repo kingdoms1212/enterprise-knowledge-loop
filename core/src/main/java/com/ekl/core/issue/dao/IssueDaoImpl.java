@@ -4,11 +4,12 @@
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: IssueCommandDao를 합쳐 이슈와 이슈 하위 표(배정·상태 이력·연결·판단·결과·참조)의 유일한 쓰기 DAO로
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.LockedVoice;
 import com.ekl.core.issue.PublishedSource;
-import com.ekl.core.knowledge.ClosedCase;
+import com.ekl.core.issue.ClosedCase;
 import com.ekl.core.issue.LockedIssue;
 import com.ekl.core.issue.LinkTarget;
 import com.ekl.core.issue.HandlerContext;
@@ -28,7 +29,6 @@ import com.ekl.framework.exception.ConflictException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
-import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
 
 @Repository
 class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {

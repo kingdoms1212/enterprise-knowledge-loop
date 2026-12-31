@@ -5,6 +5,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -32,8 +33,8 @@ import com.ekl.common.acl.dao.AclRuleDao;
 import com.ekl.common.acl.port.IndexPolicyPort;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
-import com.ekl.common.document.dao.DocumentDao;
-import com.ekl.common.folder.dao.FolderDao;
+import com.ekl.common.acl.DocumentPlacement;
+import com.ekl.common.acl.FolderPlacement;
 import com.ekl.common.acl.dao.PolicyRegistrationDao;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.exception.BusinessException;
@@ -64,8 +65,8 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     private final PolicyChangeQueryDao queries;
     private final AclDao policies;
     private final AclRuleDao aclRules;
-    private final FolderDao folders;
-    private final DocumentDao documents;
+    private final FolderPlacement folders;
+    private final DocumentPlacement documents;
     private final IndexPolicyPort index;
     private final AuditDao audit;
     private final PolicyRegistrationDao registration;
@@ -74,7 +75,7 @@ class PolicyChangeBloImpl implements PolicyChangeBlo {
     private final PolicyGraphDao graph;
 
     PolicyChangeBloImpl(AuthorizationBlo auth, CommandBlo commands, PolicyChangeDao dao, PolicyChangeQueryDao queries,
-                        AclDao policies, AclRuleDao aclRules, FolderDao folders, DocumentDao documents,
+                        AclDao policies, AclRuleDao aclRules, FolderPlacement folders, DocumentPlacement documents,
                         IndexPolicyPort index, AuditDao audit, PolicyRegistrationDao registration, JsonMapper json,
                         NoReaderBlo noReaders, PolicyGraphDao graph) {
         this.graph = graph;

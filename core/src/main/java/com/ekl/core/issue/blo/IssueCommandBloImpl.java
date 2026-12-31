@@ -11,6 +11,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.issue.blo;
 
 import com.ekl.core.issue.LockedIssue;
@@ -33,7 +34,7 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
 import com.ekl.core.issue.dao.IssueDao;
-import com.ekl.core.knowledge.dao.KnowledgeDao;
+import com.ekl.core.issue.KnowledgeReuse;
 import com.ekl.common.support.CommandLock;
 import org.springframework.stereotype.Component;
 
@@ -46,10 +47,10 @@ class IssueCommandBloImpl implements IssueCommandBlo {
     private final CommandBlo commands;
     private final IssueDao dao;
     private final PolicyRegistrationBlo policies;
-    private final KnowledgeDao knowledge;
+    private final KnowledgeReuse knowledge;
 
     IssueCommandBloImpl(AuthorizationBlo auth, CommandBlo commands, IssueDao dao,
-                       PolicyRegistrationBlo policies, KnowledgeDao knowledge) {
+                       PolicyRegistrationBlo policies, KnowledgeReuse knowledge) {
         this.auth = auth;
         this.commands = commands;
         this.dao = dao;

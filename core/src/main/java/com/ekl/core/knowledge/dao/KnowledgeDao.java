@@ -2,8 +2,10 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: 지식 판 표와 하위 표의 유일한 쓰기 DAO
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.knowledge.dao;
 
+import com.ekl.core.issue.KnowledgeReuse;
 import com.ekl.core.knowledge.SourcePolicy;
 import com.ekl.core.knowledge.LockedVersion;
 import com.ekl.core.knowledge.KnowledgeRevisionPublished;
@@ -18,7 +20,7 @@ import java.util.UUID;
  * The owner of knowledge versions and of the knowledge, sources, edit history, draft origins and reuse records.
  * Every write to those tables is here; reviews, follow-ups and the workspace only read them.
  */
-public interface KnowledgeDao extends TableDao<KnowledgeVersionSummary> {
+public interface KnowledgeDao extends TableDao<KnowledgeVersionSummary>, KnowledgeReuse {
 
     Optional<LockedVersion> lock(UUID organization, UUID id, UUID version);
 

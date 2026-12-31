@@ -3,6 +3,7 @@
 // [S092] 2026-12-30 다른 객체의 Service·BLO·DAO 인터페이스 안 타입 참조 금지(오가는 데이터는 모델 패키지 top-level record로)
 // [S099] 2027-01-01 업무층(service·blo·dao)은 HTTP 타입(ResponseStatusException·HttpStatus)을 쓰지 않고 업무 예외를 던짐
 // [S101] 2027-01-01 업무층(service·blo) 클래스는 상속 없이 인터페이스 구현과 조합으로(Base 상속은 DAO 같은 기술 공통층만)
+// [S102] 2027-01-01 업무 패키지(common·core 아래 영역) 사이 순환 금지
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 package com.ekl.architecture;
 
@@ -224,6 +225,18 @@ class LayerRulesTest {
             }
         }
         check("business-inheritance", found);
+    }
+
+    /**
+     * The business areas (com.ekl.common.* and com.ekl.core.*: acl, document, issue, knowledge and the rest) depend on
+     * each other in one direction only. Where the lower area needs something done by a higher one, it declares the
+     * interface and the higher area implements it (for example acl's FolderPlacement, issue's KnowledgeReuse).
+     */
+    @Test
+    void businessAreasHaveNoCycles() {
+        com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices()
+                .matching("com.ekl.(common|core).(*)..").should().beFreeOfCycles().check(classes);
+        System.out.println("ARCH|area-cycle|0 known violation(s) left");
     }
 
     /** XxxDaoImpl and XxxDao, XxxBloImpl and XxxBlo, XxxServiceImpl and XxxService are one object. */

@@ -2,11 +2,12 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: IssueCommandDao를 합쳐 이슈 표의 유일한 쓰기 DAO로
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.LockedVoice;
 import com.ekl.core.issue.PublishedSource;
-import com.ekl.core.knowledge.ClosedCase;
+import com.ekl.core.issue.ClosedCase;
 import com.ekl.core.issue.LockedIssue;
 import com.ekl.core.issue.LinkTarget;
 import com.ekl.core.issue.HandlerContext;
@@ -21,7 +22,6 @@ import java.util.UUID;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.issue.IssueChange;
 import com.ekl.core.issue.TriagedIssue;
-import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
 
 /**
  * The owner of issues and their child tables (assignments, state transitions, links, decisions, outcomes and

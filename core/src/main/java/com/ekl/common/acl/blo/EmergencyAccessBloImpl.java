@@ -4,6 +4,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S101] 2027-01-01 명령 순서(조직 잠금 → 행 잠금·조회 → 권한 확인 → 버전 비교)를 CommandBlo.locked 한 곳으로
+// [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
 package com.ekl.common.acl.blo;
 
 import java.time.OffsetDateTime;
@@ -27,8 +28,8 @@ import com.ekl.common.acl.PolicyChangeResource;
 import com.ekl.common.acl.port.IndexPolicyPort;
 import com.ekl.common.audit.AuditEvent;
 import com.ekl.common.audit.dao.AuditDao;
-import com.ekl.common.organization.dao.DirectoryDao;
-import com.ekl.common.organization.dao.DirectoryQueryDao;
+import com.ekl.common.acl.PrincipalDirectory;
+import com.ekl.common.acl.ClearanceDirectory;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.exception.BusinessException;
 import com.ekl.framework.exception.ConflictException;
@@ -63,15 +64,15 @@ class EmergencyAccessBloImpl implements EmergencyAccessBlo {
     private final PolicyChangeQueryDao policies;
     private final AclDao resourcePolicies;
     private final AclRuleDao aclRules;
-    private final DirectoryDao directory;
-    private final DirectoryQueryDao people;
+    private final PrincipalDirectory directory;
+    private final ClearanceDirectory people;
     private final IndexPolicyPort index;
     private final AuditDao audit;
     private final PolicyGraphDao graph;
 
     EmergencyAccessBloImpl(AuthorizationBlo auth, CommandBlo commands, EmergencyAccessDao dao,
                            PolicyChangeQueryDao policies, AclDao resourcePolicies, AclRuleDao aclRules,
-                           DirectoryDao directory, DirectoryQueryDao people, IndexPolicyPort index, AuditDao audit,
+                           PrincipalDirectory directory, ClearanceDirectory people, IndexPolicyPort index, AuditDao audit,
                            PolicyGraphDao graph) {
         this.auth = auth;
         this.commands = commands;
