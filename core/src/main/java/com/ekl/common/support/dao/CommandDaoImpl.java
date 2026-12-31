@@ -5,6 +5,8 @@
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 중복 방지 키와 권한 세대 표의 유일한 쓰기 DAO, 작업 대기열 넣기는 OutboxDao로
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S106] 2027-01-01 시험에서만 쓰던 읽기 메서드 지움
+// [S106] 2027-01-01 멱등 키 완료 기록을 Base 수정(updateWhere·json)으로, 시험에서만 쓰던 조회 지움
 package com.ekl.common.support.dao;
 
 import java.sql.SQLException;
@@ -18,15 +20,11 @@ import com.ekl.framework.blo.CommandResult;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
-import java.util.Optional;
 
 import com.ekl.common.support.IdempotencyKey;
 import com.ekl.framework.dao.BaseDao;
-import com.ekl.framework.dao.Query;
-import com.ekl.framework.dao.QueryPage;
-import com.ekl.framework.dao.ReadAccess;
-import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
+import com.ekl.framework.dao.Values;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -126,25 +124,15 @@ class CommandDaoImpl extends BaseDao<IdempotencyKey> implements CommandDao {
 
     @Override
     public void complete(SessionContext session, String operation, String key, int status, CommandResult result) {
-        // [고유 SQL] SQL 함수로 값을 계산
-        jdbc.sql("""
-                update ops.idempotency_keys set state = 'COMPLETED', response_status = :status,
-                       response_ref = jsonb_build_object('id', cast(:id as uuid), 'job_id', cast(:job as uuid),
-                                                         'row_version', cast(:revision as bigint))
-                 where actor_id = :actor and operation = :operation and idem_key = :key and state = 'IN_PROGRESS'
-                """).param("actor", session.accountId()).param("operation", operation).param("key", key)
-                .param("status", status).param("id", result.id()).param("job", result.jobId())
-                .param("revision", result.rowVersion()).update();
+        updateWhere(Values.of("state", "COMPLETED").and("response_status", status).json("response_ref", "{\"id\":"
+                        + text(result.id()) + ",\"job_id\":" + text(result.jobId()) + ",\"row_version\":"
+                        + result.rowVersion() + "}"),
+                Values.of("actor_id", session.accountId()).and("operation", operation).and("idem_key", key)
+                        .and("state", "IN_PROGRESS"));
     }
 
-    @Override
-    public Optional<Integer> findMatchingResponseStatus(UUID actorId, String operation, String key, byte[] requestHash) {
-        return findBySearch(ReadAccess.byKey(), Query.<IdempotencyKey>all()
-                .where(SearchCondition.equalTo("actor_id", actorId))
-                .where(SearchCondition.equalTo("operation", operation)).where(SearchCondition.equalTo("idem_key", key))
-                .where(SearchCondition.equalTo("request_hash", requestHash))
-                .where(SearchCondition.equalTo("state", "COMPLETED")).where(SearchCondition.afterNow("expires_at"))
-                .where(SearchCondition.notNull("response_status")).page(QueryPage.first(1)))
-                .stream().findFirst().map(IdempotencyKey::responseStatus);
+    /** A UUID as a JSON value (null stays null), as jsonb_build_object wrote it. */
+    private static String text(UUID value) {
+        return value == null ? "null" : "\"" + value + "\"";
     }
 }

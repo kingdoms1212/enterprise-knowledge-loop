@@ -1,15 +1,14 @@
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
 // [S103] 2027-01-01 조회 위임 Service를 지워 시험은 BLO 인터페이스로 읽음(BLO는 트랜잭션 프록시가 아님)
+// [S106] 2027-01-01 시험에서만 쓰던 읽기 경로(BLO·DAO) 지움, 남은 읽기는 그 표의 DAO 인터페이스로
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceReadScope;
-import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.core.it.TestBeans.ProbeFailure;
 import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.OffsetDateTime;
 import java.util.List;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -135,7 +134,7 @@ class PlatformRulesTest extends IntegrationTestBase {
     @Test
     @Sql("/document-library.sql")
     @Transactional
-    void readsDocumentsAndFoldersThroughTheirBloInterfaces() {
+    void readsDocumentsAndFoldersThroughTheirInterfaces() {
         var organizationId = fixtureId(1);
         var departmentId = fixtureId(2);
         var aclId = fixtureId(4);
@@ -145,7 +144,7 @@ class PlatformRulesTest extends IntegrationTestBase {
         var folderScope = new ResourceReadScope(organizationId, folderId, aclId, 1);
 
         assertThat(documents).isInstanceOf(com.ekl.common.document.blo.DocumentBlo.class);
-        assertThat(folders).isInstanceOf(com.ekl.common.folder.blo.FolderBlo.class);
+        assertThat(folders).isInstanceOf(com.ekl.common.folder.dao.FolderDao.class);
         assertThat(documents.findReadable(documentId, documentScope)).hasValueSatisfying(document -> {
             assertThat(document.title()).isEqualTo("Search runbook");
             assertThat(document.folderId()).isEqualTo(folderId);
@@ -153,84 +152,44 @@ class PlatformRulesTest extends IntegrationTestBase {
             assertThat(document.versionNumber()).isEqualTo(1);
             assertThat(document.parseStatus()).isEqualTo("PARSED");
         });
-        assertThat(folders.findReadable(folderId, folderScope)).hasValueSatisfying(folder -> {
+        assertThat(folders.findReadable(folderScope)).hasValueSatisfying(folder -> {
             assertThat(folder.name()).isEqualTo("Runbooks");
             assertThat(folder.ownerDepartmentId()).isEqualTo(departmentId);
         });
 
         assertThat(documents.findReadable(documentId, null)).isEmpty();
         assertThat(documents.findReadable(documentId, folderScope)).isEmpty();
-        assertThat(folders.findReadable(folderId,
+        assertThat(folders.findReadable(
                 new ResourceReadScope(fixtureId(99), folderId, aclId, 1))).isEmpty();
         jdbc.update("update iam.resource_policies set policy_revision = 2 where resource_id = ?", documentId);
         assertThat(documents.findReadable(documentId, documentScope)).isEmpty();
         jdbc.update("update intake.document_folders set archived_at = now(), archived_by = ? where id = ?",
                 fixtureId(3), folderId);
-        assertThat(folders.findReadable(folderId, folderScope)).isEmpty();
+        assertThat(folders.findReadable(folderScope)).isEmpty();
     }
 
     @Test
     @Sql({"/document-library.sql", "/core-layer-fixtures.sql"})
     @Transactional
-    void queriesCommonAndEklPackagesThroughTheirBloInterfaces() {
+    void readsCommonAndEklRowsThroughTheirInterfaces() {
         var organizationId = fixtureId(1);
         var accountId = fixtureId(3);
         var documentId = fixtureId(6);
 
-        assertThat(users.findActiveUser(organizationId, accountId)).hasValueSatisfying(user ->
-                assertThat(user.displayName()).isEqualTo("Test user"));
-        assertThat(users.findActiveUser(fixtureId(99), accountId)).isEmpty();
         assertThat(auth.findActiveAssignments(organizationId, accountId))
                 .extracting(assignment -> assignment.id())
                 .containsExactly(fixtureId(9), fixtureId(10));
-        assertThat(groups.findActiveGroups(organizationId, fixtureId(9)))
-                .extracting(group -> group.id())
-                .containsExactly(fixtureId(11));
-        assertThat(groups.findActiveGroups(organizationId, fixtureId(10))).isEmpty();
 
         assertThat(policies.findReadable(documentId, readScope(6))).hasValueSatisfying(policy ->
                 assertThat(policy.classificationLevel()).isEqualTo(1));
         assertThat(policies.findReadable(documentId, readScope(5))).isEmpty();
-        assertThat(cases.findReadable(fixtureId(13), readScope(13))).hasValueSatisfying(issue ->
+        assertThat(cases.findReadable(readScope(13))).hasValueSatisfying(issue ->
                 assertThat(issue.state()).isEqualTo("RECEIVED"));
-        assertThat(cases.findReadable(fixtureId(14), readScope(14))).hasValueSatisfying(caseSummary ->
+        assertThat(cases.findReadable(readScope(14))).hasValueSatisfying(caseSummary ->
                 assertThat(caseSummary.state()).isEqualTo("OPEN"));
-        assertThat(knowledge.findReadable(fixtureId(16), readScope(16))).hasValueSatisfying(version ->
+        assertThat(knowledge.findReadable(readScope(16))).hasValueSatisfying(version ->
                 assertThat(version.state()).isEqualTo("DRAFT"));
-        assertThat(distributions.findReadable(fixtureId(16), readScope(16))).hasValueSatisfying(distribution ->
+        assertThat(distributions.findReadable(readScope(16))).hasValueSatisfying(distribution ->
                 assertThat(distribution.state()).isEqualTo("PLANNED"));
-        assertThat(cases.findReadable(fixtureId(13), null)).isEmpty();
-        assertThat(cases.findReadable(fixtureId(14), readScope(13))).isEmpty();
-
-        var hash = jdbc.queryForObject("select sha256('library-request')", byte[].class);
-        assertThat(idempotency.findMatchingResponseStatus(accountId, "POST /documents", "library-test-key", hash))
-                .contains(202);
-        assertThat(idempotency.findMatchingResponseStatus(accountId, "POST /documents", "library-test-key",
-                new byte[] {1})).isEmpty();
-        assertThat(jobs.findOutboxJob(documentId, fixtureId(18))).hasValueSatisfying(job ->
-                assertThat(job.eventType()).isEqualTo("IndexRequested"));
-        assertThat(jobs.findOutboxJob(fixtureId(99), fixtureId(18))).isEmpty();
-        var occurredAt = OffsetDateTime.parse("2026-01-04T10:00:00Z");
-        assertThat(audit.findEvent(organizationId, fixtureId(19), occurredAt)).hasValueSatisfying(event ->
-                assertThat(event.decision()).isEqualTo("ALLOW"));
-        assertThat(audit.findEvent(fixtureId(99), fixtureId(19), occurredAt)).isEmpty();
-
-        var searchScope = new ResourceSearchScope(organizationId, documentId, fixtureId(4), 1);
-        assertThat(retrieval.searchKeywords(searchScope, "runbook", 10)).isEmpty();
-        jdbc.update("""
-                update intake.document_versions set publish_state = 'PUBLISHED', published_by = ?, published_at = now()
-                where id = ?
-                """, accountId, fixtureId(7));
-        jdbc.update("""
-                update intake.documents set published_version_id = ?, active_index_revision_id = ? where id = ?
-                """, fixtureId(7), fixtureId(28), documentId);
-        assertThat(retrieval.searchKeywords(searchScope, "runbook", 10)).singleElement().satisfies(hit -> {
-            assertThat(hit.chunkId()).isEqualTo(fixtureId(29));
-            assertThat(hit.versionId()).isEqualTo(fixtureId(7));
-            assertThat(hit.sourceLocator()).isEqualTo("{\"page\": 3}");
-        });
-        assertThat(retrieval.searchKeywords(new ResourceSearchScope(organizationId, documentId, fixtureId(4), 2),
-                "runbook", 10)).isEmpty();
-        assertThat(retrieval.searchKeywords(searchScope, " ", 10)).isEmpty();
     }
 }

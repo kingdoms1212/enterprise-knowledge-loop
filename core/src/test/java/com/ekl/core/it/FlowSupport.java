@@ -1,25 +1,20 @@
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
 // [S103] 2027-01-01 시험에서만 쓰던 Service(조회 위임 15개)를 지우고 시험은 BLO 인터페이스로 확인
+// [S106] 2027-01-01 시험에서만 쓰던 읽기 경로(BLO·DAO) 지움, 남은 읽기는 그 표의 DAO 인터페이스로
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceReadScope;
 import com.ekl.common.acl.blo.AclBlo;
-import com.ekl.common.auth.blo.AuthBlo;
+import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.document.blo.DocumentBlo;
-import com.ekl.common.folder.blo.FolderBlo;
-import com.ekl.common.group.blo.GroupBlo;
-import com.ekl.common.support.blo.IdempotencyBlo;
-import com.ekl.common.user.blo.UserBlo;
-import com.ekl.common.audit.blo.AuditBlo;
+import com.ekl.common.folder.dao.FolderDao;
 import com.ekl.core.distribution.service.DistributionDeliveryService;
-import com.ekl.core.distribution.blo.DistributionBlo;
-import com.ekl.core.issue.blo.IssueBlo;
+import com.ekl.core.distribution.dao.DistributionDao;
+import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.it.TestBeans.TransactionProbeService;
 import com.ekl.core.job.service.DocumentIndexService;
 import com.ekl.core.job.service.DocumentParseJobService;
-import com.ekl.core.job.blo.JobBlo;
-import com.ekl.core.knowledge.blo.KnowledgeBlo;
-import com.ekl.core.retrieval.blo.RetrievalBlo;
+import com.ekl.core.knowledge.dao.KnowledgeDao;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -84,37 +79,27 @@ abstract class FlowSupport {
     protected DocumentBlo documents;
 
     @Autowired
-    protected FolderBlo folders;
+    protected FolderDao folders;
 
     @Autowired
     protected AclBlo policies;
 
     @Autowired
-    protected AuthBlo auth;
+    protected AuthDao auth;
+
+
+
+
 
     @Autowired
-    protected GroupBlo groups;
+    protected IssueDao cases;
 
     @Autowired
-    protected IdempotencyBlo idempotency;
-
-    @Autowired
-    protected UserBlo users;
-
-    @Autowired
-    protected AuditBlo audit;
-
-    @Autowired
-    protected IssueBlo cases;
-
-    @Autowired
-    protected DistributionBlo distributions;
+    protected DistributionDao distributions;
 
     @Autowired
     protected DistributionDeliveryService distributionDelivery;
 
-    @Autowired
-    protected JobBlo jobs;
 
     @Autowired
     protected DocumentParseJobService parseJobs;
@@ -129,10 +114,8 @@ abstract class FlowSupport {
     protected com.ekl.core.document.service.DocumentCategoryService categories;
 
     @Autowired
-    protected KnowledgeBlo knowledge;
+    protected KnowledgeDao knowledge;
 
-    @Autowired
-    protected RetrievalBlo retrieval;
 
     @Autowired
     protected com.ekl.core.issue.service.IssueIntakeJobService voiceJobs;
@@ -179,20 +162,14 @@ abstract class FlowSupport {
         folders = other.folders;
         policies = other.policies;
         auth = other.auth;
-        groups = other.groups;
-        idempotency = other.idempotency;
-        users = other.users;
-        audit = other.audit;
         cases = other.cases;
         distributions = other.distributions;
         distributionDelivery = other.distributionDelivery;
-        jobs = other.jobs;
         parseJobs = other.parseJobs;
         indexJobs = other.indexJobs;
         graphJobs = other.graphJobs;
         categories = other.categories;
         knowledge = other.knowledge;
-        retrieval = other.retrieval;
         voiceJobs = other.voiceJobs;
         triageModel = other.triageModel;
         draftModel = other.draftModel;
