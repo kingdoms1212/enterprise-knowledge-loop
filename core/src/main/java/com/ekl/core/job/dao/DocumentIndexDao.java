@@ -2,6 +2,7 @@
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S046] 2026-12-08 임베딩·재정렬 실제 모델 연동
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.core.job.dao;
 
 import java.util.List;
@@ -25,8 +26,6 @@ public interface DocumentIndexDao {
     void writeKeywordIndex(DocumentOutboxJob job, Source source, UUID revision, List<Chunk> chunks, boolean knowledge,
                            boolean publish);
     /** The organization's active pipeline version, if any. */
-    Optional<UUID> activePipeline(UUID organization);
-
     /** [S063] The oldest revision of a Kiwi pipeline whose chunks still need keyword tokens. */
     Optional<PendingTokens> nextPendingTokens(List<UUID> skipped);
 

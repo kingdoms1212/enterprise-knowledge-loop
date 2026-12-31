@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: 자원 정책·범위 값·보호 자원 장부의 유일한 쓰기 DAO
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.common.acl.dao;
 
 import com.ekl.common.acl.TemplatePolicy;
@@ -31,7 +32,6 @@ public interface AclDao extends TableDao<AclPolicy> {
 
     Optional<TemplatePolicy> lockTemplatePolicy(UUID organizationId, UUID resourceId);
 
-    void replaceAcl(ResourcePolicyRegistration registration, UUID acl, byte[] hash);
 
     /** Switches owner department, template and ACL of an existing template-origin policy in one update. */
     void moveTemplate(ResourcePolicyRegistration registration, PolicyRegistrationTemplate template, UUID acl, byte[] hash);

@@ -5,6 +5,7 @@
 // [S054] 2026-12-09 후보 파이프라인 색인과 평가 관문 실행
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 색인 판·조각·벡터·실행 기록의 소유 DAO(문서·지식의 현재 색인 지정은 DocumentDao·KnowledgeDao)
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.core.job.dao;
 
 import java.util.LinkedHashMap;
@@ -174,12 +175,6 @@ class DocumentIndexDaoImpl extends BaseDao<IndexRevision> implements DocumentInd
                    and not exists (select 1 from knowledge.knowledge k where k.active_index_revision_id = i.id)
                 """).param("pipeline", pipeline).param("revision", revision).param("document", document)
                 .param("version", version).update();
-    }
-
-    @Override
-    public Optional<UUID> activePipeline(UUID organization) {
-        return jdbc.sql("select pipeline_version_id from ops.active_pipeline where organization_id = :org")
-                .param("org", organization).query(UUID.class).optional();
     }
 
     /** The embedding model of a pipeline version, when pgvector is installed and the runtime is known. */

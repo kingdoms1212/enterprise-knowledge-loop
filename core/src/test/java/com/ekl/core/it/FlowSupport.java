@@ -1,24 +1,25 @@
 // [S060] 2026-12-09 Core 통합 시험을 공통 기반과 영역별 단계로 분리
+// [S103] 2027-01-01 시험에서만 쓰던 Service(조회 위임 15개)를 지우고 시험은 BLO 인터페이스로 확인
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceReadScope;
-import com.ekl.common.acl.service.AclService;
-import com.ekl.common.auth.service.AuthService;
-import com.ekl.common.document.service.DocumentService;
-import com.ekl.common.folder.service.FolderService;
-import com.ekl.common.group.service.GroupService;
-import com.ekl.common.support.service.IdempotencyService;
-import com.ekl.common.user.service.UserService;
-import com.ekl.common.audit.service.AuditService;
+import com.ekl.common.acl.blo.AclBlo;
+import com.ekl.common.auth.blo.AuthBlo;
+import com.ekl.common.document.blo.DocumentBlo;
+import com.ekl.common.folder.blo.FolderBlo;
+import com.ekl.common.group.blo.GroupBlo;
+import com.ekl.common.support.blo.IdempotencyBlo;
+import com.ekl.common.user.blo.UserBlo;
+import com.ekl.common.audit.blo.AuditBlo;
 import com.ekl.core.distribution.service.DistributionDeliveryService;
-import com.ekl.core.distribution.service.DistributionService;
-import com.ekl.core.issue.service.IssueService;
+import com.ekl.core.distribution.blo.DistributionBlo;
+import com.ekl.core.issue.blo.IssueBlo;
 import com.ekl.core.it.TestBeans.TransactionProbeService;
 import com.ekl.core.job.service.DocumentIndexService;
 import com.ekl.core.job.service.DocumentParseJobService;
-import com.ekl.core.job.service.JobService;
-import com.ekl.core.knowledge.service.KnowledgeService;
-import com.ekl.core.retrieval.service.RetrievalService;
+import com.ekl.core.job.blo.JobBlo;
+import com.ekl.core.knowledge.blo.KnowledgeBlo;
+import com.ekl.core.retrieval.blo.RetrievalBlo;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -80,40 +81,40 @@ abstract class FlowSupport {
     protected TransactionProbeService transactionProbe;
 
     @Autowired
-    protected DocumentService documents;
+    protected DocumentBlo documents;
 
     @Autowired
-    protected FolderService folders;
+    protected FolderBlo folders;
 
     @Autowired
-    protected AclService policies;
+    protected AclBlo policies;
 
     @Autowired
-    protected AuthService auth;
+    protected AuthBlo auth;
 
     @Autowired
-    protected GroupService groups;
+    protected GroupBlo groups;
 
     @Autowired
-    protected IdempotencyService idempotency;
+    protected IdempotencyBlo idempotency;
 
     @Autowired
-    protected UserService users;
+    protected UserBlo users;
 
     @Autowired
-    protected AuditService audit;
+    protected AuditBlo audit;
 
     @Autowired
-    protected IssueService cases;
+    protected IssueBlo cases;
 
     @Autowired
-    protected DistributionService distributions;
+    protected DistributionBlo distributions;
 
     @Autowired
     protected DistributionDeliveryService distributionDelivery;
 
     @Autowired
-    protected JobService jobs;
+    protected JobBlo jobs;
 
     @Autowired
     protected DocumentParseJobService parseJobs;
@@ -128,10 +129,10 @@ abstract class FlowSupport {
     protected com.ekl.core.document.service.DocumentCategoryService categories;
 
     @Autowired
-    protected KnowledgeService knowledge;
+    protected KnowledgeBlo knowledge;
 
     @Autowired
-    protected RetrievalService retrieval;
+    protected RetrievalBlo retrieval;
 
     @Autowired
     protected com.ekl.core.issue.service.IssueIntakeJobService voiceJobs;
@@ -165,7 +166,7 @@ abstract class FlowSupport {
     protected org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlerMapping;
 
     @Autowired
-    protected com.ekl.common.acl.service.AuthorizationService authorization;
+    protected com.ekl.common.acl.blo.AuthorizationBlo authorization;
 
     @Autowired
     protected com.ekl.core.retrieval.dao.DocumentQueryDao documentQueries;

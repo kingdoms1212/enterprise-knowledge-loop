@@ -5,6 +5,7 @@
 // [S091] 2026-12-30 표 소유: IssueCommandDao를 합쳐 이슈와 이슈 하위 표(배정·상태 이력·연결·판단·결과·참조)의 유일한 쓰기 DAO로
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.LockedVoice;
@@ -166,12 +167,6 @@ class IssueDaoImpl extends BaseDao<IssueSummary> implements IssueDao {
                     knowledge_requested_at = case when :enabled then now() end, row_version = row_version + 1
                  where id = :id and row_version = :version
                 """).param("enabled", enabled).param("actor", actor).param("id", issueId).param("version", version).update();
-    }
-
-    @Override
-    public void bumpVersion(UUID issueId) {
-        updateWhere(Values.of()
-                .increment("row_version"), Values.of("id", issueId));
     }
 
     @Override

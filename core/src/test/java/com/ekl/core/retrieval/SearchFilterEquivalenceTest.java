@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S103] 2027-01-01 시험에서만 쓰던 Service(조회 위임 15개)를 지우고 시험은 BLO 인터페이스로 확인
 package com.ekl.core.retrieval;
 
 import java.nio.file.Path;
@@ -17,7 +18,7 @@ import com.ekl.common.acl.ResourceSearchScope;
 import com.ekl.common.acl.SearchFilter;
 import com.ekl.common.acl.dao.PolicyGraphDao;
 import com.ekl.common.acl.service.PolicyGraphCheckService;
-import com.ekl.common.acl.service.AuthorizationService;
+import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.common.acl.ReadFilter;
 import com.ekl.common.acl.blo.AuthorizationBlo;
 import com.ekl.framework.session.SessionContext;
@@ -80,7 +81,7 @@ class SearchFilterEquivalenceTest {
     private JdbcTemplate jdbc;
 
     @Autowired
-    private AuthorizationService authorization;
+    private AuthorizationBlo authorization;
 
     @Autowired
     private DocumentQueryDao queries;

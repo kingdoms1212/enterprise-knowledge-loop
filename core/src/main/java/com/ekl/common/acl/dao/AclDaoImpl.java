@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: 정책 등록·변경·긴급 접근·부서 승계·폴더에 나뉘어 있던 정책 쓰기와 잠금을 모음
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.common.acl.dao;
 
 import com.ekl.common.acl.TemplatePolicy;
@@ -105,16 +106,6 @@ class AclDaoImpl extends BaseDao<AclPolicy> implements AclDao {
                 .query((row, index) -> new TemplatePolicy(row.getString(1), row.getObject(2, UUID.class),
                         row.getObject(3, Integer.class), row.getObject(4, UUID.class), row.getObject(5, UUID.class),
                         row.getString(6))).optional();
-    }
-
-    @Override
-    public void replaceAcl(ResourcePolicyRegistration r, UUID acl, byte[] hash) {
-        updateWhere(Values.of("acl_id", acl)
-                .and("effective_policy_hash", hash)
-                .increment("policy_revision")
-                .increment("row_version")
-                .now("updated_at"), Values.of("organization_id", r.organizationId())
-                .and("resource_id", r.resourceId()));
     }
 
     @Override

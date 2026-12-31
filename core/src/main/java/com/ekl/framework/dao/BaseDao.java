@@ -2,6 +2,7 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S090] 2026-12-30 Base 구조: 표 정보로 기본 SQL(권한 조회, 검색, insert, 버전 update, 조직 delete, 행 잠금)을 만듦
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.framework.dao;
 
 import java.util.ArrayList;
@@ -148,12 +149,6 @@ public abstract class BaseDao<T extends Record> extends TableAccess<T> implement
         if (lockSql == null) {
             throw new UnsupportedOperationException(table() + ": no single id or organization column");
         }
-    }
-
-    /** The version of a row as the record carries it. */
-    public long versionOf(T row) {
-        var value = recordMapper().value(row, table().versionColumn());
-        return value == null ? 0L : ((Number) value).longValue();
     }
 
     /**

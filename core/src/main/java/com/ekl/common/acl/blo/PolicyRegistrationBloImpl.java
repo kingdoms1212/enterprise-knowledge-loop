@@ -5,6 +5,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.common.acl.blo;
 
 import com.ekl.common.acl.PolicyRegistrationTemplate;
@@ -58,34 +59,6 @@ class PolicyRegistrationBloImpl implements PolicyRegistrationBlo {
         var acl = writeAcl(registration, selected.rules());
         policies.assignTemplate(registration, template, acl.id(), policyHash(registration, template, acl.hash()));
         graph.refreshPaths(List.of(registration.resourceId()));
-    }
-
-    @Override
-    public boolean recalculate(ResourcePolicyRegistration request) {
-        var current = policies.lockTemplatePolicy(request.organizationId(), request.resourceId())
-                .orElseThrow(() -> new ConflictException());
-        if (!"TEMPLATE".equals(current.origin()) || current.templateId() == null) {
-            return false;
-        }
-        var registration = new ResourcePolicyRegistration(request.organizationId(), request.actorId(),
-                request.resourceId(), current.resourceType(), current.department(), current.classification(), null,
-                request.receivedDepartmentId(), request.primaryDepartmentId());
-        var template = dao.templateById(registration.organizationId(), current.templateId())
-                .orElseThrow(() -> new ConflictException());
-        var rules = dao.rules(registration, template.id());
-        if (rules.isEmpty()) {
-            throw new ConflictException();
-        }
-        validateRules(registration, rules);
-        var acl = writeAcl(registration, rules);
-        if (acl.id().equals(current.acl())) {
-            return false;
-        }
-        policies.replaceAcl(registration, acl.id(), policyHash(registration, template, acl.hash()));
-        audit.record(AuditEvent.allow(registration.organizationId(), registration.actorId(), "POLICY_RECALCULATED",
-                registration.resourceType(), registration.resourceId()).reason("RELATION_CHANGED"));
-        graph.refreshPaths(List.of(registration.resourceId()));
-        return true;
     }
 
     @Override

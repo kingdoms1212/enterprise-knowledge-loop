@@ -4,6 +4,7 @@
 // [S007] 2026-11-29 교차 부서 VOC 분류·Case 연결 시 정책 재계산
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S091] 2026-12-30 표 소유: 조회만 남긴 QueryDao(정책·ACL 쓰기는 AclDao·AclRuleDao로)
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.common.acl.dao;
 
 import com.ekl.common.acl.FolderPolicy;
@@ -124,17 +125,6 @@ class PolicyRegistrationDaoImpl extends QueryDao implements PolicyRegistrationDa
                  order by action, effect, principal_id
                 """).param("acl", acl).query((row, index) ->
                         new PolicyRegistrationRule(row.getObject(1, UUID.class), row.getString(2), row.getString(3))).list();
-    }
-
-    @Override
-    public Optional<PolicyRegistrationTemplate> templateById(UUID organizationId, UUID templateId) {
-        return sql("""
-                select id, revision, sharing_scope, department_scope_mode, customer_scope_mode,
-                       project_scope_mode, inherit_acl, name
-                  from iam.policy_templates where organization_id = :org and id = :id for share
-                """).param("org", organizationId).param("id", templateId)
-                .query((row, index) -> new PolicyRegistrationTemplate(row.getObject(1, UUID.class), row.getLong(2), row.getString(3),
-                        row.getString(4), row.getString(5), row.getString(6), row.getBoolean(7), row.getString(8))).optional();
     }
 
 }

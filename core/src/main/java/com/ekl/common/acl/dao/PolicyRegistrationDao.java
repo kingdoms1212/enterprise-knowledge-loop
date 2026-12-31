@@ -3,6 +3,7 @@
 // [S002] 2026-11-26 VOC·Case 기능 구현
 // [S007] 2026-11-29 교차 부서 VOC 분류·Case 연결 시 정책 재계산
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.common.acl.dao;
 
 import com.ekl.common.acl.FolderPolicy;
@@ -22,7 +23,6 @@ public interface PolicyRegistrationDao {
     List<PolicyRegistrationRule> rules(ResourcePolicyRegistration registration, UUID template);
     Optional<FolderPolicy> inheritedPolicy(ResourcePolicyRegistration registration);
     List<PolicyRegistrationRule> currentRules(UUID acl);
-    Optional<PolicyRegistrationTemplate> templateById(UUID organizationId, UUID templateId);
 
 
 

@@ -3,6 +3,7 @@
 // [S090] 2026-12-30 Base 구조(BaseDao·BaseBlo·BaseService)로 기본 조회
 // [S091] 2026-12-30 표 소유: IssueCommandDao를 합쳐 이슈 표의 유일한 쓰기 DAO로
 // [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
+// [S103] 2027-01-01 운영 코드에서 부르는 곳이 없는 메서드 지움
 package com.ekl.core.issue.dao;
 
 import com.ekl.core.issue.LockedVoice;
@@ -44,8 +45,6 @@ public interface IssueDao extends TableDao<IssueSummary> {
     void removeLink(UUID link, UUID actor, String reason);
 
     void closeDuplicate(UUID id, String state, long version, UUID actor, String note);
-
-    void bumpVersion(UUID issueId);
 
     void setKnowledge(UUID issueId, long version, boolean enabled, UUID actor);
 
