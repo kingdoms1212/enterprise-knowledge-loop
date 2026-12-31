@@ -38,7 +38,7 @@ Enterprise AI Knowledge Platform입니다. 외부 AI API는 쓰지 않고, 모�
 | 피드백·공격 시험 | 답변 피드백을 다른 운영자 검토로 DEV 평가 질문에 승격. 공격 문장을 심은 문서 6건으로 실제 생성을 채점(공격 성공 0/6). 생성 방어는 보안 전제(모든 질의에 고정) + 출력 검사 + 의심 답변 LLM 재판정 세 겹 |
 | GraphRAG | 게시 문서·지식에서 제품·증상·원인·조치와 관계를 로컬 LLM으로 추출해 PostgreSQL 그래프로 저장. 질문 때 검색 결과에서 그래프를 따라 후보를 더하되, 엔티티·관계는 **그것을 뽑아낸 자료를 지금 검색할 수 있을 때만** 따라감. 멀티홉 묶음에서 후보 안 정답 0.67 → 1.0, 상위 5 0.5 → 0.83, 권한 누출 0 |
 | 답변 문맥 보강 | 근거 조각에 같은 문서의 이웃 조각을 붙여 한 근거로 합치고(기본 켬), 그래프 자리는 1위 자료만이 아니라 문맥에 든 자료 순서대로 찾음(기본 켬). 멀티홉 30문항 답 맞음: 헷갈리는 문서 없는 v2 13 → 29, 헷갈리는 문서 120건을 넣으면 같은 질문 21 → 23, 증상만 쓴 새 질문(v3) 5 → 8. 권한 누출 0. VOC 도우미에 지식그래프 관계 따라가기 도구(`follow_relation`, 담당자 권한, 기본 끔) |
-| Core 구조 | Controller → Service → BLO → DAO. 트랜잭션·세션은 Service에서만, Service끼리 부르지 않고 Service가 여러 BLO를 조합, BLO는 Service를 부르지 않음. DAO는 `framework/dao` Base 구조(표 하나에 쓰는 DAO 하나, 조회 전용 `QueryDao`), 목록 한 쪽은 `framework/page`, Controller는 요청·응답 DTO와 영역별 Converter. 규칙은 ArchUnit 구조 시험이 막음 |
+| Core 구조 | Controller → Service → BLO → DAO. 트랜잭션·세션은 Service에서만, Service끼리 부르지 않고 Service가 여러 BLO를 조합, BLO는 Service를 부르지 않음. DAO는 `framework/dao` Base 구조(표 하나에 쓰는 DAO 하나, 조회 전용 `QueryDao`), 목록 한 쪽은 `framework/page`, Controller는 요청·응답 DTO와 영역별 Converter. 업무층은 인터페이스를 주입받아 조합하고 상속은 DAO Base에만, 업무 예외는 `framework/exception`에서 웹 층 한 곳이 HTTP로 바꿈, 업무 영역 사이 순환 없음. 규칙은 ArchUnit 구조 시험이 막음([Core 설계 문서](./docs/core-architecture.md) · [클래스 명세서](./docs/core-spec/README.md)) |
 | 남은 일 | 동시 처리량 늘리기(생성 서버 확장), 품질 차이가 드러나는 규모의 평가 묶음, 새 공격 자동 생성(업무 자동화 단계), 그래프 엔티티 이름 정규화 고도화 |
 
 ## Screenshots
@@ -353,6 +353,8 @@ Kiwi가 더 나은 결과는 없어 활성화하지 않았습니다. 멀티홉 �
 | 색인·배포 작업 실패 | outbox `RETRY_WAIT` → `FAILED` | 임대(lease) 기반 재시도, 횟수 초과 시 실패로 남겨 운영 화면에서 확인 |
 | 권한 조회 표가 원장과 어긋남 | 매일 점검 · ERROR 로그 | 상위 경로·출처 조회 표를 원장으로 다시 계산해 양방향 비교, 어긋난 자원만 다시 씀 |
 | AI 응답 검증 실패(개수·차원·점수 누락) | `AI_INVALID_RESPONSE` | 결과를 버림. 벡터가 다른 청크에 붙는 일을 막기 위해 일부만 받지 않음 |
+
+API 오류(400~503)는 업무층이 `framework/exception`의 업무 예외(예: `NotFoundException`, `ConflictException`)를 던지고 웹 층 `GlobalExceptionHandler` 한 곳이 상태·`code`·머리글이 같은 문제 응답(JSON)으로 바꿉니다. 업무 예외는 WARN 한 줄, 예상 밖 예외는 ERROR와 스택 한 번만 남기고, 모든 로그 줄과 응답 머리글에 요청 추적 id(`X-Request-Id`)가 붙습니다. 자세한 구조는 [Core 설계 문서](./docs/core-architecture.md#6-업무-예외와-http-변환-한-곳)에 있습니다.
 
 ## Integration (연동 방식)
 
