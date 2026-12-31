@@ -2,14 +2,14 @@
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S005] 2026-11-28 세션 필터 및 문서 기반 지식 결재·배포 구현
 // [S032] 2026-11-30 권한 선언 자동 시험과 리뷰 P3 결함 수정
+// [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
 package com.ekl.common.auth.controller;
 
+import com.ekl.framework.web.Convert;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.common.auth.AssignmentSummary;
 import com.ekl.framework.session.RequestActor;
-import com.ekl.framework.session.SessionContext;
 import com.ekl.common.auth.service.LoginService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,7 +59,7 @@ class SessionController {
 
     @PostMapping("/sessions")
     @PreAuthorize("permitAll()")
-    SessionContext login(@RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
+    SessionContextResponse login(@RequestBody LoginRequest body, HttpServletRequest request, HttpServletResponse response) {
         var identity = service.authenticate(body.organizationId(), body.employeeNumber(), body.password());
         var previous = request.getSession(false);
         if (previous != null) {
@@ -73,7 +73,7 @@ class SessionController {
                     identity.accountId().toString(), null, List.of()));
             securityContexts.saveContext(security, request, response);
             SecurityContextHolder.setContext(security);
-            return context;
+            return AuthConverter.response(context);
         } catch (RuntimeException failure) {
             session.invalidate();
             throw failure;
@@ -82,23 +82,23 @@ class SessionController {
 
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
-    SessionContext me(HttpServletRequest request, Authentication authentication) {
+    SessionContextResponse me(HttpServletRequest request, Authentication authentication) {
         var actor = RequestActor.from(request, authentication);
-        return actor.context() == null ? service.current(actor.sessionId(), actor.accountId()) : actor.context();
+        return AuthConverter.response(actor.context() == null ? service.current(actor.sessionId(), actor.accountId()) : actor.context());
     }
 
     @GetMapping("/me/assignments")
     @PreAuthorize("isAuthenticated()")
-    List<AssignmentSummary> assignments(HttpServletRequest request, Authentication authentication) {
-        return service.assignments(sessionId(request), accountId(authentication));
+    List<AssignmentSummaryResponse> assignments(HttpServletRequest request, Authentication authentication) {
+        return Convert.list(service.assignments(sessionId(request), accountId(authentication)), AuthConverter::response);
     }
 
     @PutMapping("/sessions/current/assignment")
     @PreAuthorize("isAuthenticated()")
-    SessionContext selectAssignment(@RequestBody AssignmentRequest body, HttpServletRequest request,
+    SessionContextResponse selectAssignment(@RequestBody AssignmentRequest body, HttpServletRequest request,
                                     Authentication authentication) {
-        return service.selectAssignment(sessionId(request), accountId(authentication),
-                body.assignmentId(), body.expectedRevision());
+        return AuthConverter.response(service.selectAssignment(sessionId(request), accountId(authentication),
+                body.assignmentId(), body.expectedRevision()));
     }
 
     @DeleteMapping("/sessions/current")
