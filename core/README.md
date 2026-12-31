@@ -159,7 +159,7 @@ cd core
 
 ## 시험
 
-`./gradlew test` (Docker 필요, 시험 97개, 약 4~7분). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
+`./gradlew test` (Docker 필요, 시험 108개, 약 4~7분). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
 
 | 시험 | 확인하는 것 |
 |---|---|
