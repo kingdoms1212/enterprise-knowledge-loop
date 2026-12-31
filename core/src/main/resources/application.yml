@@ -44,6 +44,11 @@ spring:
       max-file-size: 10MB
       max-request-size: 11MB
 
+logging:
+  pattern:
+    # Every line carries the request trace id (X-Request-Id, framework/logging/RequestIdFilter) when there is one.
+    level: "%5p [%X{request_id}]"
+
 ekl:
   blob-root: ${EKL_BLOB_ROOT:./var/blobs}
   ai:
