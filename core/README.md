@@ -8,23 +8,33 @@ Java 21 / Spring Boot 4로 만든 업무 서버입니다. 권한 판단, 업무 
 - 전체 설명: [루트 README](../README.md) · [아키텍처](../README.md#architecture) · [권한 사전 필터 검색](../README.md#acl-aware-retrieval-권한-사전-필터-검색) · [연동 방식](../README.md#integration-연동-방식)
 - 함께 동작하는 부분: [내부 AI 서비스](../ai/README.md) · [로컬 LLM 런타임](../llm/README.md) · [Web](../web/README.md)
 - 계약·실행: [Core–AI OpenAPI 계약](../contracts/core-ai.openapi.json) · [실행 환경 구축 매뉴얼](../docs/setup/README.md) · [평가 묶음](../docs/eval/) · [업무 자동화 연결 자리](../automation/README.md)
-- 권한 판정: [`AuthorizationService`](src/main/java/com/ekl/common/acl/service/AuthorizationService.java) · [`common/acl/`](src/main/java/com/ekl/common/acl/)
-- 권한 사전 필터 검색: [`DocumentQueryBloImpl`](src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBloImpl.java) · [`DocumentQueryDaoImpl`](src/main/java/com/ekl/core/retrieval/dao/DocumentQueryDaoImpl.java) · [`RagTrace*`(검색 추적)](src/main/java/com/ekl/core/retrieval/)
+- 권한 판정: [`AuthorizationService`](src/main/java/com/ekl/common/acl/service/AuthorizationService.java)(입구) · [`AuthorizationBloImpl`](src/main/java/com/ekl/common/acl/blo/AuthorizationBloImpl.java)(판정) · [`common/acl/`](src/main/java/com/ekl/common/acl/)
+- 권한 사전 필터 검색: [`DocumentQueryServiceImpl`](src/main/java/com/ekl/core/retrieval/service/DocumentQueryServiceImpl.java)(짧은 트랜잭션 4단계) · [`DocumentQueryBloImpl`](src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBloImpl.java) · [`DocumentQueryDaoImpl`](src/main/java/com/ekl/core/retrieval/dao/DocumentQueryDaoImpl.java) · [`RagTrace*`(검색 추적)](src/main/java/com/ekl/core/retrieval/)
+- 공통 기반: [`framework/`](src/main/java/com/ekl/framework/) · 구조 시험 [`LayerRulesTest`](src/test/java/com/ekl/architecture/LayerRulesTest.java) · [`DaoOwnershipTest`](src/test/java/com/ekl/architecture/DaoOwnershipTest.java)
 - 시험용 스키마: [`src/test/schema/`](src/test/schema/)
 
 ## 패키지 구조
 
 ```text
 com.ekl
-├─ framework/     공통 기반: BaseService·BaseBlo·BaseDao, 트랜잭션, Service 호출 로그(AOP), 웹 오류 형식,
-│                 서버 여러 대 조율(cluster/, 한 대용·Redis 구현)
+├─ framework/     업무와 상관없는 공통 기반
+│  ├─ service/ blo/  BaseService(조회 기본), BaseBlo(명령 순서: 조직 잠금 → 행 잠금 → 권한 → 판 확인 → 작업), CommandGate
+│  ├─ dao/           Base 구조: BaseDao<행>(표 하나의 주인), AppendOnlyDao(추가만: 감사·이력), QueryDao(조회 전용),
+│  │                 Table·OwnsTables·TableCatalog(표 소유, 시작할 때 칸 목록 확인), TableWriter·Values(기본 쓰기),
+│  │                 Query·Condition(목록 조회 객체, 조직·권한 조건은 항상 마지막에 붙음), QueryPage(쪽 번호 방식)
+│  ├─ page/          CursorPage(목록 한 쪽 응답)·PageCursor(쪽 크기 1~100, 커서 만들기·읽기, 잘못되면 422)
+│  ├─ session/       세션 문맥(SessionContext), Redis 세션 저장소, CurrentSession(Service 입구에서 꺼냄)
+│  ├─ web/           Convert(목록·맵·ResponseEntity 안의 값만 DTO로 바꿈)
+│  ├─ db/ logging/   트랜잭션 설정, Service 호출 로그(AOP)
+│  └─ cluster/ ratelimit/ batch/   서버 여러 대 조율(한 대용·Redis), 질의 횟수 제한(Redis 토큰 버킷), 정해진 시각 작업
 ├─ common/        여러 업무가 함께 쓰는 기능
 │  ├─ auth/          사번 로그인, 세션·업무 소속(발령) 선택, CSRF, 로그인 잠금
 │  ├─ acl/           ACL·정책 템플릿·상속·객체 예외, 권한 판정, 검색 필터(ACL OID 집합), 정책 변경 승인, 긴급 열람
 │  ├─ document/      문서 등록·버전·게시·회수, 파싱 포트
 │  ├─ folder/        폴더 생성·이동·보관, 권한 상속
 │  ├─ group/ organization/ user/   조직·부서·사용자·그룹, 조직 승계
-│  └─ support/       멱등 키, 조직 잠금(검색 게이트), 공통 명령 DAO
+│  ├─ audit/         감사 기록(AuditDao, 추가만)
+│  └─ support/       멱등 키, 조직 잠금(검색 게이트)·명령 실행(CommandBlo), 작업 대기열(OutboxDao)
 └─ core/          EKL 업무
    ├─ issue/         VOC 이슈: 반입·정제, AI 분류 제안과 확정, 담당·연결·협업, 종결
    ├─ knowledge/     지식 초안·결재·게시·개정, 지식화 후보, 재검토 기한
@@ -32,17 +42,30 @@ com.ekl
    ├─ retrieval/     권한 사전 필터 하이브리드 검색, 지식그래프 확장, 재정렬, 답변 생성 연동(준비·생성·마무리), 검색 추적, 평가 관문
    ├─ feedback/      답변 피드백과 평가 질문 승격
    ├─ job/           outbox 작업자·스케줄러: 파싱, 색인, 벡터 후속 적재, 후보 색인, 지식그래프 추출
+   ├─ assistant/     VOC 처리 도우미(단계 기록·제안·승인)
    ├─ ai/            AI 서비스 HTTP 클라이언트(HTTPS + HMAC 서명), 생성·임베딩·재정렬 포트
-   ├─ audit/         감사 기록
    ├─ document/      문서함 화면용 조회
    └─ demo/          개발용 시연 조직(EKL_DEMO_ENABLED=true일 때만)
 ```
 
-- 요청은 `Controller → Service → BLO → DAO`로 흐릅니다. Service·BLO·DAO는 인터페이스이고 `*Impl`이 구현합니다. 다른 기능은 Service 인터페이스로만 부릅니다.
-- 트랜잭션은 Service의 공개 메서드에서 열립니다(`@Transactional`, 조회는 `readOnly`). 체크 예외도 롤백합니다.
-- DAO는 Spring `JdbcClient`로 SQL을 직접 씁니다. 권한 조건이 SQL 안에 들어가야 해서 ORM을 쓰지 않았습니다.
+각 업무 패키지는 `controller/ service/ blo/ dao/`와 모델(패키지 최상위 record)로 나뉩니다. 계층 규칙은 아래와 같고, 사람이 기억하는 대신 구조 시험(`architecture/`)이 막습니다. 이 계층 구조는 사용자가 입사 전부터 익숙했던 스프링 구조이고 이전 회사도 같은 방식입니다.
+
+```
+Controller ── 요청·응답 DTO(controller 패키지 record) ⇄ 영역별 Converter ⇄ 모델
+   ↓
+Service  ── 트랜잭션·세션은 여기서만. 다른 Service를 부르지 않고 여러 BLO를 조합
+   ↓
+BLO      ── 업무 규칙. 자기 DAO와 공통 BLO(CommandBlo 등)만 씀, Service는 부르지 않음, 트랜잭션을 열지 않음
+   ↓
+DAO      ── framework/dao Base 구조를 상속. 표 하나에 쓰는 DAO는 하나(소유 DAO), 여러 표를 엮는 화면 조회는 QueryDao
+```
+
+- Service·BLO·DAO는 인터페이스이고 `*Impl`이 구현합니다. 세 계층 사이에 오가는 값은 모델 패키지 최상위 record이고, 다른 객체의 인터페이스 안에 넣은 중첩 타입은 쓰지 않습니다.
+- 트랜잭션은 Service에서만 엽니다(`@Transactional`, 조회는 `readOnly`, 체크 예외도 롤백). 모델을 부르는 Service(검색 질의·분류 제안·지식 초안·도우미)는 `@Transactional` 대신 단계마다 `TransactionTemplate`으로 짧은 트랜잭션을 열고, 모델 호출은 트랜잭션·DB 연결 없이 그 사이에 합니다. 예: 검색 질의는 시작 → 찾기 → 고르기(권한 재확인) → 마무리(권한 재확인) 4번의 트랜잭션이고, 임베딩·형태소·재정렬·생성 호출은 그 밖입니다.
+- 세션은 Service 입구에서 `CurrentSession`으로 꺼내 BLO에 인자로 넘깁니다. BLO가 세션을 직접 찾지 않습니다.
+- DAO는 Spring `JdbcClient`로 SQL을 직접 씁니다. 권한 조건이 SQL 안에 들어가야 해서 ORM을 쓰지 않았습니다. 기본 넣기·수정·삭제·충돌 무시·upsert는 Base(`TableWriter`)로 쓰고, Base로 말할 수 없는 SQL(다른 표와 엮는 수정, case, CTE, 계산 upsert 등)은 바로 위에 `// [고유 SQL] <이유>`를 적어야 합니다.
+- 목록 한 쪽은 `framework/page`의 `CursorPage`로만 답합니다. Controller는 모델을 그대로 내보내지 않고 자기 패키지의 요청·응답 DTO를 주고받으며, 변환은 영역마다 하나인 Converter(예: `IssueConverter`)가 합니다. DTO의 JSON 모양은 모델과 같고 시험으로 확인합니다.
 - Service 호출 로그는 메서드·성공 여부·소요 시간·예외 타입만 남기고 인자와 반환값은 남기지 않습니다.
-- 모듈 사이는 Service 인터페이스로만 부릅니다. 다른 모듈의 BLO·DAO를 직접 쓰지 않고, DAO 안의 데이터 형식은 BLO 밖으로 내보내지 않습니다(Service·Controller가 쓰는 형식은 모듈 최상위 패키지에 둠).
 - 비동기 작업(`job/`)은 `Scheduler`(파싱은 `DocumentParseWorker`) → 단계별 Service 트랜잭션 → BLO → DAO 순서입니다. 파싱·임베딩처럼 AI 서비스를 부르는 동안에는 트랜잭션과 DB 연결을 잡지 않도록, 작업 가져오기·결과 기록을 각각 짧은 트랜잭션으로 나눴습니다.
 
 ## API 개요
@@ -130,7 +153,7 @@ cd core
 
 ## 시험
 
-`./gradlew test` (Docker 필요). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
+`./gradlew test` (Docker 필요, 시험 97개, 약 4~7분). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
 
 | 시험 | 확인하는 것 |
 |---|---|
@@ -140,3 +163,9 @@ cd core
 | `retrieval/SearchFilterEquivalenceTest` | 무작위 조직에서 검색 필터(SQL)와 자원별 판정이 같은지 |
 | `retrieval/KeywordQueryTest`, `ai/InternalAiClientTest`, `issue/blo/IssueSimilarityTest` | 한국어 키워드 질의 변환, AI 서비스 계약·서명, 유사 이슈 후보 |
 | `DemoSeedTest` | 시연 조직 생성 |
+| `architecture/LayerRulesTest` | 계층 규칙(ArchUnit): BLO는 Service를 부르지 않음, 트랜잭션은 Service에서만, Service끼리 부르지 않음, 짧은 트랜잭션 Service에 `@Transactional` 없음, 모든 DAO는 Base 구조, 소유 DAO는 Base를 씀, 다른 객체 인터페이스의 중첩 타입 금지, 페이지 타입은 framework만, Controller는 자기 DTO만. 남은 위반은 `known-violations.txt`(지금 0) |
+| `architecture/DaoOwnershipTest` | 표마다 쓰는 DAO가 하나인지, 조회 DAO가 쓰지 않는지, 손 쓰기 SQL마다 `[고유 SQL]` 이유가 있는지 |
+| `architecture/ControllerDtoShapeTest` | Controller DTO 153쌍: 응답은 모델과 DTO의 JSON이 같은지, 요청은 같은 JSON을 읽어 같은 모델이 되는지 |
+| `retrieval/service/QueryTransactionsTest`, `retrieval/blo/QueryPhasesTest` | 모델 호출 동안 DB 트랜잭션이 없는지, 질의 단계 순서·권한 재확인 |
+| `framework/dao/TableWriterTest`, `framework/page/PageCursorTest` | Base 쓰기 SQL과 칸 검사, 커서·쪽 크기 |
+| `SessionContextCacheTest`, `RedisClusterTest`, `RedisRateLimiterTest`, `LocalClusterTest`, `BatchJobsTest`, `RevisionClaimsTest` | 세션 문맥 캐시와 무효화, 서버 여러 대 조율, 질의 횟수 제한, 정해진 시각 작업, 처리 중 표시 |
