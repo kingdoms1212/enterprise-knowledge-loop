@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S093] 2026-12-31 Base 구조: 소유 표 기본 쓰기 SQL(넣기·충돌 무시·upsert·조건 수정·삭제)과 칸 검사
+// [S096] 2026-12-31 조건이 맞을 때만 넣기(insert-select ... where)
 package com.ekl.framework.dao;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,5 +49,18 @@ class TableWriterTest {
                 .hasMessageContaining("needs a condition");
         assertThatThrownBy(() -> writer.deleteStatement(Values.of("drop table x", 1)))
                 .hasMessageContaining("not a column name");
+    }
+
+    @Test
+    void conditionalInsertIsOneStatementWithItsOwnParameters() {
+        var statement = writer.ignoreIfStatement(Values.of("id", 1).and("state", "A"),
+                "exists (select 1 from ops.other where id = :c_other)", java.util.Map.of("c_other", 9), "id");
+        assertThat(statement.sql()).isEqualTo("insert into ops.sample (id, state) select :id, :state"
+                + " where exists (select 1 from ops.other where id = :c_other) on conflict (id) do nothing");
+        assertThat(statement.parameters()).containsEntry("id", 1).containsEntry("state", "A").containsEntry("c_other", 9);
+        assertThatThrownBy(() -> writer.ignoreIfStatement(Values.of("id", 1), "true", java.util.Map.of("id", 2)))
+                .hasMessageContaining("named c_*");
+        assertThatThrownBy(() -> writer.ignoreIfStatement(Values.of("id", 1), " ", java.util.Map.of()))
+                .hasMessageContaining("no condition");
     }
 }

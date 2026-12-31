@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 Base 구조: BaseDao·AppendOnlyDao의 공통 부분(표 정보, 칸 목록, 기본 SQL, record 변환)
 // [S093] 2026-12-31 주 표·딸린 표의 기본 쓰기는 TableWriter로(insert 문도 같은 것을 씀)
+// [S096] 2026-12-31 조건이 맞을 때만 넣기(insertOrIgnoreIf)
 package com.ekl.framework.dao;
 
 import java.util.ArrayList;
@@ -95,6 +96,12 @@ public abstract class TableAccess<T extends Record> {
     /** {@code insert ... on conflict (conflict) do nothing} on the main table. */
     protected int insertOrIgnore(Values values, String... conflict) {
         return writer().insertOrIgnore(values, conflict);
+    }
+
+    /** {@code insert ... select ... where <condition> on conflict (conflict) do nothing} on the main table. */
+    protected int insertOrIgnoreIf(Values values, String condition, Map<String, ?> conditionParameters,
+                                   String... conflict) {
+        return writer().insertOrIgnoreIf(values, condition, conditionParameters, conflict);
     }
 
     /** {@code insert ... on conflict (conflict) do update set <replace> = excluded.<replace>} on the main table. */

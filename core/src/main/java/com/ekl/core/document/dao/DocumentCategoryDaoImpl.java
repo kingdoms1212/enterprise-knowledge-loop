@@ -2,6 +2,7 @@
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
 // [S090] 2026-12-30 Base 구조(BaseDao) 상속: 표 정보와 기본 SQL
 // [S091] 2026-12-30 표 소유: 분류 제안 표의 소유 DAO(문서 잠금·분류 확정은 DocumentDao, 감사는 AuditDao)
+// [S096] 2026-12-31 제안 저장을 다시 한 문장으로(Base insertOrIgnoreIf): 현재 판 확인과 넣기 사이의 틈을 없앰
 package com.ekl.core.document.dao;
 
 import java.time.OffsetDateTime;
@@ -51,20 +52,20 @@ class DocumentCategoryDaoImpl extends BaseDao<DocumentCategorySuggestion> implem
 
     @Override
     public boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion) {
-        // Only for the document's current version (a newer upload or disposal since the job started skips it).
-        boolean current = jdbc.sql("""
-                select exists (select 1 from intake.documents
-                                where id = :document and current_version_id = :version and disposed_at is null)
-                """).param("document", job.document()).param("version", job.version()).query(Boolean.class).single();
-        if (!current) return false;
-        return insertOrIgnore(Values.of("document_version_id", job.version())
+        // Only while it is still the document's current version: the check and the insert are one statement, so a
+        // newer upload or disposal in between leaves no suggestion for the old version.
+        return insertOrIgnoreIf(Values.of("document_version_id", job.version())
                 .orNull("document_id", job.document())
                 .orNull("category", suggestion.category())
                 .orNull("reason", suggestion.reason())
                 .orNull("flags", suggestion.flags().toArray(String[]::new))
                 .orNull("mode", suggestion.mode())
                 .orNull("model", suggestion.model())
-                .orNull("prompt_version_id", suggestion.promptVersionId()), "document_version_id") == 1;
+                .orNull("prompt_version_id", suggestion.promptVersionId()), """
+                exists (select 1 from intake.documents
+                         where id = :c_document and current_version_id = :c_version and disposed_at is null)""",
+                java.util.Map.of("c_document", job.document(), "c_version", job.version()),
+                "document_version_id") == 1;
     }
 
     @Override

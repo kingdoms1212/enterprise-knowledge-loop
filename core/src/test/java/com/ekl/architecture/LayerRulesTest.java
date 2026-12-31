@@ -188,7 +188,7 @@ class LayerRulesTest {
 
     private static final Set<String> BASE_METHODS = Set.of("findReadable", "findBySearch", "countBySearch", "insert",
             "insertReturning", "updateVersioned", "delete", "lockForUpdate", "findById", "append", "owned", "writer",
-            "insertOrIgnore", "upsert", "updateWhere", "deleteWhere");
+            "insertOrIgnore", "insertOrIgnoreIf", "upsert", "updateWhere", "deleteWhere");
 
     private static List<JavaClass> ownerDaos() {
         var owners = new ArrayList<JavaClass>();

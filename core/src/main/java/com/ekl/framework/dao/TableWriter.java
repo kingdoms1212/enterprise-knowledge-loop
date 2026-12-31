@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S093] 2026-12-31 Base 구조: 소유 표(주 표·딸린 표)의 기본 쓰기(넣기·충돌 시 무시·upsert·조건 수정·조건 삭제)
+// [S096] 2026-12-31 조건이 맞을 때만 넣기(insert-select ... where 조건): 확인과 넣기를 한 문장으로
 package com.ekl.framework.dao;
 
 import java.util.ArrayList;
@@ -14,7 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 /**
  * Basic writes of one table the DAO owns: the main table of a BaseDao or one of the child tables it declares with
  * {@link Table#owns(String...)}. Every column is checked against the column list read at start; values are always
- * bound ({@link Values}). What these cannot say (insert-select, update ... from, case, computed values) stays hand
+ * bound ({@link Values}). What these cannot say (insert-select from other tables, update ... from, case, computed values) stays hand
  * SQL in the owner DAO, marked {@code // [고유 SQL] <reason>} (checked by the architecture test).
  */
 public final class TableWriter {
@@ -50,6 +51,18 @@ public final class TableWriter {
      */
     public int insertOrIgnore(Values values, String... conflict) {
         var statement = ignoreStatement(values, conflict);
+        return jdbc.sql(statement.sql()).params(statement.parameters()).update();
+    }
+
+    /**
+     * {@code insert into table (columns) select <values> where <condition> on conflict (conflict) do nothing}: the
+     * check and the write are one statement, so nothing can change between them. The condition is the caller's SQL
+     * (an {@code exists (...)} over another table, say); its parameters are named {@code c_*} so they never meet a
+     * column parameter. 0 when the condition is false or the row is already there.
+     */
+    public int insertOrIgnoreIf(Values values, String condition, Map<String, ?> conditionParameters,
+                                String... conflict) {
+        var statement = ignoreIfStatement(values, condition, conditionParameters, conflict);
         return jdbc.sql(statement.sql()).params(statement.parameters()).update();
     }
 
@@ -110,6 +123,19 @@ public final class TableWriter {
         return insertStatement(values, " on conflict" + target + " do nothing");
     }
 
+    TableAccess.Statement ignoreIfStatement(Values values, String condition, Map<String, ?> conditionParameters,
+                                            String... conflict) {
+        if (condition == null || condition.isBlank()) throw new IllegalArgumentException("no condition: use insertOrIgnore");
+        var target = conflict.length == 0 ? "" : " (" + columnList(List.of(conflict)) + ")";
+        var statement = insertStatement(values, " where " + condition + " on conflict" + target + " do nothing", true);
+        var parameters = new HashMap<>(statement.parameters());
+        conditionParameters.forEach((name, value) -> {
+            if (!name.startsWith("c_")) throw new IllegalArgumentException(name + ": condition parameters are named c_*");
+            parameters.put(name, value);
+        });
+        return new TableAccess.Statement(statement.sql(), parameters);
+    }
+
     TableAccess.Statement upsertStatement(Values values, List<String> conflict, String... replace) {
         if (replace.length == 0) throw new IllegalArgumentException("nothing to replace: use insertOrIgnore");
         var set = new ArrayList<String>();
@@ -119,6 +145,10 @@ public final class TableWriter {
     }
 
     TableAccess.Statement insertStatement(Values values, String tail) {
+        return insertStatement(values, tail, false);
+    }
+
+    private TableAccess.Statement insertStatement(Values values, String tail, boolean select) {
         if (values.isEmpty()) throw new IllegalArgumentException("nothing to insert");
         var names = new ArrayList<String>();
         var placeholders = new ArrayList<String>();
@@ -129,8 +159,10 @@ public final class TableWriter {
             names.add(column);
             placeholders.add(expression(column, value, column, parameters));
         });
-        return new TableAccess.Statement("insert into " + table + " (" + String.join(", ", names) + ") values ("
-                + String.join(", ", placeholders) + ")" + tail, parameters);
+        var source = select ? " select " + String.join(", ", placeholders)
+                : " values (" + String.join(", ", placeholders) + ")";
+        return new TableAccess.Statement("insert into " + table + " (" + String.join(", ", names) + ")" + source + tail,
+                parameters);
     }
 
     static String expression(String column, Object value, String name, Map<String, Object> parameters) {
