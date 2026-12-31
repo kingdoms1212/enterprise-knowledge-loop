@@ -491,7 +491,7 @@ final class RetrievalSteps extends ScenarioSteps {
         var skipped = new java.util.ArrayList<UUID>();
         for (var next = graphJobs.next(skipped); next.isPresent(); next = graphJobs.next(skipped)) {
             var job = next.get();
-            if (!graphJobs.complete(job, graphJobs.extract(job))) skipped.add(job.revision());
+            if (!graphJobs.complete(job, graphFlow.extract(job))) skipped.add(job.revision());
         }
         var knowledgeRevision = jdbc.queryForObject("""
                 select k.active_index_revision_id from knowledge.knowledge k

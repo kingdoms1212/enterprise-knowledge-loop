@@ -11,6 +11,7 @@
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S102] 2027-01-01 업무 패키지 순환 끊기: 다른 영역 DAO 대신 이 영역이 정한 인터페이스(포트)로 주입, 쓰지 않는 다른 영역 import 정리
+// [S108] 2027-01-01 모델 호출은 flow로(IssueKnowledgeDraftFlow), 모델이 있는지만 보고 틀 초안을 정함
 package com.ekl.core.knowledge.blo;
 
 import com.ekl.core.knowledge.SourcePolicy;
@@ -36,18 +37,14 @@ import com.ekl.framework.blo.CommandResult;
 import com.ekl.framework.blo.CommandRules;
 import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.IssueKnowledge;
+import com.ekl.core.knowledge.IssueKnowledgeDraftOutcome;
+import com.ekl.core.knowledge.IssueKnowledgeDraftWork;
 import com.ekl.core.knowledge.NewKnowledge;
 import com.ekl.core.knowledge.dao.IssueKnowledgeDao;
 import com.ekl.core.issue.ClosedCase;
 import com.ekl.core.knowledge.dao.KnowledgeDraftDao;
-import com.ekl.core.ai.AiCallFailure;
 import com.ekl.core.ai.KnowledgeDraftPort;
-import com.ekl.framework.cluster.ClusterBusyException;
-import com.ekl.framework.cluster.ClusterPermits;
-import com.ekl.framework.cluster.ClusterSettings;
 import com.ekl.framework.util.Hashes;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -55,7 +52,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
-    private static final Logger log = LoggerFactory.getLogger(IssueKnowledgeBloImpl.class);
     /** Model attempts before the template draft takes over (each attempt may also re-ask once inside the AI service). */
     static final int AI_ATTEMPTS = 3;
     private final AuthorizationBlo authorization;
@@ -70,8 +66,6 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     private final PolicyGraphDao dependencies;
     private final PolicyGraphBlo graph;
     private final ObjectProvider<KnowledgeDraftPort> model;
-    private final ClusterPermits permits;
-    private final ClusterSettings settings;
     private final JsonMapper json;
     /** The AI draft prompt (ekl.knowledge-draft.prompt). Empty: the template draft only, as before. */
     private final String prompt;
@@ -79,13 +73,11 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     IssueKnowledgeBloImpl(AuthorizationBlo authorization, PolicyRegistrationBlo policies,
                          CommandBlo commands, IssueKnowledgeDao cases, KnowledgeDraftDao drafts,
                          KnowledgeDao knowledgeVersions, IssueDao issues, IssueIntakeJobDao analyses, OutboxDao jobs,
-                         PolicyGraphDao dependencies, PolicyGraphBlo graph, ObjectProvider<KnowledgeDraftPort> model, ClusterPermits permits,
-                         ClusterSettings settings, JsonMapper json,
+                         PolicyGraphDao dependencies, PolicyGraphBlo graph, ObjectProvider<KnowledgeDraftPort> model,
+                         JsonMapper json,
                          @Value("${ekl.knowledge-draft.prompt:}") String prompt) {
         this.graph = graph;
         this.model = model;
-        this.permits = permits;
-        this.settings = settings;
         this.json = json;
         this.prompt = prompt == null ? "" : prompt.strip();
         this.authorization = authorization;
@@ -137,7 +129,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
     }
 
     @Override
-    public DraftWork prepareRequested(com.ekl.common.support.RequestedDraft request) {
+    public IssueKnowledgeDraftWork prepareRequested(com.ekl.common.support.RequestedDraft request) {
         var organization = cases.organization(request.issueId()).orElse(null);
         if (organization == null) {
             jobs.finishKnowledgeDraft(request.event());
@@ -168,28 +160,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
             jobs.finishKnowledgeDraft(request.event());
             return null;
         }
-        return new DraftWork(request, organization, row.id(), row.revision(), prompt, material);
-    }
-
-    @Override
-    public DraftOutcome generate(DraftWork work) {
-        var port = model.getIfAvailable();
-        if (port == null) return new DraftOutcome(null, "AI_DISABLED", false);
-        // The draft runs on the generation model, so it takes one of the generation slots counted across servers.
-        ClusterPermits.Permit permit;
-        try {
-            permit = settings.enabled() ? permits.acquire("generation", settings.generation()) : () -> { };
-        } catch (ClusterBusyException busy) {
-            return new DraftOutcome(null, "GENERATION_BUSY", true);
-        }
-        try (permit) {
-            return new DraftOutcome(port.draft(work.prompt(), work.material()), null, false);
-        } catch (AiCallFailure failure) {
-            return new DraftOutcome(null, failure.getMessage(), failure.retryable());
-        } catch (RuntimeException failure) {
-            log.warn("knowledge draft call failed issue={} reason={}", work.issue(), failure.getMessage());
-            return new DraftOutcome(null, "AI_CALL_FAILED", true);
-        }
+        return new IssueKnowledgeDraftWork(request, organization, row.id(), row.revision(), prompt, material);
     }
 
     /**
@@ -199,7 +170,7 @@ class IssueKnowledgeBloImpl implements IssueKnowledgeBlo {
      * draft is made, with the failure recorded, so a person writes it (T144).
      */
     @Override
-    public void completeRequested(DraftWork work, DraftOutcome outcome) {
+    public void completeRequested(IssueKnowledgeDraftWork work, IssueKnowledgeDraftOutcome outcome) {
         var request = work.request();
         if (!jobs.lockKnowledgeDraftLease(request)) return;
         commands.lockWork(work.organization());

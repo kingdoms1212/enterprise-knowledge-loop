@@ -8,7 +8,7 @@ import com.ekl.common.acl.blo.AclBlo;
 import com.ekl.common.auth.dao.AuthDao;
 import com.ekl.common.document.blo.DocumentBlo;
 import com.ekl.common.folder.dao.FolderDao;
-import com.ekl.core.distribution.service.DistributionDeliveryService;
+import com.ekl.core.distribution.flow.DistributionDeliveryFlow;
 import com.ekl.core.distribution.dao.DistributionDao;
 import com.ekl.core.issue.dao.IssueDao;
 import com.ekl.core.it.TestBeans.TransactionProbeService;
@@ -98,7 +98,7 @@ abstract class FlowSupport {
     protected DistributionDao distributions;
 
     @Autowired
-    protected DistributionDeliveryService distributionDelivery;
+    protected DistributionDeliveryFlow distributionDelivery;
 
 
     @Autowired
@@ -109,16 +109,20 @@ abstract class FlowSupport {
 
     @Autowired
     protected com.ekl.core.job.service.GraphExtractionService graphJobs;
+    @Autowired
+    protected com.ekl.core.job.flow.GraphExtractionFlow graphFlow;
 
     @Autowired
     protected com.ekl.core.document.service.DocumentCategoryService categories;
+    @Autowired
+    protected com.ekl.core.document.flow.DocumentCategoryFlow categoryFlow;
 
     @Autowired
     protected KnowledgeDao knowledge;
 
 
     @Autowired
-    protected com.ekl.core.issue.service.IssueIntakeJobService voiceJobs;
+    protected com.ekl.core.issue.flow.IssueIntakeJobFlow voiceJobs;
 
     @Autowired
     protected com.ekl.core.ai.ScriptedTriage triageModel;
@@ -130,7 +134,7 @@ abstract class FlowSupport {
     protected com.ekl.core.ai.ScriptedAssistant assistantModel;
 
     @Autowired
-    protected com.ekl.core.knowledge.service.IssueKnowledgeService caseDrafts;
+    protected com.ekl.core.knowledge.flow.IssueKnowledgeDraftFlow caseDrafts;
 
     @Autowired
     protected com.ekl.core.knowledge.service.KnowledgeFollowUpService followUps;
@@ -168,7 +172,9 @@ abstract class FlowSupport {
         parseJobs = other.parseJobs;
         indexJobs = other.indexJobs;
         graphJobs = other.graphJobs;
+        graphFlow = other.graphFlow;
         categories = other.categories;
+        categoryFlow = other.categoryFlow;
         knowledge = other.knowledge;
         voiceJobs = other.voiceJobs;
         triageModel = other.triageModel;

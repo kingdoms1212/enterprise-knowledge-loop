@@ -2,6 +2,7 @@
 // [S082] 2026-12-30 문서 성격(카테고리): AI 제안과 사람 확정
 // [S090] 2026-12-30 권한은 공통 BLO(AuthorizationBlo)로
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S108] 2027-01-01 모델 호출은 flow로(DocumentCategoryFlow), 모델 답 검사는 저장 단계(store)에서
 package com.ekl.core.document.blo;
 
 import java.util.LinkedHashMap;
@@ -63,20 +64,12 @@ class DocumentCategoryBloImpl implements DocumentCategoryBlo {
     }
 
     @Override
-    public DocumentCategoryPort.CategorySuggestion suggest(DocumentCategory.Job job) {
-        var suggester = port.getIfAvailable();
-        if (suggester == null) throw new IllegalStateException("AI_UNAVAILABLE");
-        var suggestion = suggester.suggest(prompt, job.title(), job.text());
+    public boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion) {
         // Core does not trust the model's output: the category and flags are checked again before storing.
-        if (!DocumentCategoryPort.CATEGORIES.contains(suggestion.category()) || suggestion.flags() == null
-                || !DocumentCategoryPort.FLAGS.containsAll(suggestion.flags())) {
+        if (suggestion == null || !DocumentCategoryPort.CATEGORIES.contains(suggestion.category())
+                || suggestion.flags() == null || !DocumentCategoryPort.FLAGS.containsAll(suggestion.flags())) {
             throw new IllegalStateException("AI_INVALID_RESPONSE");
         }
-        return suggestion;
-    }
-
-    @Override
-    public boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion) {
         return dao.store(job, suggestion);
     }
 

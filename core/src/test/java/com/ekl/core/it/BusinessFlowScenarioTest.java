@@ -442,7 +442,7 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
         var job = categories.next(List.of()).orElseThrow();
         assertThat(job.version()).isEqualTo(version);
         assertThat(job.text()).contains("Document contents canary");
-        var suggestion = categories.suggest(job);
+        var suggestion = categoryFlow.suggest(job);
         assertThat(categories.store(job, suggestion)).isTrue();
         assertThat(categories.store(job, suggestion)).isFalse();
         assertThat(categories.next(List.of())).isEmpty();

@@ -2,9 +2,10 @@
 // [S011] 2026-11-29 종결 전 AI 지식화 설정과 종결 후 자동 초안
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S073] 2026-12-28 단계별 트랜잭션은 서비스가 나눈다
+// [S108] 2027-01-01 일은 flow(IssueKnowledgeDraftFlow)가, 스케줄러는 시각만
 package com.ekl.core.knowledge;
 
-import com.ekl.core.knowledge.service.IssueKnowledgeService;
+import com.ekl.core.knowledge.flow.IssueKnowledgeDraftFlow;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,9 +16,9 @@ import org.springframework.stereotype.Component;
 @EnableScheduling
 @ConditionalOnProperty(name = "ekl.knowledge-draft.enabled", havingValue = "true", matchIfMissing = true)
 public class IssueKnowledgeDraftScheduler {
-    private final IssueKnowledgeService drafts;
+    private final IssueKnowledgeDraftFlow drafts;
 
-    IssueKnowledgeDraftScheduler(IssueKnowledgeService drafts) {
+    IssueKnowledgeDraftScheduler(IssueKnowledgeDraftFlow drafts) {
         this.drafts = drafts;
     }
 
@@ -27,7 +28,7 @@ public class IssueKnowledgeDraftScheduler {
     }
 
     /** Each step runs in its own transaction so a failure is recorded on the outbox event. */
-    public static boolean draftNext(IssueKnowledgeService drafts) {
+    public static boolean draftNext(IssueKnowledgeDraftFlow drafts) {
         return drafts.processNext();
     }
 }
