@@ -12,7 +12,6 @@ import com.ekl.core.issue.IssueIntakeJobPrepared;
 import com.ekl.core.issue.IssueIntakeJobWork;
 import com.ekl.core.issue.blo.IssueIntakeJobBlo;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class IssueIntakeJobServiceImpl implements IssueIntakeJobService {
@@ -23,13 +22,11 @@ class IssueIntakeJobServiceImpl implements IssueIntakeJobService {
     }
 
     @Override
-    @Transactional
     public Optional<IssueIntakeJobPrepared> prepare() {
         return blo.prepare();
     }
 
     @Override
-    @Transactional
     public void complete(IssueIntakeJobWork work, IssueIntakeJobOutcome outcome) {
         blo.complete(work, outcome);
     }

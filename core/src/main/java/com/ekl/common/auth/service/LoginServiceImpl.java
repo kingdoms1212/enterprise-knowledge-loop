@@ -4,6 +4,7 @@
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S068] 2026-12-20 세션 주기 재확인 제거, 계정 상태가 바뀔 때만 세션 정리
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
+// [S108] 2027-01-01 트랜잭션 없던 세션 메서드 5개도 Service 규칙대로 짧은 읽기 트랜잭션(세션 쓰기는 Redis에만)
 package com.ekl.common.auth.service;
 
 import java.util.List;
@@ -34,13 +35,13 @@ class LoginServiceImpl implements LoginService {
     }
 
     @Override
-    @Transactional
     public SessionContext openSession(String sessionId, LoginIdentity identity) {
         return blo.openSession(sessionId, identity);
     }
 
-    /** No transaction of its own: the context usually comes from Redis and must not take a database connection. */
+    /** The context usually comes from Redis; a short read transaction like every Service read (owner's decision). */
     @Override
+    @Transactional(readOnly = true)
     public SessionContext current(String sessionId, UUID accountId) {
         return blo.current(sessionId, accountId);
     }
@@ -52,22 +53,26 @@ class LoginServiceImpl implements LoginService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public SessionContext selectAssignment(String sessionId, UUID accountId, UUID assignmentId, long expectedRevision) {
         return blo.selectAssignment(sessionId, accountId, assignmentId, expectedRevision);
     }
 
-    /** Called after the department change committed, so no transaction of its own. */
+    /** Called after the department change committed; reads the department's accounts, writes only to Redis. */
     @Override
+    @Transactional(readOnly = true)
     public int recheckDepartment(UUID departmentId) {
         return blo.recheckDepartment(departmentId);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public int recheckAccounts(java.util.Collection<UUID> accountIds) {
         return blo.recheckAccounts(accountIds);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public int endSessions(java.util.Collection<UUID> accountIds) {
         return blo.endSessions(accountIds);
     }

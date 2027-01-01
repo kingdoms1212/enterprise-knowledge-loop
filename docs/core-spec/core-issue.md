@@ -14,69 +14,75 @@ flowchart LR
     n2["IssueIntakeController"]
     n3["IssueWorkspaceController"]
   end
+  subgraph flow["flow"]
+    n4["IssueIntakeJobFlow"]
+  end
   subgraph Service["Service"]
-    n4["IssueCollaborationService"]
-    n5["IssueCommandService"]
+    n5["IssueCollaborationService"]
     n6["IssueIntakeJobService"]
     n7["IssueIntakeService"]
-    n8["IssueWorkspaceService"]
+    n8["IssueService"]
   end
   subgraph BLO["BLO"]
-    n9["IssueCollaborationBlo"]
-    n10["IssueCommandBlo"]
-    n11["IssueIntakeBlo"]
-    n12["IssueIntakeJobBlo"]
-    n13["IssueWorkspaceBlo"]
+    n9["IssueBlo"]
+    n10["IssueCollaborationBlo"]
+    n11["IssueCommandBlo"]
+    n12["IssueIntakeBlo"]
+    n13["IssueIntakeJobBlo"]
+    n14["IssueWorkspaceBlo"]
   end
   subgraph DAO["DAO"]
-    n14["IssueCollaborationDao"]
-    n15["IssueDao"]
-    n16["IssueIntakeDao"]
-    n17["IssueIntakeJobDao"]
-    n18["IssueWorkspaceDao"]
+    n15["IssueCollaborationDao"]
+    n16["IssueDao"]
+    n17["IssueIntakeDao"]
+    n18["IssueIntakeJobDao"]
+    n19["IssueWorkspaceDao"]
   end
   subgraph worker["작업자"]
-    n19["IssueIntakeScheduler"]
+    n20["IssueIntakeScheduler"]
   end
   subgraph other["다른 영역"]
-    n20["AuditBlo"]
-    n21["AuthorizationBlo"]
-    n22["BlobDao"]
-    n23["CommandBlo"]
-    n24["OutboxDao"]
-    n25["PolicyRegistrationBlo"]
+    n21["AuditBlo"]
+    n22["AuthorizationBlo"]
+    n23["BlobDao"]
+    n24["CommandBlo"]
+    n25["OutboxDao"]
+    n26["PolicyRegistrationBlo"]
   end
-  n9 --> n21
-  n9 --> n23
-  n9 --> n14
-  n9 --> n15
-  n0 --> n4
-  n4 --> n9
-  n10 --> n21
-  n10 --> n23
+  n9 --> n16
+  n10 --> n22
+  n10 --> n24
   n10 --> n15
-  n10 --> n25
-  n1 --> n5
+  n10 --> n16
+  n0 --> n5
   n5 --> n10
-  n11 --> n21
   n11 --> n22
-  n11 --> n23
-  n11 --> n10
-  n11 --> n15
+  n11 --> n24
   n11 --> n16
-  n11 --> n25
-  n2 --> n7
-  n12 --> n15
-  n12 --> n17
+  n11 --> n26
+  n1 --> n8
+  n12 --> n22
+  n12 --> n23
   n12 --> n24
-  n6 --> n12
-  n19 --> n6
-  n7 --> n11
-  n13 --> n20
-  n13 --> n21
+  n12 --> n11
+  n12 --> n16
+  n12 --> n17
+  n12 --> n26
+  n2 --> n7
+  n13 --> n16
   n13 --> n18
+  n13 --> n25
+  n4 --> n6
+  n6 --> n13
+  n20 --> n4
+  n7 --> n12
+  n8 --> n9
+  n8 --> n11
+  n8 --> n14
+  n14 --> n21
+  n14 --> n22
+  n14 --> n19
   n3 --> n8
-  n8 --> n13
 ```
 
 ## 한눈에
@@ -84,8 +90,9 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 4 |
-| Service | 5 |
-| BLO | 5 |
+| flow | 1 |
+| Service | 4 |
+| BLO | 6 |
 | DAO | 5 |
 | 작업자 | 1 |
 
@@ -113,7 +120,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/issue/controller/IssueCommandController.java`](../../core/src/main/java/com/ekl/core/issue/controller/IssueCommandController.java)
-- 주입받는 것: `IssueCommandService`
+- 주입받는 것: `IssueService`
 - 기본 경로: `/api/v1/issues`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -144,7 +151,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/issue/controller/IssueWorkspaceController.java`](../../core/src/main/java/com/ekl/core/issue/controller/IssueWorkspaceController.java)
-- 주입받는 것: `IssueWorkspaceService`
+- 주입받는 것: `IssueService`
 - 기본 경로: `/api/v1/issues`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -154,6 +161,19 @@ flowchart LR
 | GET `/api/v1/issues/{id}/raw` | raw | - | ResponseEntity<IssueWorkspaceRawResponse> | - |
 | GET `/api/v1/issues/{id}/similar` | similar | - | ResponseEntity<List<IssueWorkspaceSimilarResponse>> | - |
 | GET `/api/v1/issues/capabilities` | capabilities | - | IssueWorkspaceCapabilitiesResponse | - |
+
+## flow
+
+### IssueIntakeJobFlow / IssueIntakeJobFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/issue/flow/IssueIntakeJobFlow.java`](../../core/src/main/java/com/ekl/core/issue/flow/IssueIntakeJobFlow.java)
+- 역할: One VOC intake job: no transaction here; each database step is its own Service call.
+- 주입받는 것: `IssueIntakeJobService`, `ObjectProvider<TriagePort>`, `ClusterPermits`, `ClusterSettings`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `processNext()` | boolean | False when there was no job. | - |
 
 ## Service
 
@@ -167,40 +187,24 @@ flowchart LR
 |---|---|---|---|---|
 | `forIssue(RequestActor, UUID)` | IssueCollaboration.Tasks | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | NotFound 404 |
 | `received(RequestActor)` | List<IssueCollaboration.Task> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
-| `request(RequestActor, UUID, String, IssueCollaboration.Request)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `transition(RequestActor, UUID, String, IssueCollaboration.Transition)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `request(RequestActor, UUID, String, IssueCollaboration.Request)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `transition(RequestActor, UUID, String, IssueCollaboration.Transition)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 | `records(RequestActor, UUID)` | IssueCollaboration.Records | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | NotFound 404 |
-| `opinion(RequestActor, UUID, IssueCollaboration.Opinion)` | UUID | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `action(RequestActor, UUID, IssueCollaboration.Action)` | UUID | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
-| `reference(RequestActor, UUID, IssueCollaboration.Reference)` | UUID | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-
-### IssueCommandService / IssueCommandServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/issue/service/IssueCommandService.java`](../../core/src/main/java/com/ekl/core/issue/service/IssueCommandService.java)
-- 주입받는 것: `IssueCommandBlo`, `CurrentSession`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `addLink(RequestActor, UUID, IssueChange.Link)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `removeLink(RequestActor, UUID, UUID, IssueChange.LinkRemoval)` | CommandResult | - | 있음 | Forbidden 403, NotFound 404, Unavailable 503 |
-| `closeDuplicate(RequestActor, UUID, String, IssueChange.Duplicate)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `handlerOptions(RequestActor, UUID)` | IssueChange.HandlerOptions | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Conflict 409, Forbidden 403, NotFound 404 |
-| `changeHandler(RequestActor, UUID, IssueChange.Handler)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `setKnowledge(RequestActor, UUID, IssueChange.KnowledgeSetting)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `decide(RequestActor, UUID, IssueChange.Decide)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `close(RequestActor, UUID, String, IssueChange.Close)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `opinion(RequestActor, UUID, IssueCollaboration.Opinion)` | UUID | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `action(RequestActor, UUID, IssueCollaboration.Action)` | UUID | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
+| `reference(RequestActor, UUID, IssueCollaboration.Reference)` | UUID | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 
 ### IssueIntakeJobService / IssueIntakeJobServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/issue/service/IssueIntakeJobService.java`](../../core/src/main/java/com/ekl/core/issue/service/IssueIntakeJobService.java)
-- 역할: Cleaning and the rule result in one transaction, the model call with no transaction, connection or lock, and the suggestion in a second transaction that first checks this server still holds the job (12-26 search gate, same idea).
-- 주입받는 것: `IssueIntakeJobBlo`, `PlatformTransactionManager`
+- 역할: The two database steps of a VOC intake job, each its own short transaction.
+- 주입받는 것: `IssueIntakeJobBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `processNext()` | boolean | - | 없음 | - |
+| `prepare()` | Optional<IssueIntakeJobPrepared> | Claims the next job and cleans its text; empty when there is none. | 규칙 (쓰기) | - |
+| `complete(IssueIntakeJobWork, IssueIntakeJobOutcome)` | void | Saves the model's suggestion, or the rule result when the model gave none. | 규칙 (쓰기) | - |
 
 ### IssueIntakeService / IssueIntakeServiceImpl
 
@@ -210,16 +214,17 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `intake(RequestActor, String, IntakeChange.Intake)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
-| `intakeSynthetic(RequestActor, String, IntakeChange.Intake)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
-| `importCsv(RequestActor, String, UUID, String)` | IntakeChange.ImportResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
-| `triage(RequestActor, UUID, String, IntakeChange.Triage)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `intake(RequestActor, String, IntakeChange.Intake)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
+| `intakeSynthetic(RequestActor, String, IntakeChange.Intake)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
+| `importCsv(RequestActor, String, UUID, String)` | IntakeChange.ImportResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
+| `triage(RequestActor, UUID, String, IntakeChange.Triage)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 
-### IssueWorkspaceService / IssueWorkspaceServiceImpl
+### IssueService / IssueServiceImpl
 
 - 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/issue/service/IssueWorkspaceService.java`](../../core/src/main/java/com/ekl/core/issue/service/IssueWorkspaceService.java)
-- 주입받는 것: `CurrentSession`, `IssueWorkspaceBlo`
+- 원본: [`core/src/main/java/com/ekl/core/issue/service/IssueService.java`](../../core/src/main/java/com/ekl/core/issue/service/IssueService.java)
+- 역할: The issue object's Service: the base reads (BaseService) and the issue's own commands and screens.
+- 주입받는 것: `CurrentSession`, `IssueBlo`, `IssueWorkspaceBlo`, `IssueCommandBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
@@ -228,8 +233,23 @@ flowchart LR
 | `raw(RequestActor, UUID)` | Optional<IssueWorkspace.Raw> | - | 있음 (isolation = REPEATABLE_READ) | - |
 | `capabilities(RequestActor)` | IssueWorkspace.Capabilities | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
 | `similar(RequestActor, UUID)` | Optional<List<IssueWorkspace.Similar>> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
+| `addLink(RequestActor, UUID, IssueChange.Link)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `removeLink(RequestActor, UUID, UUID, IssueChange.LinkRemoval)` | CommandResult | - | 규칙 (쓰기) | Forbidden 403, NotFound 404, Unavailable 503 |
+| `closeDuplicate(RequestActor, UUID, String, IssueChange.Duplicate)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `handlerOptions(RequestActor, UUID)` | IssueChange.HandlerOptions | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Conflict 409, Forbidden 403, NotFound 404 |
+| `changeHandler(RequestActor, UUID, IssueChange.Handler)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `setKnowledge(RequestActor, UUID, IssueChange.KnowledgeSetting)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `decide(RequestActor, UUID, IssueChange.Decide)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `close(RequestActor, UUID, String, IssueChange.Close)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
 
 ## BLO
+
+### IssueBlo / IssueBloImpl
+
+- 계층: BLO
+- 원본: [`core/src/main/java/com/ekl/core/issue/blo/IssueBlo.java`](../../core/src/main/java/com/ekl/core/issue/blo/IssueBlo.java)
+- 역할: The base reads of IssueSummary rows (the template does them; see BaseBloImpl).
+- 주입받는 것: `IssueDao`, `ResourcePermissions`, `ReadAudit`
 
 ### IssueCollaborationBlo / IssueCollaborationBloImpl
 
@@ -283,17 +303,13 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/issue/blo/IssueIntakeJobBlo.java`](../../core/src/main/java/com/ekl/core/issue/blo/IssueIntakeJobBlo.java)
-- 역할: VOC intake job in three steps.
-- 주입받는 것: `BlobStore`, `IssueIntakeJobDao`, `IssueDao`, `OutboxDao`, `ObjectProvider<TriagePort>`, `ClusterPermits`, `ClusterSettings`, `JsonMapper`
+- 역할: VOC intake job, the two database steps.
+- 주입받는 것: `BlobStore`, `IssueIntakeJobDao`, `IssueDao`, `OutboxDao`, `ObjectProvider<TriagePort>`, `JsonMapper`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `prepare()` | Optional<IssueIntakeJobPrepared> | Empty: no job. | - |
-| `suggest(Work)` | Outcome | - | - |
-| `complete(Work, Outcome)` | void | - | - |
-| `RuleSuggestion(String, String, UUID)` | record | Type, urgency and main department by the keyword rule: what a person sees when no model answered. | - |
-| `Work(OutboxLease, IssueIntakeJobInput, String, String, RuleSuggestion, String, List<IssueIntakeJobDepartment>, List<IssueIntakeJobReference>)` | record | - | - |
-| `Outcome(TriagePort.Suggestion, String, boolean)` | record | Either the model's suggestion or why there is none. | - |
+| `complete(IssueIntakeJobWork, IssueIntakeJobOutcome)` | void | - | - |
 
 ### IssueWorkspaceBlo / IssueWorkspaceBloImpl
 
@@ -449,7 +465,7 @@ flowchart LR
 
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/issue/IssueIntakeScheduler.java`](../../core/src/main/java/com/ekl/core/issue/IssueIntakeScheduler.java)
-- 주입받는 것: `IssueIntakeJobService`
+- 주입받는 것: `IssueIntakeJobFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
@@ -467,8 +483,11 @@ flowchart LR
 | IssueIntakeJobAnalysis | record | One suggestion row of casework.ai_analyses (task CLASSIFY). |
 | IssueIntakeJobDepartment | record |  |
 | IssueIntakeJobInput | record |  |
-| IssueIntakeJobPrepared | record |  |
+| IssueIntakeJobOutcome | record | Either the model's suggestion or why there is none. |
+| IssueIntakeJobPrepared | record | Empty work: the job finished in the preparing step (quarantined, rule only, input gone). |
 | IssueIntakeJobReference | record |  |
+| IssueIntakeJobRule | record | Type, urgency and main department by the keyword rule: what a person sees when no model answered. |
+| IssueIntakeJobWork | record | One VOC job ready for the model: the cleaned text, the rule result, the gated prompt and the candidates. |
 | IssueSummary | record |  |
 | KnowledgeReuse | interface | Records that a closed issue reused a knowledge version (implemented by the knowledge DAO). |
 | LinkTarget | record |  |

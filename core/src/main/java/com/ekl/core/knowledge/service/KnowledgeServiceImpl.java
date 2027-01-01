@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S107] 2027-01-01 지식 객체별 Service 하나로(KnowledgeService·KnowledgeService·KnowledgeService를 묶음), 기본 조회는 BaseService
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.knowledge.service;
 
 import com.ekl.common.support.blo.CommandBlo;
@@ -47,13 +48,11 @@ class KnowledgeServiceImpl extends BaseServiceImpl<KnowledgeVersionSummary, Know
     }
 
     @Override
-    @Transactional
     public CursorPage<KnowledgeWorkspace.Row> drafts(RequestActor actor, String cursor, int limit) {
         return workspace.drafts(current(actor), cursor, limit);
     }
 
     @Override
-    @Transactional
     public CursorPage<KnowledgeWorkspace.Row> reviews(RequestActor actor, String cursor, int limit) {
         return workspace.reviews(current(actor), cursor, limit);
     }
@@ -71,38 +70,32 @@ class KnowledgeServiceImpl extends BaseServiceImpl<KnowledgeVersionSummary, Know
     }
 
     @Override
-    @Transactional
     public NewKnowledge.Created create(RequestActor actor, String key, NewKnowledge input) {
         return drafts.create(session(actor), key, input);
     }
 
     @Override
-    @Transactional
     public NewKnowledge.Created revise(RequestActor actor, java.util.UUID knowledge, java.util.UUID version) {
         return drafts.revise(session(actor), knowledge, version);
     }
 
     @Override
-    @Transactional
     public CommandResult editDraft(RequestActor actor, UUID id, UUID version, KnowledgeDraftEdit input) {
         return knowledge.editDraft(session(actor), id, version, input);
     }
 
     @Override
-    @org.springframework.transaction.annotation.Transactional
     public CommandResult addSource(RequestActor actor, UUID id, UUID version,
                                    com.ekl.core.knowledge.KnowledgeSourceChange input) {
         return knowledge.addSource(session(actor), id, version, input);
     }
 
     @Override
-    @org.springframework.transaction.annotation.Transactional
     public CommandResult removeSource(RequestActor actor, UUID id, UUID version, UUID source, Long expectedVersion) {
         return knowledge.removeSource(session(actor), id, version, source, expectedVersion);
     }
 
     @Override
-    @Transactional
     public CommandResult retire(RequestActor actor, UUID id, UUID version, KnowledgeRetirement input) {
         return knowledge.retire(session(actor), id, version, input);
     }

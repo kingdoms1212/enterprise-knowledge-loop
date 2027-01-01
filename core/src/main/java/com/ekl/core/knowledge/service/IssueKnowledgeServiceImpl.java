@@ -21,7 +21,6 @@ import com.ekl.core.knowledge.blo.IssueKnowledgeBlo;
 import com.ekl.framework.session.CurrentSession;
 import com.ekl.framework.session.RequestActor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
@@ -34,31 +33,26 @@ class IssueKnowledgeServiceImpl implements IssueKnowledgeService {
     }
 
     @Override
-    @Transactional
     public NewKnowledge.Created create(RequestActor actor, UUID issueId, String key, IssueKnowledge input) {
         return blo.create(sessions.current(actor), issueId, key, input);
     }
 
     @Override
-    @Transactional
     public Optional<RequestedDraft> nextRequested() {
         return blo.nextRequested();
     }
 
     @Override
-    @Transactional
     public IssueKnowledgeDraftWork prepareRequested(RequestedDraft request) {
         return blo.prepareRequested(request);
     }
 
     @Override
-    @Transactional
     public void completeRequested(IssueKnowledgeDraftWork work, IssueKnowledgeDraftOutcome outcome) {
         blo.completeRequested(work, outcome);
     }
 
     @Override
-    @Transactional
     public void failRequested(UUID event, String code) {
         blo.failRequested(event, code);
     }

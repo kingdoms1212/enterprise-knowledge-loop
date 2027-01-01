@@ -10,8 +10,8 @@ Java 21 / Spring Boot 4로 만든 업무 서버입니다. 권한 판단, 업무 
 - 계약·실행: [Core–AI OpenAPI 계약](../contracts/core-ai.openapi.json) · [실행 환경 구축 매뉴얼](../docs/setup/README.md) · [평가 묶음](../docs/eval/) · [업무 자동화 연결 자리](../automation/README.md)
 - 권한 판정: [`AuthorizationBlo`](src/main/java/com/ekl/common/acl/blo/AuthorizationBlo.java)(인터페이스) · [`AuthorizationBloImpl`](src/main/java/com/ekl/common/acl/blo/AuthorizationBloImpl.java)(판정) · [`common/acl/`](src/main/java/com/ekl/common/acl/)
 - 권한 사전 필터 검색: [`DocumentQueryServiceImpl`](src/main/java/com/ekl/core/retrieval/service/DocumentQueryServiceImpl.java)(짧은 트랜잭션 4단계) · [`DocumentQueryBloImpl`](src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBloImpl.java) · [`DocumentQueryDaoImpl`](src/main/java/com/ekl/core/retrieval/dao/DocumentQueryDaoImpl.java) · [`RagTrace*`(검색 추적)](src/main/java/com/ekl/core/retrieval/)
-- 구조 설계: [Core 설계 문서](../docs/core-architecture.md)(층·계층·Base·명령 순서·예외·로그·순환 금지·구조 시험) · [클래스 명세서](../docs/core-spec/README.md)(영역별 클래스·메서드 표, `scripts/core_spec.py`로 만듦)
-- 공통 기반: [`framework/`](src/main/java/com/ekl/framework/) · 구조 시험 [`LayerRulesTest`](src/test/java/com/ekl/architecture/LayerRulesTest.java) · [`DaoOwnershipTest`](src/test/java/com/ekl/architecture/DaoOwnershipTest.java)
+- 구조 설계: [Core 설계 문서](../docs/core-architecture.md)(층·계층·Base·명령 순서·예외·로그·순환 금지·구조 시험·CRUD 템플릿·트랜잭션 AOP·flow) · [클래스 명세서](../docs/core-spec/README.md)(영역별 클래스·메서드 표, `scripts/core_spec.py`로 만듦)
+- 공통 기반: [`framework/`](src/main/java/com/ekl/framework/) · 구조 시험 [`LayerRulesTest`](src/test/java/com/ekl/architecture/LayerRulesTest.java) · [`DaoOwnershipTest`](src/test/java/com/ekl/architecture/DaoOwnershipTest.java) · [`TransactionBoundaryTest`](src/test/java/com/ekl/architecture/TransactionBoundaryTest.java)
 - 시험용 스키마: [`src/test/schema/`](src/test/schema/)
 
 ## 패키지 구조
@@ -56,23 +56,23 @@ com.ekl
 
 ```
 Controller ── 요청·응답 DTO(controller 패키지 record) ⇄ 영역별 Converter ⇄ 모델
-   ↓
-Service  ── 트랜잭션·세션은 여기서만. 다른 Service를 부르지 않고 여러 BLO를 조합
+   ↓            (스케줄러·질의·도우미·평가 실행은 ↓ flow: 트랜잭션 없이 Service 단계와 모델 호출 순서만)
+Service  ── 트랜잭션·세션은 여기서만(인터페이스 경계 AOP). 다른 Service를 부르지 않고 여러 BLO를 조합
    ↓
 BLO      ── 업무 규칙. 자기 DAO와 공통 BLO(CommandBlo 등)만 씀, Service는 부르지 않음, 트랜잭션을 열지 않음
    ↓
 DAO      ── framework/dao Base 구조를 상속. 표 하나에 쓰는 DAO는 하나(소유 DAO), 여러 표를 엮는 화면 조회는 QueryDao
 ```
 
-- Service·BLO·DAO는 인터페이스이고 `*Impl`이 구현합니다. 업무 클래스는 다른 빈을 인터페이스로 주입받아 조합하고, 상속은 `framework/dao`의 DAO Base에만 씁니다. 한 행을 바꾸는 명령의 확인 순서(조직 잠금 → 행 잠금·조회 → 권한 → 버전)는 `CommandBlo.locked` 한 곳에 있습니다. 세 계층 사이에 오가는 값은 모델 패키지 최상위 record이고, 다른 객체의 인터페이스 안에 넣은 중첩 타입은 쓰지 않습니다.
-- 트랜잭션은 Service에서만 엽니다(`@Transactional`, 조회는 `readOnly`, 체크 예외도 롤백). 모델을 부르는 Service(검색 질의·분류 제안·지식 초안·도우미)는 `@Transactional` 대신 단계마다 `TransactionTemplate`으로 짧은 트랜잭션을 열고, 모델 호출은 트랜잭션·DB 연결 없이 그 사이에 합니다. 예: 검색 질의는 시작 → 찾기 → 고르기(권한 재확인) → 마무리(권한 재확인) 4번의 트랜잭션이고, 임베딩·형태소·재정렬·생성 호출은 그 밖입니다.
+- Service·BLO·DAO는 인터페이스이고 `*Impl`이 구현합니다. 업무 클래스는 다른 빈을 인터페이스로 주입받아 조합하고, 상속은 framework의 Base(DAO Base, 기본 CRUD 템플릿 `BaseServiceImpl`·`BaseBloImpl` 등)에만 씁니다. 객체마다 Service 하나이고 `BaseService`에서 기본 get·list를 받습니다. 한 행을 바꾸는 명령의 확인 순서(조직 잠금 → 행 잠금·조회 → 권한 → 버전)는 `CommandBlo.locked` 한 곳에 있습니다. 세 계층 사이에 오가는 값은 모델 패키지 최상위 record이고, 다른 객체의 인터페이스 안에 넣은 중첩 타입은 쓰지 않습니다.
+- 트랜잭션은 Service 인터페이스 경계에 AOP로 겁니다. 기본 규칙은 get·list·find·count로 시작하면 읽기 전용, 나머지는 쓰기, 체크 예외도 롤백이고, 규칙과 다른 것(격리 수준, 이름과 다른 읽기, noRollbackFor)만 구현 메서드에 `@Transactional`로 적습니다(같은 표시를 다시 적으면 구조 시험이 실패). 모델을 부르는 일(검색 질의·분류 제안·지식 초안·VOC 분석·배포 발송·도우미·평가·배경 작업)은 `flow` 패키지가 트랜잭션 없이 순서를 정하고, DB 단계는 Service 메서드 하나씩(짧은 트랜잭션)입니다. 예: 검색 질의는 시작 → 찾기 → 고르기(권한 재확인) → 마무리(권한 재확인) 4번의 트랜잭션이고, 임베딩·형태소·재정렬·생성 호출은 그 밖입니다.
 - 세션은 Service 입구에서 `CurrentSession`으로 꺼내 BLO에 인자로 넘깁니다. BLO가 세션을 직접 찾지 않습니다.
 - DAO는 Spring `JdbcClient`로 SQL을 직접 씁니다. 권한 조건이 SQL 안에 들어가야 해서 ORM을 쓰지 않았습니다. 기본 넣기·수정·삭제·충돌 무시·upsert는 Base(`TableWriter`)로 쓰고, Base로 말할 수 없는 SQL(다른 표와 엮는 수정, case, CTE, 계산 upsert 등)은 바로 위에 `// [고유 SQL] <이유>`를 적어야 합니다.
 - 목록 한 쪽은 `framework/page`의 `CursorPage`로만 답합니다. Controller는 모델을 그대로 내보내지 않고 자기 패키지의 요청·응답 DTO를 주고받으며, 변환은 영역마다 하나인 Converter(예: `IssueConverter`)가 합니다. DTO의 JSON 모양은 모델과 같고 시험으로 확인합니다.
 - 업무층은 HTTP를 모르고 `framework/exception`의 업무 예외를 던집니다. HTTP 응답(상태·`code`·머리글)으로 바꾸는 것은 `framework/web/GlobalExceptionHandler` 한 곳입니다.
-- Service 호출 로그는 메서드·성공 여부·소요 시간·예외 타입만 남기고 인자와 반환값은 남기지 않습니다. 업무 예외는 WARN 한 줄(상태·`code`, 스택 없음), 예상 밖 예외는 ERROR와 스택 한 번(예외 메시지 없이 클래스 이름만)이고, 한 예외는 한 번만 남습니다. 모든 로그 줄에 요청 추적 id(`X-Request-Id`)가 붙습니다.
+- Service·flow 호출 로그는(트랜잭션과 같은 인터페이스 경계) 메서드·성공 여부·소요 시간·예외 타입만 남기고 인자와 반환값은 남기지 않습니다. 업무 예외는 WARN 한 줄(상태·`code`, 스택 없음), 예상 밖 예외는 ERROR와 스택 한 번(예외 메시지 없이 클래스 이름만)이고, 한 예외는 한 번만 남습니다. 모든 로그 줄에 요청 추적 id(`X-Request-Id`)가 붙습니다.
 - 업무 영역 사이에는 순환이 없습니다. 아래 영역이 위 영역에 맡길 일은 아래 영역이 인터페이스를 정하고 위 영역 DAO가 구현합니다.
-- 비동기 작업(`job/`)은 `Scheduler`(파싱은 `DocumentParseWorker`) → 단계별 Service 트랜잭션 → BLO → DAO 순서입니다. 파싱·임베딩처럼 AI 서비스를 부르는 동안에는 트랜잭션과 DB 연결을 잡지 않도록, 작업 가져오기·결과 기록을 각각 짧은 트랜잭션으로 나눴습니다.
+- 비동기 작업은 `Scheduler`(파싱은 `DocumentParseWorker`) → flow → 단계별 Service 트랜잭션 → BLO → DAO 순서입니다. 파싱·임베딩처럼 AI 서비스를 부르는 동안에는 트랜잭션과 DB 연결을 잡지 않도록, 작업 가져오기·결과 기록을 각각 짧은 트랜잭션으로 나눴습니다.
 
 ## API 개요
 
@@ -159,7 +159,7 @@ cd core
 
 ## 시험
 
-`./gradlew test` (Docker 필요, 시험 108개, 약 4~7분). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
+`./gradlew test` (Docker 필요, 시험 114개, 약 4~7분). 비공개 `db/`가 없으면 시험용 스키마로 돕니다(`-PtestSchema`로 강제). Testcontainers가 PostgreSQL 16 + pgvector를 한 번 띄우고 모든 시험 클래스가 같은 DB와 Spring 컨텍스트를 씁니다.
 
 | 시험 | 확인하는 것 |
 |---|---|

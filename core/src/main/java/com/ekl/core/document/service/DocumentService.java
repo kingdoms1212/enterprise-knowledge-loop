@@ -10,6 +10,7 @@
 // [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S107] 2027-01-01 문서 객체별 Service 하나로(DocumentService·DocumentService·DocumentService를 묶음), 기본 조회는 BaseService
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.document.service;
 
 import com.ekl.common.acl.RegistrationPolicyPreview;
@@ -35,8 +36,6 @@ import com.ekl.framework.session.SessionContext;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 
 /** The document object's Service: the base reads (BaseService) and the document's own commands, detail and library screens. */
 public interface DocumentService extends BaseService<DocumentRow> {

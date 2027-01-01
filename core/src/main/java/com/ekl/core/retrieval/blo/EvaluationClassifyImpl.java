@@ -2,6 +2,7 @@
 // [S090] 2026-12-30 EvaluationBloImpl에서 분류 평가(CLASSIFY) 적재와 실행을 옮김(동작 같음)
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 분류 평가를 시작(후보 준비·실행 행)과 마무리(채점·기록)로 나눔, 모델 호출은 EvaluationRunFlow
 package com.ekl.core.retrieval.blo;
 
 import java.util.ArrayList;
@@ -13,7 +14,11 @@ import java.util.UUID;
 import com.ekl.framework.exception.UnavailableException;
 import com.ekl.framework.session.SessionContext;
 import com.ekl.core.ai.TriagePort;
+import com.ekl.core.retrieval.DocumentQuery;
 import com.ekl.core.retrieval.Evaluation;
+import com.ekl.core.retrieval.EvaluationClassifyAnswer;
+import com.ekl.core.retrieval.EvaluationClassifyInput;
+import com.ekl.core.retrieval.EvaluationRunStart;
 import com.ekl.core.retrieval.OutputGuard;
 import com.ekl.core.retrieval.dao.EvalRunDao;
 import com.ekl.core.retrieval.dao.EvalSetDao;
@@ -76,10 +81,11 @@ class EvaluationClassifyImpl implements EvaluationClassify {
      * same items as the baseline the prompt has to beat. The model is called with no transaction open.
      */
     @Override
-    public Evaluation.RunResult runClassify(SessionContext session, UUID version, Evaluation.SetSummary set, String prompt) {
+    public EvaluationRunStart startClassify(SessionContext session, UUID version, DocumentQuery.Pipeline pipeline,
+                                            Evaluation.SetSummary set, String prompt) {
         var org = session.organizationId();
-        var port = triage.getIfAvailable();
-        if (port == null) throw new UnavailableException();
+        // Only whether a model is there: the model itself is called by the flow, with no transaction open.
+        if (triage.getIfAvailable() == null) throw new UnavailableException();
         var departments = dao.departments(org, DEPARTMENT_LIMIT);
         var candidates = new ArrayList<TriagePort.Candidate>();
         for (int i = 0; i < departments.size(); i++) {
@@ -91,18 +97,31 @@ class EvaluationClassifyImpl implements EvaluationClassify {
         environment.put("departments", departments.size());
         environment.put("host", "local");
         var run = runs.startRun(set.id(), version, json.writeValueAsString(environment), session.accountId(), prompt);
+        return new EvaluationRunStart(run, org, version, pipeline, set, items, environment,
+                new EvaluationClassifyInput(prompt, departments, candidates));
+    }
+
+    @Override
+    public Evaluation.RunResult finishClassify(EvaluationRunStart start, List<EvaluationClassifyAnswer> answers) {
+        var departments = start.classify().departments();
+        var items = start.items();
+        var environment = start.environment();
+        var run = start.run();
+        var set = start.set();
+        var version = start.version();
         int typeRight = 0, departmentRight = 0, ruleTypeRight = 0, failed = 0, dropped = 0, reasonBlocked = 0;
         String model = null;
         var failures = new LinkedHashMap<String, Integer>();
         var perItem = new ArrayList<Map<String, Object>>();
-        for (var item : items) {
+        for (var given : answers) {
+            var item = given.item();
             var row = new LinkedHashMap<String, Object>();
             row.put("group", item.group());
             boolean ruleRight = ruleType(item.question()).equals(item.expectedType());
             if (ruleRight) ruleTypeRight++;
             row.put("rule_type_correct", ruleRight);
-            try {
-                var answer = port.triage(prompt, "", item.question(), candidates, List.of());
+            if (given.answer() != null) {
+                var answer = given.answer();
                 model = answer.model();
                 var key = answer.primaryDepartment();
                 int index = key != null && key.matches("d[1-9]\\d{0,2}") ? Integer.parseInt(key.substring(1)) - 1 : -1;
@@ -116,10 +135,10 @@ class EvaluationClassifyImpl implements EvaluationClassify {
                 row.put("type_correct", typeOk);
                 row.put("department_correct", departmentOk);
                 row.put("flags", answer.flags());
-            } catch (com.ekl.core.ai.AiCallFailure failure) {
+            } else {
                 failed++;
-                failures.merge(failure.getMessage(), 1, Integer::sum);
-                row.put("error", failure.getMessage());
+                failures.merge(given.error(), 1, Integer::sum);
+                row.put("error", given.error());
             }
             perItem.add(row);
         }

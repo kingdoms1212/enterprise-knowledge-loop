@@ -18,8 +18,11 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 세션은 Service가 넘김
+// [S108] 2027-01-01 모델 호출은 flow로(QueryModels), 평가용 검색은 필터·검색·정렬 단계로 나눔(모델 호출은 그 사이 flow에서)
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.common.acl.SearchFilter;
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
@@ -38,13 +41,13 @@ import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 
 /**
  * One question, phase by phase. Each phase lives in its own class: {@link QueryCandidates} (start, search),
- * {@link QuerySelection} (context), {@link QueryFinish} (re-check, output check, record), {@link QueryModelCalls}
- * (every model call, no database) and {@link QueryRules} (shared calculations). The Service opens the short
- * transactions and passes the session; no phase opens a transaction or looks the session up itself.
+ * {@link QuerySelection} (context), {@link QueryFinish} (re-check, output check, record) and QueryRules (shared
+ * calculations). The Service opens the short transactions and passes the session; no phase opens a transaction, looks
+ * the session up or calls a model (the flow calls the models between the transactions).
  */
 @Component
 class DocumentQueryBloImpl implements DocumentQueryBlo {
@@ -53,51 +56,34 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     private final QueryCandidates candidates;
     private final QuerySelection selection;
     private final QueryFinish finish;
-    private final QueryModelCalls models;
 
     DocumentQueryBloImpl(AuthorizationBlo authorization, DocumentQueryDao dao, QueryCandidates candidates,
-                         QuerySelection selection, QueryFinish finish, QueryModelCalls models) {
+                         QuerySelection selection, QueryFinish finish) {
         this.authorization = authorization;
         this.dao = dao;
         this.candidates = candidates;
         this.selection = selection;
         this.finish = finish;
-        this.models = models;
     }
 
     @Override
-    public DocumentQueryFlow open(Request request) {
+    public DocumentQueryState open(Request request) {
         return candidates.open(request);
     }
 
     @Override
-    public void start(DocumentQueryFlow flow, SessionContext session) {
-        candidates.start(flow, session);
+    public void start(DocumentQueryState state, SessionContext session) {
+        candidates.start(state, session);
     }
 
     @Override
-    public void understand(DocumentQueryFlow flow) {
-        models.understand(flow);
+    public void retrieve(DocumentQueryState state, SessionCheck recheck) {
+        candidates.retrieve(state, recheck);
     }
 
     @Override
-    public void retrieve(DocumentQueryFlow flow, SessionCheck recheck) {
-        candidates.retrieve(flow, recheck);
-    }
-
-    @Override
-    public void rerank(DocumentQueryFlow flow) {
-        models.rerank(flow);
-    }
-
-    @Override
-    public Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck) {
-        return selection.select(flow, retry, recheck);
-    }
-
-    @Override
-    public Generation generate(Prepared prepared) {
-        return models.generate(prepared);
+    public Prepared select(DocumentQueryState state, boolean retry, SessionCheck recheck) {
+        return selection.select(state, retry, recheck);
     }
 
     @Override
@@ -106,8 +92,8 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck) {
-        return finish.found(flow, recheck);
+    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryState state, SessionCheck recheck) {
+        return finish.found(state, recheck);
     }
 
     @Override
@@ -116,20 +102,25 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
         return finish.related(session, resource, title, limit, recheck);
     }
 
+    @Override
+    public SearchFilter evaluationFilter(SessionContext subject) {
+        return authorization.searchFilter(subject);
+    }
+
     /**
      * Release gate path: the same filter, search and ordering as a question, asked with the permissions of the
      * evaluation subject against the index the given pipeline built. It does not lock, generate or record a request.
      */
     @Override
-    public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
-        var filter = authorization.searchFilter(subject);
-        if (filter.isEmpty()) return new Ranked(List.of(), List.of(), "NONE", true);
-        var vector = models.vector(pipeline, question);
-        var keywords = models.keywords(pipeline, question);
-        var retrieved = candidates.withGraph(true, filter, pipeline, keywords,
+    public List<Hit> searchForEvaluation(SearchFilter filter, Pipeline pipeline, String vector, String keywords) {
+        return candidates.withGraph(true, filter, pipeline, keywords,
                 dao.searchPipelineIndex(filter, keywords, pipeline, vector, 20));
+    }
+
+    @Override
+    public Ranked rankForEvaluation(SearchFilter filter, Pipeline pipeline, String question, int topK, String vector,
+                                    String keywords, List<Hit> retrieved, List<Hit> reranked) {
         if (retrieved.isEmpty()) return new Ranked(retrieved, List.of(), vector == null ? "FTS" : "HYBRID_RULE", vector == null);
-        var reranked = vector == null ? null : models.modelRerank(pipeline.reranker(), question, retrieved, topK, new Trace());
         var hits = selection.procedureSlot(question, retrieved, selection.graphSlot(true, filter, pipeline, keywords, retrieved,
                 reranked != null ? reranked : vector == null ? retrieved.subList(0, Math.min(topK, retrieved.size()))
                         : ruleRerank(question, retrieved, topK)));
@@ -140,14 +131,18 @@ class DocumentQueryBloImpl implements DocumentQueryBlo {
     }
 
     @Override
-    public com.ekl.core.retrieval.DocumentQuery.Probe probeGeneration(Pipeline pipeline, String question, List<Hit> hits) {
+    public Prepared probePrepared(Pipeline pipeline, String question, List<Hit> hits) {
         var sent = new LinkedHashMap<String, Hit>();
         for (var hit : hits) sent.put("s" + (sent.size() + 1), hit);
         var id = UUID.randomUUID();
         // [S080] The evaluated pipeline goes along so the probe answers with that pipeline's prompt.
-        var prepared = new Prepared(id, System.nanoTime(), null, pipeline, null, question, hits, sent, null, false, false,
+        return new Prepared(id, System.nanoTime(), null, pipeline, null, question, hits, sent, null, false, false,
                 new Trace(), hits.isEmpty() ? response(id, "NO_EVIDENCE", "NO_EVIDENCE") : null);
-        var generated = models.generate(prepared);
+    }
+
+    @Override
+    public com.ekl.core.retrieval.DocumentQuery.Probe probeResult(Prepared prepared, Generation generated) {
+        var id = prepared.id();
         var result = prepared.early() != null ? prepared.early()
                 : generated.answer() == null ? failed(id, generated.failure()) : finish.accept(prepared, generated.answer());
         var flags = generated == null || generated.answer() == null || generated.answer().flags() == null ? List.<String>of()

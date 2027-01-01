@@ -20,8 +20,10 @@
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.List;
 import java.util.UUID;
 
@@ -39,7 +41,7 @@ interface QueryFinish {
     Response accept(Prepared prepared, GenerationPort.GeneratedAnswer result);
 
     /** [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). */
-    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck);
+    List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryState state, SessionCheck recheck);
 
     List<com.ekl.core.retrieval.DocumentQuery.Found> related(SessionContext session, UUID resource, String title,
             int limit, SessionCheck recheck);

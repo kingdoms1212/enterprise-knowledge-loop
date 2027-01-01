@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 AssistantBloImpl에서 실행 기록 보기을 옮김(동작 같음)
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.assistant.blo;
 
 import java.util.ArrayList;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
 
-import static com.ekl.core.assistant.blo.AssistantText.*;
+import static com.ekl.core.assistant.AssistantText.*;
 
 /** This person's runs on an issue, as stored, with every title checked against what they can read now. */
 @Component

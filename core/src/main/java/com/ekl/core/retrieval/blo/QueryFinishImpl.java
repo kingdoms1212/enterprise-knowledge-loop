@@ -20,8 +20,10 @@
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S097] 2027-01-01 원본 저장소는 BlobStore 인터페이스로 주입, SHA-256은 framework Hashes
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -46,7 +48,7 @@ import com.ekl.framework.util.Hashes;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Phase 4 of a question and the assistant tools: permissions checked again, output checked, request recorded (tx). */
@@ -130,13 +132,13 @@ class QueryFinishImpl implements QueryFinish {
 
     /** [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). */
     @Override
-    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, SessionCheck recheck) {
-        if (flow.early != null) return "DENIED".equals(flow.early.status()) ? null : List.of();
-        commands.lockOrganizationForQuery(flow.session.organizationId());
-        var hits = flow.reranked != null ? flow.reranked : flow.vector == null
-                ? flow.retrieved.subList(0, Math.min(flow.topK, flow.retrieved.size()))
-                : ruleRerank(flow.question, flow.retrieved, flow.topK);
-        if (!checks.stillAllowed(recheck, flow.session, hits)) return null;
+    public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryState state, SessionCheck recheck) {
+        if (state.early() != null) return "DENIED".equals(state.early().status()) ? null : List.of();
+        commands.lockOrganizationForQuery(state.session().organizationId());
+        var hits = state.reranked() != null ? state.reranked() : state.vector() == null
+                ? state.retrieved().subList(0, Math.min(state.topK(), state.retrieved().size()))
+                : ruleRerank(state.question(), state.retrieved(), state.topK());
+        if (!checks.stillAllowed(recheck, state.session(), hits)) return null;
         return hits.stream().map(hit -> new com.ekl.core.retrieval.DocumentQuery.Found(hit.resource(), hit.type(),
                 hit.version(), hit.title(), hit.text())).toList();
     }

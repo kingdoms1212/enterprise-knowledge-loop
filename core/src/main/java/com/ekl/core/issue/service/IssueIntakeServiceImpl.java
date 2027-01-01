@@ -4,6 +4,7 @@
 // [S015] 2026-11-29 개발용 시연 조직과 샘플 VOC 3건 생성
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.issue.service;
 
 import java.util.UUID;
@@ -14,7 +15,6 @@ import com.ekl.core.issue.IntakeChange;
 import com.ekl.core.issue.blo.IssueIntakeBlo;
 import com.ekl.framework.session.CurrentSession;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class IssueIntakeServiceImpl implements IssueIntakeService {
@@ -27,25 +27,21 @@ class IssueIntakeServiceImpl implements IssueIntakeService {
     }
 
     @Override
-    @Transactional
     public CommandResult intake(RequestActor actor, String key, IntakeChange.Intake input) {
         return blo.intake(sessions.current(actor), key, input);
     }
 
     @Override
-    @Transactional
     public CommandResult intakeSynthetic(RequestActor actor, String key, IntakeChange.Intake input) {
         return blo.intakeSynthetic(sessions.current(actor), key, input);
     }
 
     @Override
-    @Transactional
     public IntakeChange.ImportResult importCsv(RequestActor actor, String key, UUID department, String csv) {
         return blo.importCsv(sessions.current(actor), key, department, csv);
     }
 
     @Override
-    @Transactional
     public CommandResult triage(RequestActor actor, UUID id, String key, IntakeChange.Triage input) {
         return blo.triage(sessions.current(actor), id, key, input);
     }

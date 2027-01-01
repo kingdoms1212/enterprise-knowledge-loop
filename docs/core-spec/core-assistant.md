@@ -11,13 +11,15 @@ flowchart LR
   subgraph Controller["Controller"]
     n0["AssistantController"]
   end
+  subgraph flow["flow"]
+    n1["AssistantFlow"]
+  end
   subgraph Service["Service"]
-    n1["AssistantService"]
+    n2["AssistantService"]
   end
   subgraph BLO["BLO"]
-    n2["AssistantBlo"]
-    n3["AssistantHistory"]
-    n4["AssistantTools"]
+    n3["AssistantBlo"]
+    n4["AssistantHistory"]
   end
   subgraph DAO["DAO"]
     n5["AssistantDao"]
@@ -25,25 +27,27 @@ flowchart LR
   subgraph other["다른 영역"]
     n6["AuditDao"]
     n7["AuthorizationBlo"]
-    n8["CommandBlo"]
-    n9["DocumentQueryBlo"]
-    n10["IssueCommandBlo"]
-    n11["IssueIntakeBlo"]
+    n8["DocumentQueryService"]
+    n9["IssueCommandBlo"]
+    n10["IssueIntakeBlo"]
+    n11["IssueService"]
     n12["IssueWorkspaceBlo"]
   end
-  n2 --> n5
-  n2 --> n3
-  n2 --> n6
-  n2 --> n7
-  n0 --> n1
   n3 --> n5
+  n3 --> n4
+  n3 --> n6
   n3 --> n7
+  n0 --> n1
+  n0 --> n2
   n1 --> n2
   n1 --> n8
-  n1 --> n9
-  n1 --> n10
   n1 --> n11
-  n1 --> n12
+  n4 --> n5
+  n4 --> n7
+  n2 --> n3
+  n2 --> n9
+  n2 --> n10
+  n2 --> n12
 ```
 
 ## 한눈에
@@ -51,8 +55,9 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 1 |
+| flow | 1 |
 | Service | 1 |
-| BLO | 3 |
+| BLO | 2 |
 | DAO | 1 |
 
 ## Controller
@@ -62,7 +67,7 @@ flowchart LR
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/assistant/controller/AssistantController.java`](../../core/src/main/java/com/ekl/core/assistant/controller/AssistantController.java)
 - 역할: Runs, steps and proposals of the VOC assistant.
-- 주입받는 것: `AssistantService`
+- 주입받는 것: `AssistantFlow`, `AssistantService`
 - 기본 경로: `/api/v1`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -72,21 +77,37 @@ flowchart LR
 | POST `/api/v1/assistant-proposals/{id}/approve` | approve | - | ResponseEntity<AssistantDecidedResponse> | - |
 | POST `/api/v1/assistant-proposals/{id}/reject` | reject | AssistantRejectRequest | AssistantDecidedResponse | - |
 
+## flow
+
+### AssistantFlow / AssistantFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/assistant/flow/AssistantFlow.java`](../../core/src/main/java/com/ekl/core/assistant/flow/AssistantFlow.java)
+- 역할: One assistant run: no transaction here; each database phase and each tool is its own Service call.
+- 주입받는 것: `AssistantService`, `IssueService`, `DocumentQueryFlow`, `DocumentQueryService`, `ObjectProvider<AssistantPort>`, `RateLimiter`, `boolean`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `run(RequestActor, UUID)` | Assistant.Run | Runs the assistant on an issue to the end (at most six steps) and returns the run with its proposal. | BadRequest 400, Conflict 409, Forbidden 403, NotFound 404, RateLimited 429, Unavailable 503 |
+
 ## Service
 
 ### AssistantService / AssistantServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/assistant/service/AssistantService.java`](../../core/src/main/java/com/ekl/core/assistant/service/AssistantService.java)
-- 역할: The loop lives here, not in the AI service: the AI service only names the next step, so it never needs to call Core on anyone's behalf.
-- 주입받는 것: `AssistantBlo`, `CurrentSession`, `IssueWorkspaceBlo`, `IssueCommandBlo`, `IssueIntakeBlo`, `DocumentQueryBlo`, `CommandBlo`, `RateLimiter`, `PlatformTransactionManager`, `boolean`
+- 역할: The database phases of an assistant run, each its own short transaction; the flow (AssistantFlow) runs them with the model and tool calls between them.
+- 주입받는 것: `AssistantBlo`, `CurrentSession`, `IssueWorkspaceBlo`, `IssueCommandBlo`, `IssueIntakeBlo`, `boolean`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `run(RequestActor, UUID)` | Assistant.Run | Runs the assistant on an issue to the end (at most six steps) and returns the run with its proposal. | 없음 | BadRequest 400, Conflict 409, Forbidden 403, NotFound 404, RateLimited 429, Unavailable 503 |
-| `runs(RequestActor, UUID)` | Assistant.Runs | - | 없음 | NotFound 404 |
-| `approve(RequestActor, UUID, Assistant.Approve)` | Assistant.Decided | - | 없음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `reject(RequestActor, UUID, Assistant.Reject)` | Assistant.Decided | - | 없음 | NotFound 404 |
+| `begin(RequestActor, UUID)` | AssistantRunProgress | Checks the issue and the runner and stores a RUNNING run. | 있음 (isolation = READ_COMMITTED) | Conflict 409, Forbidden 403, NotFound 404 |
+| `unchanged(RequestActor, AssistantRunProgress)` | String | Null while the runner's session and the organization's permissions are what they were at the start. | 있음 (isolation = READ_COMMITTED) | - |
+| `record(AssistantRunProgress, String, String, String, String, List<Assistant.Result>, List<String>, int)` | void | Stores one step. | 있음 (isolation = READ_COMMITTED) | - |
+| `conclude(AssistantRunProgress, String, String, AssistantPort.Proposal)` | Assistant.Run | Ends the run (proposal when valid, final state, audit record) and returns it as the runner sees it. | 있음 (isolation = READ_COMMITTED) | NotFound 404 |
+| `runs(RequestActor, UUID)` | Assistant.Runs | - | 있음 (isolation = READ_COMMITTED) | NotFound 404 |
+| `approve(RequestActor, UUID, Assistant.Approve)` | Assistant.Decided | - | 있음 (isolation = READ_COMMITTED) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `reject(RequestActor, UUID, Assistant.Reject)` | Assistant.Decided | - | 있음 (isolation = READ_COMMITTED) | NotFound 404 |
 
 ## BLO
 
@@ -94,16 +115,13 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/assistant/blo/AssistantBlo.java`](../../core/src/main/java/com/ekl/core/assistant/blo/AssistantBlo.java)
-- 역할: One run is a small state machine the service drives (R60, review/agent/2026-12-28-voc-assistant-risk-review.md): begin (tx) → [unchanged → ask (model, no tx) → use (tool as the runner) → record (tx)] at most MAX_STEPS times → conclude (tx).
-- 주입받는 것: `AuthorizationBlo`, `AssistantDao`, `AssistantHistory`, `ObjectProvider<AssistantPort>`, `JsonMapper`, `String`, `Duration`, `boolean`, `AuditDao`
+- 역할: The database phases of one run, a small state machine the flow drives (R60, review/agent/2026-12-28-voc-assistant-risk-review.md): begin (tx) → [unchanged (tx) → model and tool (flow, no tx) → record (tx)] at most AssistantText.MAX_STEPS times → conclude (tx).
+- 주입받는 것: `AuthorizationBlo`, `AssistantDao`, `AssistantHistory`, `JsonMapper`, `String`, `Duration`, `boolean`, `AuditDao`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `begin(RequestActor, SessionContext, UUID, Optional<IssueWorkspace.Detail>)` | AssistantRunProgress | Checks the issue (read by the Service as the runner) and the runner, then stores a RUNNING run (tx). | Conflict 409, Forbidden 403, NotFound 404 |
 | `unchanged(AssistantRunProgress, SessionCheck)` | String | Null while the runner's session and the organization's permissions are what they were at the start (tx). | - |
-| `ask(AssistantRunProgress)` | AssistantAsked | Asks the model for the next step with no transaction, lock or connection held. | - |
-| `repeats(AssistantRunProgress, AssistantPort.Step)` | boolean | True when the model asks for a call it already made. | - |
-| `use(AssistantRunProgress, AssistantPort.Step, AssistantTools)` | AssistantUsed | Runs one read-only tool as the runner; each service it calls checks permissions in its own short transaction. | - |
 | `record(AssistantRunProgress, String, String, String, String, List<Assistant.Result>, List<String>, int)` | void | Stores one step (tx). | - |
 | `conclude(AssistantRunProgress, String, String, AssistantPort.Proposal)` | void | Ends the run: stores the proposal when there is a valid one, the final state and the audit record (tx). | - |
 | `runs(SessionContext, UUID, boolean)` | Assistant.Runs | This person's runs on the issue, every title checked again against what they can read now (tx). | - |
@@ -124,19 +142,6 @@ flowchart LR
 |---|---|---|---|
 | `runs(SessionContext, UUID, boolean)` | Assistant.Runs | - | - |
 | `map(String)` | Map<String, Object> | - | - |
-
-### AssistantTools
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/assistant/blo/AssistantTools.java`](../../core/src/main/java/com/ekl/core/assistant/blo/AssistantTools.java)
-- 역할: The tools a run may use, run by the Service as the runner: each reads with the runner's own session and checks permissions in its own short transaction.
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `search(String, int)` | List<DocumentQuery.Found> | - | - |
-| `related(UUID, String, int)` | List<DocumentQuery.Found> | - | - |
-| `similar(UUID)` | Optional<List<IssueWorkspace.Similar>> | - | - |
-| `open(UUID)` | Optional<IssueWorkspace.Detail> | - | - |
 
 ## DAO
 
@@ -170,9 +175,11 @@ flowchart LR
 |---|---|---|
 | AssistantApproval | record | A proposal the approver may act on, and the business change it asks for (null when it went STALE). |
 | AssistantAsked | record | What the model answered for one step, or why it could not. |
+| AssistantCandidateDepartment | record | A department the model may suggest in this run: its key maps to this id and name. |
 | AssistantDepartment | record |  |
 | AssistantRejection | record | A proposal to reject and the reason, checked. |
 | AssistantRun | record | One assistant run; only its starter sees it, so READ does not filter it. |
+| AssistantTools | interface | The tools a run may use, run by the Service as the runner: each reads with the runner's own session and checks permissions in its own short transaction. |
 | AssistantUsed | record | A tool that ran: the step to record, and a reason to stop the run (null to go on). |
 | ProposalRow | record |  |
 | RunRow | record |  |

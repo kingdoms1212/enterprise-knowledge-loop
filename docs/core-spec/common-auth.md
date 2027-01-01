@@ -72,14 +72,14 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `authenticate(UUID, String, String)` | LoginIdentity | - | 있음 (noRollbackFor = BusinessException) | TooManyRequests 429, Unauthorized 401 |
-| `openSession(String, LoginIdentity)` | SessionContext | - | 있음 | Unauthorized 401 |
-| `current(String, UUID)` | SessionContext | No transaction of its own: the context usually comes from Redis and must not take a database connection. | 없음 | - |
-| `current(RequestActor)` | SessionContext | - | 없음 | - |
+| `openSession(String, LoginIdentity)` | SessionContext | - | 규칙 (쓰기) | Unauthorized 401 |
+| `current(String, UUID)` | SessionContext | The context usually comes from Redis; a short read transaction like every Service read (owner's decision). | 있음 (readOnly = true) | - |
+| `current(RequestActor)` | SessionContext | - | 규칙 (쓰기) | - |
 | `assignments(String, UUID)` | List<AssignmentSummary> | - | 있음 (readOnly = true) | - |
-| `selectAssignment(String, UUID, UUID, long)` | SessionContext | - | 없음 | BadRequest 400, Conflict 409, Forbidden 403, Unauthorized 401 |
-| `recheckDepartment(UUID)` | int | After Core changed a department: its people's sessions are checked against the database on their next request. | 없음 | - |
-| `recheckAccounts(Collection<UUID>)` | int | Assignment or department changed for these accounts (daily HR sync, an admin change): their sessions are checked against the database on the next request. | 없음 | - |
-| `endSessions(Collection<UUID>)` | int | The accounts left, were disabled or had their password or roles reset: every session of theirs ends now, on every server. | 없음 | - |
+| `selectAssignment(String, UUID, UUID, long)` | SessionContext | - | 있음 (readOnly = true) | BadRequest 400, Conflict 409, Forbidden 403, Unauthorized 401 |
+| `recheckDepartment(UUID)` | int | After Core changed a department: its people's sessions are checked against the database on their next request. | 있음 (readOnly = true) | - |
+| `recheckAccounts(Collection<UUID>)` | int | Assignment or department changed for these accounts (daily HR sync, an admin change): their sessions are checked against the database on the next request. | 있음 (readOnly = true) | - |
+| `endSessions(Collection<UUID>)` | int | The accounts left, were disabled or had their password or roles reset: every session of theirs ends now, on every server. | 있음 (readOnly = true) | - |
 
 ## BLO
 

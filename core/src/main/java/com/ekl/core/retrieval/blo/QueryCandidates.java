@@ -20,8 +20,10 @@
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.List;
 
 import com.ekl.common.acl.SearchFilter;
@@ -33,12 +35,12 @@ import com.ekl.framework.session.SessionContext;
 
 interface QueryCandidates {
     /** The question and its size, checked before anything else (400). */
-    DocumentQueryFlow open(Request request);
+    DocumentQueryState open(Request request);
 
     /** The linked issue must be readable; reads the active pipeline. The Service took the lock and the session. */
-    void start(DocumentQueryFlow flow, SessionContext session);
+    void start(DocumentQueryState state, SessionContext session);
 
-    void retrieve(DocumentQueryFlow flow, SessionCheck recheck);
+    void retrieve(DocumentQueryState state, SessionCheck recheck);
 
     /**
      * GraphRAG: adds resources linked to the search hits through the knowledge graph, after the search and before

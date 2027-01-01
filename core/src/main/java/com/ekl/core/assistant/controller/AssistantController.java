@@ -1,12 +1,14 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S076] 2026-12-28 VOC 처리 도우미 API
 // [S095] 2026-12-31 Controller 요청·응답 DTO와 변환: 모델 대신 이 영역 DTO를 주고받고 변환은 Converter에서만
+// [S108] 2027-01-01 실행은 트랜잭션 없는 흐름(AssistantFlow)으로 받음
 package com.ekl.core.assistant.controller;
 
 import com.ekl.framework.web.Convert;
 import java.util.UUID;
 
 import com.ekl.framework.session.RequestActor;
+import com.ekl.core.assistant.flow.AssistantFlow;
 import com.ekl.core.assistant.service.AssistantService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -25,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1")
 class AssistantController {
+    private final AssistantFlow runner;
     private final AssistantService assistant;
 
-    AssistantController(AssistantService assistant) {
+    AssistantController(AssistantFlow runner, AssistantService assistant) {
+        this.runner = runner;
         this.assistant = assistant;
     }
 
@@ -35,7 +39,7 @@ class AssistantController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("isAuthenticated()")
     public AssistantRunResponse run(HttpServletRequest request, Authentication auth, @PathVariable("id") UUID id) {
-        return AssistantConverter.response(assistant.run(RequestActor.from(request, auth), id));
+        return AssistantConverter.response(runner.run(RequestActor.from(request, auth), id));
     }
 
     @GetMapping("/issues/{id}/assistant-runs")

@@ -47,6 +47,7 @@ flowchart LR
 | `enqueue(String, UUID, long, String, UUID, UUID)` | UUID | - | - |
 | `once(SessionContext, String, String, byte[], int, Supplier<CommandResult>)` | CommandResult | - | Conflict 409 |
 | `locked(SessionContext, CommandLock, Supplier<T>, Consumer<T>, ToLongFunction<T>, Long)` | T | The fixed order of a command on one row: the organization lock, then the row (locked and read by row, which throws its own 404), then access (throws 404 or 403), then the version check (422 without a version, 409 when it differs). | - |
+| `lockedForWork(SessionContext, Supplier<T>, Consumer<T>, ToLongFunction<T>, Long)` | T | - | - |
 
 ## DAO
 

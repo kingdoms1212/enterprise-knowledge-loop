@@ -61,7 +61,7 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `submit(RequestActor, Feedback.Submit)` | Feedback.Result | - | 있음 | NotFound 404, Unprocessable 422 |
+| `submit(RequestActor, Feedback.Submit)` | Feedback.Result | - | 규칙 (쓰기) | NotFound 404, Unprocessable 422 |
 
 ## BLO
 

@@ -10,58 +10,70 @@
 flowchart LR
   subgraph Controller["Controller"]
     n0["DocumentCategoryController"]
-    n1["DocumentController"]
-    n2["DocumentLibraryController"]
+    n1["DocumentCommandController"]
+    n2["DocumentController"]
+    n3["DocumentLibraryController"]
+  end
+  subgraph flow["flow"]
+    n4["DocumentCategoryFlow"]
   end
   subgraph Service["Service"]
-    n3["DocumentAccessService"]
-    n4["DocumentCategoryService"]
-    n5["DocumentLibraryService"]
+    n5["DocumentCategoryService"]
+    n6["DocumentService"]
   end
   subgraph BLO["BLO"]
-    n6["DocumentCategoryBlo"]
-    n7["DocumentLibraryBlo"]
+    n7["DocumentCategoryBlo"]
+    n8["DocumentLibraryBlo"]
   end
   subgraph DAO["DAO"]
-    n8["DocumentCategoryDao"]
-    n9["DocumentLibraryDao"]
+    n9["DocumentCategoryDao"]
+    n10["DocumentLibraryDao"]
+  end
+  subgraph worker["작업자"]
+    n11["DocumentCategoryScheduler"]
   end
   subgraph other["다른 영역"]
-    n10["AclBlo"]
-    n11["AuditBlo"]
-    n12["AuditDao"]
-    n13["AuthorizationBlo"]
-    n14["DocumentBlo"]
-    n15["DocumentDao"]
+    n12["AclBlo"]
+    n13["AuditBlo"]
+    n14["AuditDao"]
+    n15["AuthorizationBlo"]
+    n16["DocumentBlo"]
+    n17["DocumentCommandBlo"]
+    n18["DocumentDao"]
   end
-  n3 --> n10
-  n3 --> n11
-  n3 --> n13
-  n3 --> n14
+  n7 --> n14
+  n7 --> n15
+  n7 --> n9
+  n7 --> n18
+  n7 --> n8
+  n0 --> n5
+  n4 --> n5
+  n11 --> n4
+  n5 --> n7
+  n1 --> n6
+  n2 --> n6
+  n8 --> n15
+  n8 --> n10
   n3 --> n6
-  n3 --> n7
   n6 --> n12
   n6 --> n13
-  n6 --> n8
   n6 --> n15
+  n6 --> n16
   n6 --> n7
-  n0 --> n4
-  n4 --> n6
-  n1 --> n3
-  n7 --> n13
-  n7 --> n9
-  n2 --> n5
-  n5 --> n7
+  n6 --> n17
+  n6 --> n8
 ```
 
 ## 한눈에
 
 | 계층 | 수 |
 |---|---|
-| Controller | 3 |
-| Service | 3 |
+| Controller | 4 |
+| flow | 1 |
+| Service | 2 |
 | BLO | 2 |
 | DAO | 2 |
+| 작업자 | 1 |
 
 ## Controller
 
@@ -76,11 +88,27 @@ flowchart LR
 |---|---|---|---|---|
 | POST `/api/v1/documents/{id}/category` | decide | Input | DocumentCategoryViewResponse | - |
 
+### DocumentCommandController
+
+- 계층: Controller
+- 원본: [`core/src/main/java/com/ekl/core/document/controller/DocumentCommandController.java`](../../core/src/main/java/com/ekl/core/document/controller/DocumentCommandController.java)
+- 주입받는 것: `DocumentService`
+- 기본 경로: `/api/v1/documents`
+
+| API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
+|---|---|---|---|---|
+| POST `/api/v1/documents/policy-preview` | preview | DocumentChangePolicyPreviewRequest | RegistrationPolicyPreviewResponse | - |
+| POST `/api/v1/documentsconsumes = MediaType.MULTIPART_FORM_DATA_VALUE` | create | - | Map<String, Object> | - |
+| POST `/api/v1/documents/{id}/versions` | addVersion | - | Map<String, Object> | - |
+| POST `/api/v1/documents/{id}/versions/{version}/publish` | publish | DocumentChangePublishRequest | Map<String, Object> | - |
+| POST `/api/v1/documents/{id}/retire` | retire | DocumentChangeRetireRequest | Map<String, Object> | - |
+| POST `/api/v1/documents/{id}/versions/{version}/unpublish` | unpublish | DocumentChangePublishRequest | Map<String, Object> | - |
+
 ### DocumentController
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/document/controller/DocumentController.java`](../../core/src/main/java/com/ekl/core/document/controller/DocumentController.java)
-- 주입받는 것: `DocumentAccessService`
+- 주입받는 것: `DocumentService`
 - 기본 경로: `/api/v1/documents`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -91,7 +119,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/document/controller/DocumentLibraryController.java`](../../core/src/main/java/com/ekl/core/document/controller/DocumentLibraryController.java)
-- 주입받는 것: `DocumentLibraryService`
+- 주입받는 것: `DocumentService`
 - 기본 경로: `/api/v1`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -100,17 +128,21 @@ flowchart LR
 | GET `/api/v1/document-folders` | folders | - | CursorPage<DocumentLibraryFolderRowResponse> | - |
 | GET `/api/v1/document-library/capabilities` | capabilities | - | DocumentLibraryCapabilitiesResponse | - |
 
+## flow
+
+### DocumentCategoryFlow / DocumentCategoryFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/document/flow/DocumentCategoryFlow.java`](../../core/src/main/java/com/ekl/core/document/flow/DocumentCategoryFlow.java)
+- 역할: The category suggestion of one parsed version: no transaction here; each database step is its own Service call.
+- 주입받는 것: `DocumentCategoryService`, `ObjectProvider<DocumentCategoryPort>`, `String`, `ClusterMarks`, `ClusterPermits`, `ClusterSettings`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `runNext()` | boolean | Takes the next version no server works on, asks the model and stores the suggestion. | - |
+| `suggest(DocumentCategory.Job)` | DocumentCategoryPort.CategorySuggestion | The model step alone (no database). | - |
+
 ## Service
-
-### DocumentAccessService / DocumentAccessServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/document/service/DocumentAccessService.java`](../../core/src/main/java/com/ekl/core/document/service/DocumentAccessService.java)
-- 주입받는 것: `CurrentSession`, `AuthorizationBlo`, `DocumentBlo`, `AclBlo`, `AuditBlo`, `DocumentLibraryBlo`, `DocumentCategoryBlo`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `findDocument(String, UUID, UUID)` | Optional<DocumentDetail> | - | 있음 (isolation = REPEATABLE_READ) | - |
 
 ### DocumentCategoryService / DocumentCategoryServiceImpl
 
@@ -122,21 +154,28 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `next(List<UUID>)` | Optional<DocumentCategory.Job> | - | 있음 (readOnly = true) | - |
-| `suggest(DocumentCategory.Job)` | DocumentCategoryPort.CategorySuggestion | - | 없음 | - |
-| `store(DocumentCategory.Job, DocumentCategoryPort.CategorySuggestion)` | boolean | - | 있음 | - |
-| `decide(RequestActor, UUID, DocumentCategory.Decision)` | DocumentCategory.View | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `store(DocumentCategory.Job, DocumentCategoryPort.CategorySuggestion)` | boolean | - | 규칙 (쓰기) | - |
+| `decide(RequestActor, UUID, DocumentCategory.Decision)` | DocumentCategory.View | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
 
-### DocumentLibraryService / DocumentLibraryServiceImpl
+### DocumentService / DocumentServiceImpl
 
 - 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/document/service/DocumentLibraryService.java`](../../core/src/main/java/com/ekl/core/document/service/DocumentLibraryService.java)
-- 주입받는 것: `CurrentSession`, `DocumentLibraryBlo`
+- 원본: [`core/src/main/java/com/ekl/core/document/service/DocumentService.java`](../../core/src/main/java/com/ekl/core/document/service/DocumentService.java)
+- 역할: The document object's Service: the base reads (BaseService) and the document's own commands, detail and library screens.
+- 주입받는 것: `CurrentSession`, `DocumentBlo`, `AuthorizationBlo`, `AclBlo`, `AuditBlo`, `DocumentLibraryBlo`, `DocumentCategoryBlo`, `DocumentCommandBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
+| `findDocument(String, UUID, UUID)` | Optional<DocumentDetail> | - | 있음 (isolation = REPEATABLE_READ) | - |
 | `listDocuments(RequestActor, DocumentLibrary.View, UUID, String, int)` | CursorPage<DocumentLibrary.DocumentRow> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
 | `listFolders(RequestActor, UUID, UUID, String, int)` | CursorPage<DocumentLibrary.FolderRow> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
 | `capabilities(RequestActor)` | DocumentLibrary.Capabilities | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
+| `preview(RequestActor, DocumentChange.PolicyPreview)` | RegistrationPolicyPreview | - | 있음 (isolation = org.springframework.transaction.annotation.REPEATABLE_READ) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `create(RequestActor, String, DocumentChange.Create)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `addVersion(RequestActor, UUID, String, Long, DocumentChange.File)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `publish(RequestActor, UUID, UUID, String, Long)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
+| `unpublish(RequestActor, UUID, UUID, Long)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
+| `retire(RequestActor, UUID, DocumentChange.Retire)` | CommandResult | - | 규칙 (쓰기) | Forbidden 403, NotFound 404 |
 
 ## BLO
 
@@ -150,7 +189,6 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `next(List<UUID>)` | Optional<DocumentCategory.Job> | - | - |
-| `suggest(DocumentCategory.Job)` | DocumentCategoryPort.CategorySuggestion | - | - |
 | `store(DocumentCategory.Job, DocumentCategoryPort.CategorySuggestion)` | boolean | - | - |
 | `view(SessionContext, UUID, UUID, boolean)` | Optional<DocumentCategory.View> | The category part of a document a caller may already read (the caller checked read permission). | - |
 | `decide(SessionContext, UUID, DocumentCategory.Decision)` | DocumentCategory.View | - | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
@@ -206,6 +244,19 @@ flowchart LR
 | `emergencyUntil(SessionContext, UUID)` | Optional<OffsetDateTime> | - | - |
 | `documents(SessionContext, UUID, DocumentLibrary.View, UUID, DocumentLibraryCursor, int, ReadAccess)` | List<DocumentEntry> | One page of documents the READ filter allows, newest first, with their summary and policy columns. | - |
 | `folders(UUID, UUID, UUID, UUID, int, ReadAccess, ReadAccess)` | List<FolderEntry> | One page of folders the READ filter allows, by id. | - |
+
+## 작업자
+
+### DocumentCategoryScheduler
+
+- 계층: 작업자
+- 원본: [`core/src/main/java/com/ekl/core/document/DocumentCategoryScheduler.java`](../../core/src/main/java/com/ekl/core/document/DocumentCategoryScheduler.java)
+- 역할: When the work runs; the work itself (no transaction, each database step its own Service call) is the flow.
+- 주입받는 것: `DocumentCategoryFlow`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `poll()` | void | - | - |
 
 ## 모델(계층 사이를 오가는 데이터)
 

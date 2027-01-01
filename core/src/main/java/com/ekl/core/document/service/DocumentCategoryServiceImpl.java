@@ -34,13 +34,11 @@ class DocumentCategoryServiceImpl implements DocumentCategoryService {
     }
 
     @Override
-    @Transactional
     public boolean store(DocumentCategory.Job job, DocumentCategoryPort.CategorySuggestion suggestion) {
         return categories.store(job, suggestion);
     }
 
     @Override
-    @Transactional
     public DocumentCategory.View decide(RequestActor actor, UUID document, DocumentCategory.Decision decision) {
         return categories.decide(sessions.current(actor), document, decision);
     }

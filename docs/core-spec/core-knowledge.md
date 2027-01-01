@@ -16,16 +16,18 @@ flowchart LR
     n4["KnowledgeReviewController"]
     n5["KnowledgeWorkspaceController"]
   end
+  subgraph flow["flow"]
+    n6["IssueKnowledgeDraftFlow"]
+  end
   subgraph Service["Service"]
-    n6["IssueKnowledgeService"]
-    n7["KnowledgeCommandService"]
-    n8["KnowledgeDraftService"]
-    n9["KnowledgeFollowUpService"]
-    n10["KnowledgeReviewService"]
-    n11["KnowledgeWorkspaceService"]
+    n7["IssueKnowledgeService"]
+    n8["KnowledgeFollowUpService"]
+    n9["KnowledgeReviewService"]
+    n10["KnowledgeService"]
   end
   subgraph BLO["BLO"]
-    n12["IssueKnowledgeBlo"]
+    n11["IssueKnowledgeBlo"]
+    n12["KnowledgeBlo"]
     n13["KnowledgeCommandBlo"]
     n14["KnowledgeDraftBlo"]
     n15["KnowledgeFollowUpBlo"]
@@ -59,21 +61,23 @@ flowchart LR
     n37["PolicyGraphDao"]
     n38["PolicyRegistrationBlo"]
   end
-  n12 --> n30
-  n12 --> n31
-  n12 --> n33
-  n12 --> n34
-  n12 --> n19
-  n12 --> n20
-  n12 --> n21
-  n12 --> n35
-  n12 --> n36
-  n12 --> n37
-  n12 --> n38
-  n0 --> n6
+  n11 --> n30
+  n11 --> n31
+  n11 --> n33
+  n11 --> n34
+  n11 --> n19
+  n11 --> n20
+  n11 --> n21
+  n11 --> n35
+  n11 --> n36
+  n11 --> n37
+  n11 --> n38
+  n0 --> n7
+  n6 --> n7
   n26 --> n6
-  n6 --> n12
-  n27 --> n9
+  n7 --> n11
+  n12 --> n20
+  n27 --> n8
   n13 --> n28
   n13 --> n30
   n13 --> n31
@@ -82,8 +86,7 @@ flowchart LR
   n13 --> n21
   n13 --> n36
   n13 --> n37
-  n1 --> n7
-  n7 --> n13
+  n1 --> n10
   n14 --> n30
   n14 --> n31
   n14 --> n20
@@ -92,16 +95,15 @@ flowchart LR
   n14 --> n36
   n14 --> n37
   n14 --> n38
-  n2 --> n8
-  n8 --> n14
+  n2 --> n10
   n15 --> n29
   n15 --> n30
   n15 --> n31
   n15 --> n20
   n15 --> n22
   n15 --> n17
-  n3 --> n9
-  n9 --> n15
+  n3 --> n8
+  n8 --> n15
   n16 --> n29
   n16 --> n30
   n16 --> n31
@@ -110,9 +112,9 @@ flowchart LR
   n16 --> n20
   n16 --> n23
   n16 --> n25
-  n4 --> n10
-  n10 --> n31
-  n10 --> n16
+  n4 --> n9
+  n9 --> n31
+  n9 --> n16
   n17 --> n29
   n17 --> n30
   n17 --> n20
@@ -120,13 +122,16 @@ flowchart LR
   n17 --> n36
   n17 --> n37
   n17 --> n38
+  n10 --> n31
+  n10 --> n12
+  n10 --> n13
+  n10 --> n14
+  n10 --> n18
   n18 --> n28
   n18 --> n30
   n18 --> n16
   n18 --> n25
-  n5 --> n11
-  n11 --> n31
-  n11 --> n18
+  n5 --> n10
 ```
 
 ## 한눈에
@@ -134,8 +139,9 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 6 |
-| Service | 6 |
-| BLO | 7 |
+| flow | 1 |
+| Service | 4 |
+| BLO | 8 |
 | DAO | 7 |
 | 작업자 | 2 |
 
@@ -156,7 +162,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeCommandController.java`](../../core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeCommandController.java)
-- 주입받는 것: `KnowledgeCommandService`
+- 주입받는 것: `KnowledgeService`
 - 기본 경로: `/api/v1/knowledge`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -170,7 +176,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeDraftController.java`](../../core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeDraftController.java)
-- 주입받는 것: `KnowledgeDraftService`
+- 주입받는 것: `KnowledgeService`
 - 기본 경로: `/api/v1/knowledge`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -210,7 +216,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeWorkspaceController.java`](../../core/src/main/java/com/ekl/core/knowledge/controller/KnowledgeWorkspaceController.java)
-- 주입받는 것: `KnowledgeWorkspaceService`
+- 주입받는 것: `KnowledgeService`
 - 기본 경로: `/api/v1/knowledge`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -219,42 +225,34 @@ flowchart LR
 | GET `/api/v1/knowledge/versions/{version}` | detail | - | KnowledgeWorkspaceDetailResponse | - |
 | GET `/api/v1/knowledge/reviews` | reviews | - | CursorPage<KnowledgeWorkspaceRowResponse> | - |
 
+## flow
+
+### IssueKnowledgeDraftFlow / IssueKnowledgeDraftFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/knowledge/flow/IssueKnowledgeDraftFlow.java`](../../core/src/main/java/com/ekl/core/knowledge/flow/IssueKnowledgeDraftFlow.java)
+- 역할: The next AI draft asked for at close time: no transaction here; each database step is its own Service call.
+- 주입받는 것: `IssueKnowledgeService`, `ObjectProvider<KnowledgeDraftPort>`, `ClusterPermits`, `ClusterSettings`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `processNext()` | boolean | False when nothing was waiting. | Conflict 409, Unavailable 503, Unprocessable 422 |
+
 ## Service
 
 ### IssueKnowledgeService / IssueKnowledgeServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/service/IssueKnowledgeService.java`](../../core/src/main/java/com/ekl/core/knowledge/service/IssueKnowledgeService.java)
-- 주입받는 것: `IssueKnowledgeBlo`, `PlatformTransactionManager`, `CurrentSession`
+- 주입받는 것: `IssueKnowledgeBlo`, `CurrentSession`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `create(RequestActor, UUID, String, IssueKnowledge)` | NewKnowledge.Created | One transaction like the other commands; this Service opens its own (short-transaction Services never mix). | 없음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `processNext()` | boolean | [S073] Makes the next draft the AI knowledge setting asked for at close time: the claim, the checks and the model call each apart, the model call with no transaction. | 없음 | Conflict 409, Unavailable 503, Unprocessable 422 |
-
-### KnowledgeCommandService / KnowledgeCommandServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/knowledge/service/KnowledgeCommandService.java`](../../core/src/main/java/com/ekl/core/knowledge/service/KnowledgeCommandService.java)
-- 주입받는 것: `KnowledgeCommandBlo`, `CurrentSession`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `editDraft(RequestActor, UUID, UUID, KnowledgeDraftEdit)` | CommandResult | - | 있음 | Conflict 409, NotFound 404 |
-| `addSource(RequestActor, UUID, UUID, KnowledgeSourceChange)` | CommandResult | - | 없음 | Conflict 409, NotFound 404, Unprocessable 422 |
-| `removeSource(RequestActor, UUID, UUID, UUID, Long)` | CommandResult | - | 없음 | Conflict 409, NotFound 404, Unprocessable 422 |
-| `retire(RequestActor, UUID, UUID, KnowledgeRetirement)` | CommandResult | - | 있음 | Conflict 409, NotFound 404, Unavailable 503 |
-
-### KnowledgeDraftService / KnowledgeDraftServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/knowledge/service/KnowledgeDraftService.java`](../../core/src/main/java/com/ekl/core/knowledge/service/KnowledgeDraftService.java)
-- 주입받는 것: `KnowledgeDraftBlo`, `CurrentSession`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `create(RequestActor, String, NewKnowledge)` | NewKnowledge.Created | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `revise(RequestActor, UUID, UUID)` | NewKnowledge.Created | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `create(RequestActor, UUID, String, IssueKnowledge)` | NewKnowledge.Created | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `nextRequested()` | Optional<RequestedDraft> | [S073] The draft jobs, each step its own short transaction; the order and the model call are the flow's. | 규칙 (쓰기) | - |
+| `prepareRequested(RequestedDraft)` | IssueKnowledgeDraftWork | Null when the job finished here (draft exists, or the template draft was made). | 규칙 (쓰기) | Conflict 409, Unavailable 503, Unprocessable 422 |
+| `completeRequested(IssueKnowledgeDraftWork, IssueKnowledgeDraftOutcome)` | void | - | 규칙 (쓰기) | Conflict 409, Unavailable 503, Unprocessable 422 |
+| `failRequested(UUID, String)` | void | A failed step is recorded on the outbox event, which keeps its claim. | 규칙 (쓰기) | - |
 
 ### KnowledgeFollowUpService / KnowledgeFollowUpServiceImpl
 
@@ -264,12 +262,12 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `detect()` | int | Finds new knowledge candidates. | 있음 | - |
+| `detect()` | int | Finds new knowledge candidates. | 규칙 (쓰기) | - |
 | `candidates(RequestActor)` | List<KnowledgeFollowUp.Candidate> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
-| `promote(RequestActor, UUID, KnowledgeFollowUp.Promote)` | KnowledgeFollowUp.Promoted | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `dismiss(RequestActor, UUID, KnowledgeFollowUp.Dismiss)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
+| `promote(RequestActor, UUID, KnowledgeFollowUp.Promote)` | KnowledgeFollowUp.Promoted | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `dismiss(RequestActor, UUID, KnowledgeFollowUp.Dismiss)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
 | `reviewDue(RequestActor)` | List<KnowledgeFollowUp.ReviewDue> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
-| `completeReview(RequestActor, UUID, UUID, KnowledgeFollowUp.ReviewComplete)` | CommandResult | - | 있음 | Forbidden 403, NotFound 404, Unprocessable 422 |
+| `completeReview(RequestActor, UUID, UUID, KnowledgeFollowUp.ReviewComplete)` | CommandResult | - | 규칙 (쓰기) | Forbidden 403, NotFound 404, Unprocessable 422 |
 
 ### KnowledgeReviewService / KnowledgeReviewServiceImpl
 
@@ -279,22 +277,29 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `submit(RequestActor, UUID, UUID, KnowledgeReview.Submit)` | UUID | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `linePreview(RequestActor, UUID, UUID)` | KnowledgeReview.LinePreview | - | 있음 | Forbidden 403, NotFound 404 |
-| `withdraw(RequestActor, UUID, UUID, KnowledgeReview.Submit)` | long | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
-| `decide(RequestActor, UUID, String, KnowledgeReview.Decision)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `submit(RequestActor, UUID, UUID, KnowledgeReview.Submit)` | UUID | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `linePreview(RequestActor, UUID, UUID)` | KnowledgeReview.LinePreview | - | 규칙 (쓰기) | Forbidden 403, NotFound 404 |
+| `withdraw(RequestActor, UUID, UUID, KnowledgeReview.Submit)` | long | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
+| `decide(RequestActor, UUID, String, KnowledgeReview.Decision)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 
-### KnowledgeWorkspaceService / KnowledgeWorkspaceServiceImpl
+### KnowledgeService / KnowledgeServiceImpl
 
 - 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/knowledge/service/KnowledgeWorkspaceService.java`](../../core/src/main/java/com/ekl/core/knowledge/service/KnowledgeWorkspaceService.java)
-- 주입받는 것: `CurrentSession`, `KnowledgeWorkspaceBlo`, `CommandBlo`
+- 원본: [`core/src/main/java/com/ekl/core/knowledge/service/KnowledgeService.java`](../../core/src/main/java/com/ekl/core/knowledge/service/KnowledgeService.java)
+- 역할: The knowledge object's Service: the base reads of knowledge versions (BaseService) and the knowledge's own drafts, screens and commands.
+- 주입받는 것: `CurrentSession`, `KnowledgeBlo`, `KnowledgeWorkspaceBlo`, `CommandBlo`, `KnowledgeDraftBlo`, `KnowledgeCommandBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `drafts(RequestActor, String, int)` | CursorPage<KnowledgeWorkspace.Row> | - | 있음 | Unavailable 503 |
-| `reviews(RequestActor, String, int)` | CursorPage<KnowledgeWorkspace.Row> | - | 있음 | Unavailable 503 |
+| `drafts(RequestActor, String, int)` | CursorPage<KnowledgeWorkspace.Row> | - | 규칙 (쓰기) | Unavailable 503 |
+| `reviews(RequestActor, String, int)` | CursorPage<KnowledgeWorkspace.Row> | - | 규칙 (쓰기) | Unavailable 503 |
 | `detail(RequestActor, UUID)` | KnowledgeWorkspace.Detail | - | 있음 (noRollbackFor = BusinessException) | NotFound 404, Unavailable 503 |
+| `create(RequestActor, String, NewKnowledge)` | NewKnowledge.Created | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `revise(RequestActor, UUID, UUID)` | NewKnowledge.Created | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `editDraft(RequestActor, UUID, UUID, KnowledgeDraftEdit)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404 |
+| `addSource(RequestActor, UUID, UUID, KnowledgeSourceChange)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unprocessable 422 |
+| `removeSource(RequestActor, UUID, UUID, UUID, Long)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unprocessable 422 |
+| `retire(RequestActor, UUID, UUID, KnowledgeRetirement)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unavailable 503 |
 
 ## BLO
 
@@ -302,18 +307,22 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/blo/IssueKnowledgeBlo.java`](../../core/src/main/java/com/ekl/core/knowledge/blo/IssueKnowledgeBlo.java)
-- 주입받는 것: `AuthorizationBlo`, `PolicyRegistrationBlo`, `CommandBlo`, `IssueKnowledgeDao`, `KnowledgeDraftDao`, `KnowledgeDao`, `IssueDao`, `IssueIntakeJobDao`, `OutboxDao`, `PolicyGraphDao`, `PolicyGraphBlo`, `ObjectProvider<KnowledgeDraftPort>`, `ClusterPermits`, `ClusterSettings`, `JsonMapper`, `String`
+- 주입받는 것: `AuthorizationBlo`, `PolicyRegistrationBlo`, `CommandBlo`, `IssueKnowledgeDao`, `KnowledgeDraftDao`, `KnowledgeDao`, `IssueDao`, `IssueIntakeJobDao`, `OutboxDao`, `PolicyGraphDao`, `PolicyGraphBlo`, `ObjectProvider<KnowledgeDraftPort>`, `JsonMapper`, `String`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `create(SessionContext, UUID, String, IssueKnowledge)` | NewKnowledge.Created | - | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 | `nextRequested()` | Optional<RequestedDraft> | Takes the next requested draft with a lease (its own short transaction). | - |
-| `prepareRequested(RequestedDraft)` | DraftWork | Checks the issue and either finishes the job here (the draft exists, or no AI prompt is set and the template draft is made) and returns null, or returns what the model needs. | Conflict 409, Unavailable 503, Unprocessable 422 |
-| `generate(DraftWork)` | DraftOutcome | Asks the model for the draft. | Conflict 409, Unprocessable 422 |
-| `completeRequested(DraftWork, DraftOutcome)` | void | Stores the AI original and the draft made from it, retries later, or falls back to the template draft. | Conflict 409, Unavailable 503, Unprocessable 422 |
+| `prepareRequested(RequestedDraft)` | IssueKnowledgeDraftWork | Checks the issue and either finishes the job here (the draft exists, or no AI prompt is set and the template draft is made) and returns null, or returns what the model needs. | Conflict 409, Unavailable 503, Unprocessable 422 |
+| `completeRequested(IssueKnowledgeDraftWork, IssueKnowledgeDraftOutcome)` | void | Stores the AI original and the draft made from it, retries later, or falls back to the template draft. | Conflict 409, Unavailable 503, Unprocessable 422 |
 | `failRequested(UUID, String)` | void | - | - |
-| `DraftWork(RequestedDraft, UUID, UUID, long, String, KnowledgeDraftPort.Material)` | record | [S073] What the model gets: only the closed issue's own record, read while the issue was locked. | - |
-| `DraftOutcome(KnowledgeDraftPort.Draft, String, boolean)` | record | - | - |
+
+### KnowledgeBlo / KnowledgeBloImpl
+
+- 계층: BLO
+- 원본: [`core/src/main/java/com/ekl/core/knowledge/blo/KnowledgeBlo.java`](../../core/src/main/java/com/ekl/core/knowledge/blo/KnowledgeBlo.java)
+- 역할: The base reads of KnowledgeVersionSummary rows (the template does them; see BaseBloImpl).
+- 주입받는 것: `KnowledgeDao`, `ResourcePermissions`, `ReadAudit`
 
 ### KnowledgeCommandBlo / KnowledgeCommandBloImpl
 
@@ -562,7 +571,7 @@ flowchart LR
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/knowledge/IssueKnowledgeDraftScheduler.java`](../../core/src/main/java/com/ekl/core/knowledge/IssueKnowledgeDraftScheduler.java)
 - 역할: Creates the knowledge drafts requested by the AI knowledge setting of closed Cases.
-- 주입받는 것: `IssueKnowledgeService`
+- 주입받는 것: `IssueKnowledgeDraftFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
@@ -587,6 +596,8 @@ flowchart LR
 |---|---|---|
 | ApprovalLine | record | One approval line of a knowledge version: its number, drafter and where it stands. |
 | IssueKnowledge | record |  |
+| IssueKnowledgeDraftOutcome | record | Either the model's draft or why there is none, and whether to try again later. |
+| IssueKnowledgeDraftWork | record | What the model gets: only the closed issue's own record, read while the issue was locked. |
 | IssueKnowledgeMaterial | record |  |
 | KnowledgeCandidate | record | A signal that some closed issues or a published version should become (better) knowledge. |
 | KnowledgeDraftEdit | record |  |

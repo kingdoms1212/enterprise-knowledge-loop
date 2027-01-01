@@ -29,7 +29,6 @@ class GraphExtractionServiceImpl implements GraphExtractionService {
     }
 
     @Override
-    @Transactional
     public boolean complete(GraphExtractionJob job, ExtractedGraph graph) {
         return graphs.complete(job, graph);
     }

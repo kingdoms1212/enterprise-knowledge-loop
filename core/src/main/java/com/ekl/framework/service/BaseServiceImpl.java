@@ -1,11 +1,11 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S107] 2027-01-01 기본 조회 템플릿 구현: 세션을 꺼내 BLO에 맡김(한 번만 작성, 업무 Service 구현에는 기본 조회 코드 없음)
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.framework.service;
 
 import java.util.Optional;
 import java.util.UUID;
 
-import org.springframework.transaction.annotation.Transactional;
 
 import com.ekl.framework.blo.BaseBlo;
 import com.ekl.framework.dao.Query;
@@ -28,13 +28,11 @@ public abstract class BaseServiceImpl<T extends Record, B extends BaseBlo<T>> im
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Optional<T> get(RequestActor actor, UUID id) {
         return blo.get(session(actor), id);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public CursorPage<T> list(RequestActor actor, Query<T> query, String cursor, int limit) {
         return blo.list(session(actor), query, cursor, limit);
     }

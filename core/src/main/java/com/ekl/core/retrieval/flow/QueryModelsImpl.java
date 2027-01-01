@@ -19,7 +19,8 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
-package com.ekl.core.retrieval.blo;
+// [S108] 2027-01-01 BLO 패키지의 QueryModelCalls를 flow 패키지 QueryModels로: 모델 호출은 flow가 직접(트랜잭션 밖)
+package com.ekl.core.retrieval.flow;
 
 import java.util.Comparator;
 import java.util.HashMap;
@@ -36,20 +37,21 @@ import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
+import com.ekl.core.retrieval.DocumentQueryState;
 import com.ekl.core.retrieval.KeywordQuery;
 import com.ekl.core.retrieval.TextEmbedding;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 
 /**
  * Every model call of a question: embedding and morphemes, rerank, answer. None of them touches the database, and the
- * Service calls them with no transaction, lock or connection open (S056, S069).
+ * flow calls them between the Service's short transactions, with no transaction, lock or connection open (S056, S069).
  */
 @Component
-class QueryModelCallsImpl implements QueryModelCalls {
+class QueryModelsImpl implements QueryModels {
     private final ObjectProvider<GenerationPort> generation;
     private final ObjectProvider<RetrievalModelPort> retrievalModels;
     private final TextEmbedding embedding;
@@ -59,7 +61,7 @@ class QueryModelCallsImpl implements QueryModelCalls {
     private final com.ekl.framework.cluster.ClusterPermits permits;
     private final com.ekl.framework.cluster.ClusterSettings cluster;
 
-    QueryModelCallsImpl(ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
+    QueryModelsImpl(ObjectProvider<GenerationPort> generation, ObjectProvider<RetrievalModelPort> retrievalModels,
                     TextEmbedding embedding, @Value("${ekl.retrieval.graph-link:false}") boolean graphLink,
                     @Value("${ekl.retrieval.graph-path-in-context:true}") boolean graphPathInContext,
                     @Value("${ekl.retrieval.answer-prompt:}") String answerPrompt,
@@ -77,7 +79,7 @@ class QueryModelCallsImpl implements QueryModelCalls {
         // prompt on the same index before registering one, and the server says so when it starts.
         this.answerPrompt = answerPrompt == null ? "" : answerPrompt.strip();
         if (!this.answerPrompt.isEmpty()) {
-            org.slf4j.LoggerFactory.getLogger(DocumentQueryBloImpl.class)
+            org.slf4j.LoggerFactory.getLogger(QueryModelsImpl.class)
                     .warn("ekl.retrieval.answer-prompt={} overrides the pipeline's answer prompt (evaluation only)",
                             this.answerPrompt);
         }
@@ -95,20 +97,20 @@ class QueryModelCallsImpl implements QueryModelCalls {
      * longer runs inside the search transaction.
      */
     @Override
-    public void understand(DocumentQueryFlow flow) {
-        if (flow.early != null) return;
-        flow.trace.stage("start");
-        flow.vector = vector(flow.pipeline, flow.question);
-        flow.keywords = keywords(flow.pipeline, flow.question);
-        flow.trace.stage("embed");
+    public void understand(DocumentQueryState state) {
+        if (state.early() != null) return;
+        state.trace().stage("start");
+        state.setVector(vector(state.pipeline(), state.question()));
+        state.setKeywords(keywords(state.pipeline(), state.question()));
+        state.trace().stage("embed");
     }
 
     @Override
-    public void rerank(DocumentQueryFlow flow) {
-        if (flow.early != null) return;
-        flow.reranked = flow.vector == null ? null
-                : modelRerank(flow.pipeline.reranker(), flow.question, flow.retrieved, flow.topK, flow.trace);
-        flow.trace.stage("rerank");
+    public void rerank(DocumentQueryState state) {
+        if (state.early() != null) return;
+        state.setReranked(state.vector() == null ? null
+                : modelRerank(state.pipeline().reranker(), state.question(), state.retrieved(), state.topK(), state.trace()));
+        state.trace().stage("rerank");
     }
 
     /**

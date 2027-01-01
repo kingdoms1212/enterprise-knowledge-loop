@@ -28,7 +28,6 @@ class KeywordTokenServiceImpl implements KeywordTokenService {
     }
 
     @Override
-    @Transactional
     public boolean complete(PendingTokens pending, Map<UUID, String> tokens) {
         return this.tokens.complete(pending, tokens);
     }

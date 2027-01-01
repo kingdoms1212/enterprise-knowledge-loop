@@ -24,8 +24,9 @@ BUSINESS_EXCEPTIONS = {
     "UnprocessableException": 422, "TooManyRequestsException": 429, "RateLimitedException": 429,
     "UnavailableException": 503,
 }
-LAYERS = [("controller", "Controller"), ("service", "Service"), ("blo", "BLO"), ("dao", "DAO")]
-LAYER_ORDER = {"Controller": 0, "Service": 1, "BLO": 2, "DAO": 3, "작업자": 4, "모델": 5}
+LAYERS = [("controller", "Controller"), ("flow", "flow"), ("service", "Service"), ("blo", "BLO"), ("dao", "DAO")]
+READS = ("get", "list", "find", "count")  # framework/db/ServiceTransactionRule.READS
+LAYER_ORDER = {"Controller": 0, "flow": 1, "Service": 2, "BLO": 3, "DAO": 4, "작업자": 5, "모델": 6}
 
 
 # ---------------------------------------------------------------- 원본 읽기
@@ -226,12 +227,14 @@ def exceptions_in(body, helpers, seen=None):
     return found
 
 
-def transaction_of(method, impl):
+def transaction_of(method, impl, layer=None, name=""):
     ann = method["annotations"] if method else ""
     m = re.search(r"@Transactional(\(([^)]*)\))?", ann)
     if not m and impl is not None:
         m = re.search(r"@Transactional(\(([^)]*)\))?", impl.annotations)
     if not m:
+        if layer == "Service":
+            return "규칙 (readOnly)" if name.startswith(READS) else "규칙 (쓰기)"
         return "없음"
     args = (m.group(2) or "").replace("Isolation.", "").replace(".class", "")
     args = re.sub(r"\s+", " ", args).strip()
@@ -319,7 +322,7 @@ def method_rows(unit):
         exc = sorted(thrown(unit, m["name"], len(m["params"])))
         rows.append({
             "sig": f"{m['name']}({params})", "returns": m["type"],
-            "doc": m["doc"] or im["doc"] or "-", "tx": transaction_of(im, impl),
+            "doc": m["doc"] or im["doc"] or "-", "tx": transaction_of(im, impl, unit["layer"], m["name"]),
             "exc": ", ".join(f"{e.replace('Exception', '')} {BUSINESS_EXCEPTIONS[e]}" for e in exc) or "-",
             "annotations": im["annotations"],
         })
@@ -351,7 +354,7 @@ def mermaid(area, units, all_units):
         return ids[name]
 
     lines = ["```mermaid", "flowchart LR"]
-    for label in ["Controller", "Service", "BLO", "DAO", "작업자"]:
+    for label in ["Controller", "flow", "Service", "BLO", "DAO", "작업자"]:
         members = sorted(u["api"].name for u in units if u["layer"] == label)
         if not members:
             continue
@@ -397,7 +400,7 @@ def area_doc(area, units, models, all_units):
     out += ["## 한눈에", "", "| 계층 | 수 |", "|---|---|"]
     out += [f"| {k} | {counts[k]} |" for k in sorted(counts, key=lambda k: LAYER_ORDER.get(k, 9))]
     out.append("")
-    for label in ["Controller", "Service", "BLO", "DAO", "작업자"]:
+    for label in ["Controller", "flow", "Service", "BLO", "DAO", "작업자"]:
         group = sorted((u for u in units if u["layer"] == label), key=lambda u: u["api"].name)
         if not group:
             continue
@@ -476,19 +479,21 @@ def index_doc(areas):
            "## 읽는 법", "",
            "- 한 항목은 인터페이스와 그 구현(`XxxImpl`)을 한 묶음으로 보인다. 구현이 따로 없는 빈(작업자·예약 작업)은 "
            "클래스 하나로 보인다.",
-           "- 트랜잭션: Service 메서드에 걸린 `@Transactional`(메서드에 없으면 클래스에 걸린 것). Service가 아닌 "
-           "계층은 트랜잭션을 열지 않는다(구조 시험 `transaction`).",
+           "- 트랜잭션: Service 인터페이스 메서드는 AOP 기본 규칙(`규칙`: get·list·find·count로 시작하면 readOnly, 나머지는 "
+           "쓰기, 모든 예외에 되돌림)을 받고, 규칙과 다른 것만 구현 메서드에 `@Transactional`로 적는다(`있음 (...)`). "
+           "flow는 트랜잭션 없이 Service 단계와 모델 호출의 순서를 정한다. 나머지 계층은 트랜잭션을 열지 않는다"
+           "(구조 시험 `transaction`, `TransactionBoundaryTest`).",
            "- 업무 예외: 그 메서드(같은 클래스 private 메서드 포함)가 직접 만드는 `framework/exception` 예외와, "
            "주입받은 BLO·DAO 메서드를 불러 올라오는 예외를 합친 것이다(이름과 HTTP 상태). 원본 글자를 읽어 모은 "
            "것이라 실제로 그 길을 타지 않는 예외가 들어 있을 수 있다.",
            "- DAO의 소유 표: 그 DAO가 `Table.of(...)`로 맡은 표다. 표 하나는 쓰기 DAO 하나만 맡는다.",
            "- [고유 SQL]: Base가 만드는 기본 SQL로 안 되는 곳(insert-select, update-from 등)에 붙인 표시의 수다.", "",
            "다시 만들기:", "", "```powershell", "python core/scripts/core_spec.py", "```", "",
-           "## 영역", "", "| 영역 | 패키지 | Controller | Service | BLO | DAO | 작업자 | 모델 |",
-           "|---|---|---|---|---|---|---|---|"]
+           "## 영역", "", "| 영역 | 패키지 | Controller | flow | Service | BLO | DAO | 작업자 | 모델 |",
+           "|---|---|---|---|---|---|---|---|---|"]
     for area, package, counts in areas:
         out.append(f"| [{area}]({area}.md) | `{package}` | " +
-                   " | ".join(str(counts.get(k, 0)) for k in ["Controller", "Service", "BLO", "DAO", "작업자", "모델"]) + " |")
+                   " | ".join(str(counts.get(k, 0)) for k in ["Controller", "flow", "Service", "BLO", "DAO", "작업자", "모델"]) + " |")
     return "\n".join(out) + "\n"
 
 

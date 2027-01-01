@@ -3,6 +3,7 @@
 // [S018] 2026-11-29 지식 상신 회수
 // [S035] 2026-11-30 결재선 합의 부서 수기 조정
 // [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession), 잠금은 CommandBlo로
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.knowledge.service;
 
 import java.util.UUID;
@@ -15,7 +16,6 @@ import com.ekl.common.support.blo.CommandBlo;
 import com.ekl.core.knowledge.KnowledgeReview;
 import com.ekl.core.knowledge.blo.KnowledgeReviewBlo;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 class KnowledgeReviewServiceImpl implements KnowledgeReviewService {
@@ -30,25 +30,21 @@ class KnowledgeReviewServiceImpl implements KnowledgeReviewService {
     }
 
     @Override
-    @Transactional
     public KnowledgeReview.LinePreview linePreview(RequestActor actor, UUID knowledge, UUID version) {
         return review.linePreview(sessions.current(actor), knowledge, version);
     }
 
     @Override
-    @Transactional
     public UUID submit(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
         return review.submit(lock(actor), knowledge, version, input);
     }
 
     @Override
-    @Transactional
     public long withdraw(RequestActor actor, UUID knowledge, UUID version, KnowledgeReview.Submit input) {
         return review.withdraw(lock(actor), knowledge, version, input);
     }
 
     @Override
-    @Transactional
     public CommandResult decide(RequestActor actor, UUID step, String key, KnowledgeReview.Decision input) {
         return review.decide(lock(actor), step, key, input);
     }

@@ -29,7 +29,6 @@ class VectorBackfillServiceImpl implements VectorBackfillService {
     }
 
     @Override
-    @Transactional
     public boolean complete(PendingVectors pending, Map<UUID, String> vectors) {
         return this.vectors.complete(pending, vectors);
     }

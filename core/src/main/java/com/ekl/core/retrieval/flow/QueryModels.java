@@ -19,7 +19,8 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
-package com.ekl.core.retrieval.blo;
+// [S108] 2027-01-01 BLO 패키지의 QueryModelCalls를 flow 패키지 QueryModels로: 모델 호출은 flow가 직접(트랜잭션 밖)
+package com.ekl.core.retrieval.flow;
 
 import java.util.List;
 
@@ -28,8 +29,10 @@ import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
 import com.ekl.core.retrieval.DocumentQuery.Prepared;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
+import com.ekl.core.retrieval.DocumentQueryState;
 
-interface QueryModelCalls {
+/** Every model call of a question (embedding, morphemes, rerank, answer); none touches the database. */
+public interface QueryModels {
     /** The question vector from the pipeline's embedding model (null: keyword-only search). */
     String vector(Pipeline pipeline, String question);
 
@@ -38,9 +41,9 @@ interface QueryModelCalls {
      * search, shown to the user as degraded. The embedding call alone can take up to 20 seconds, which is why it no
      * longer runs inside the search transaction.
      */
-    void understand(DocumentQueryFlow flow);
+    void understand(DocumentQueryState state);
 
-    void rerank(DocumentQueryFlow flow);
+    void rerank(DocumentQueryState state);
 
     /**
      * Runs between the selecting and the finishing transactions. The model call takes seconds to tens of seconds; holding the organization

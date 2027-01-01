@@ -19,6 +19,7 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
 import java.util.List;
@@ -33,7 +34,7 @@ import com.ekl.framework.session.SessionCheck;
 import com.ekl.framework.session.SessionContext;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 
 /** The permission re-checks between a question's phases. */
 @Component

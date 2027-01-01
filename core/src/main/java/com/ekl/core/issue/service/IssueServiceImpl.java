@@ -7,6 +7,7 @@
 // [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S107] 2027-01-01 이슈 객체별 Service 하나로(IssueService·IssueService를 묶음), 기본 조회는 BaseService
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.issue.service;
 
 import com.ekl.core.issue.IssueChange;
@@ -27,7 +28,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -72,19 +72,16 @@ class IssueServiceImpl extends BaseServiceImpl<IssueSummary, IssueBlo> implement
     }
 
     @Override
-    @Transactional
     public CommandResult addLink(RequestActor actor, UUID id, IssueChange.Link input) {
         return commands.addLink(session(actor), id, input);
     }
 
     @Override
-    @Transactional
     public CommandResult removeLink(RequestActor actor, UUID id, UUID link, IssueChange.LinkRemoval input) {
         return commands.removeLink(session(actor), id, link, input);
     }
 
     @Override
-    @Transactional
     public CommandResult closeDuplicate(RequestActor actor, UUID id, String key, IssueChange.Duplicate input) {
         return commands.closeDuplicate(session(actor), id, key, input);
     }
@@ -96,25 +93,21 @@ class IssueServiceImpl extends BaseServiceImpl<IssueSummary, IssueBlo> implement
     }
 
     @Override
-    @Transactional
     public CommandResult changeHandler(RequestActor actor, UUID id, IssueChange.Handler input) {
         return commands.changeHandler(session(actor), id, input);
     }
 
     @Override
-    @Transactional
     public CommandResult setKnowledge(RequestActor actor, UUID id, IssueChange.KnowledgeSetting input) {
         return commands.setKnowledge(session(actor), id, input);
     }
 
     @Override
-    @Transactional
     public CommandResult decide(RequestActor actor, UUID id, IssueChange.Decide input) {
         return commands.decide(session(actor), id, input);
     }
 
     @Override
-    @Transactional
     public CommandResult close(RequestActor actor, UUID id, String key, IssueChange.Close input) {
         return commands.close(session(actor), id, key, input);
     }

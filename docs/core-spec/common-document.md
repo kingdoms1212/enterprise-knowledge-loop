@@ -8,78 +8,33 @@
 
 ```mermaid
 flowchart LR
-  subgraph Controller["Controller"]
-    n0["DocumentCommandController"]
-  end
-  subgraph Service["Service"]
-    n1["DocumentCommandService"]
-  end
   subgraph BLO["BLO"]
-    n2["DocumentBlo"]
-    n3["DocumentCommandBlo"]
+    n0["DocumentBlo"]
+    n1["DocumentCommandBlo"]
   end
   subgraph DAO["DAO"]
-    n4["BlobDao"]
-    n5["DocumentDao"]
+    n2["BlobDao"]
+    n3["DocumentDao"]
   end
   subgraph other["다른 영역"]
-    n6["AuthorizationBlo"]
-    n7["CommandBlo"]
-    n8["PolicyRegistrationBlo"]
+    n4["AuthorizationBlo"]
+    n5["CommandBlo"]
+    n6["PolicyRegistrationBlo"]
   end
-  n2 --> n5
-  n3 --> n6
-  n3 --> n4
-  n3 --> n7
-  n3 --> n5
-  n3 --> n8
-  n0 --> n1
+  n0 --> n3
+  n1 --> n4
+  n1 --> n2
+  n1 --> n5
   n1 --> n3
+  n1 --> n6
 ```
 
 ## 한눈에
 
 | 계층 | 수 |
 |---|---|
-| Controller | 1 |
-| Service | 1 |
 | BLO | 2 |
 | DAO | 2 |
-
-## Controller
-
-### DocumentCommandController
-
-- 계층: Controller
-- 원본: [`core/src/main/java/com/ekl/common/document/controller/DocumentCommandController.java`](../../core/src/main/java/com/ekl/common/document/controller/DocumentCommandController.java)
-- 주입받는 것: `DocumentCommandService`
-- 기본 경로: `/api/v1/documents`
-
-| API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
-|---|---|---|---|---|
-| POST `/api/v1/documents/policy-preview` | preview | DocumentChangePolicyPreviewRequest | RegistrationPolicyPreviewResponse | - |
-| POST `/api/v1/documentsconsumes = MediaType.MULTIPART_FORM_DATA_VALUE` | create | - | Map<String, Object> | - |
-| POST `/api/v1/documents/{id}/versions` | addVersion | - | Map<String, Object> | - |
-| POST `/api/v1/documents/{id}/versions/{version}/publish` | publish | DocumentChangePublishRequest | Map<String, Object> | - |
-| POST `/api/v1/documents/{id}/retire` | retire | DocumentChangeRetireRequest | Map<String, Object> | - |
-| POST `/api/v1/documents/{id}/versions/{version}/unpublish` | unpublish | DocumentChangePublishRequest | Map<String, Object> | - |
-
-## Service
-
-### DocumentCommandService / DocumentCommandServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/common/document/service/DocumentCommandService.java`](../../core/src/main/java/com/ekl/common/document/service/DocumentCommandService.java)
-- 주입받는 것: `DocumentCommandBlo`, `CurrentSession`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `preview(RequestActor, DocumentChange.PolicyPreview)` | RegistrationPolicyPreview | - | 있음 (isolation = org.springframework.transaction.annotation.REPEATABLE_READ) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `create(RequestActor, String, DocumentChange.Create)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `addVersion(RequestActor, UUID, String, Long, DocumentChange.File)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `publish(RequestActor, UUID, UUID, String, Long)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
-| `unpublish(RequestActor, UUID, UUID, Long)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
-| `retire(RequestActor, UUID, DocumentChange.Retire)` | CommandResult | - | 있음 | Forbidden 403, NotFound 404 |
 
 ## BLO
 
@@ -87,7 +42,7 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/common/document/blo/DocumentBlo.java`](../../core/src/main/java/com/ekl/common/document/blo/DocumentBlo.java)
-- 주입받는 것: `DocumentDao`
+- 주입받는 것: `DocumentDao`, `ResourcePermissions`, `ReadAudit`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|

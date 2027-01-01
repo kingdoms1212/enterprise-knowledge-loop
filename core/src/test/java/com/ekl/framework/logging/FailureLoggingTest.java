@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S100] 2027-01-01 예외 기록: 업무 예외 WARN 한 줄(스택 없음), 예상 밖 예외 ERROR와 스택(메시지 없이), 한 예외는 한 번만, 요청 없이 불린 Service도 기록
+// [S108] 2027-01-01 로그가 Service 인터페이스 경계에 걸리므로 시험용 Service도 service 패키지의 인터페이스+구현으로
 package com.ekl.framework.logging;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -9,7 +10,8 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.ekl.framework.exception.ConflictException;
-import com.ekl.framework.exception.ErrorCode;
+import com.ekl.framework.logging.service.SampleService;
+import com.ekl.framework.logging.service.SampleServiceImpl;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.ThreadContext;
@@ -21,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.framework.ProxyFactory;
-import org.springframework.stereotype.Service;
 
 class FailureLoggingTest {
     private Capture capture;
@@ -39,7 +40,7 @@ class FailureLoggingTest {
 
     @Test
     void aBusinessFailureIsOneWarnLineWithItsCodeAndNoStack() {
-        var service = proxy(new Sample(null));
+        var service = proxy(new SampleServiceImpl(null));
         assertThatThrownBy(service::refuse).isInstanceOf(ConflictException.class);
         assertThat(capture.events).hasSize(1);
         var event = capture.events.get(0);
@@ -51,7 +52,7 @@ class FailureLoggingTest {
 
     @Test
     void anUnexpectedFailureIsErrorWithItsStackButNotItsMessage() {
-        var service = proxy(new Sample(null));
+        var service = proxy(new SampleServiceImpl(null));
         assertThatThrownBy(service::crash).hasMessageContaining("canary-data");
         assertThat(capture.events).hasSize(1);
         var event = capture.events.get(0);
@@ -65,8 +66,8 @@ class FailureLoggingTest {
 
     @Test
     void oneFailureThroughTwoServicesIsLoggedOnce() {
-        var inner = proxy(new Sample(null));
-        var outer = proxy(new Sample(inner));
+        var inner = proxy(new SampleServiceImpl(null));
+        var outer = proxy(new SampleServiceImpl(inner));
         assertThatThrownBy(outer::callInner).isInstanceOf(IllegalStateException.class);
         assertThat(capture.events.stream().filter(event -> event.level() == Level.ERROR)).hasSize(1);
         assertThat(capture.events.stream().filter(event -> event.message().contains("outcome=FAILURE"))).hasSize(1);
@@ -76,7 +77,7 @@ class FailureLoggingTest {
     @Test
     void aCallWithoutARequestIsLoggedWithItsOwnTraceId() {
         assertThat(ThreadContext.get(RequestIdFilter.KEY)).isNull();
-        proxy(new Sample(null)).work();
+        proxy(new SampleServiceImpl(null)).work();
         assertThat(capture.events).hasSize(1);
         assertThat(capture.events.get(0).message()).contains("method=work outcome=SUCCESS")
                 .doesNotContain("request_id=null");
@@ -86,44 +87,16 @@ class FailureLoggingTest {
     @Test
     void aRequestKeepsItsTraceId() {
         ThreadContext.put(RequestIdFilter.KEY, "req-1");
-        proxy(new Sample(null)).work();
+        proxy(new SampleServiceImpl(null)).work();
         assertThat(capture.events.get(0).message()).contains("request_id=req-1");
         assertThat(ThreadContext.get(RequestIdFilter.KEY)).isEqualTo("req-1");
     }
 
-    private static Sample proxy(Sample target) {
+    private static SampleService proxy(SampleService target) {
         var factory = new ProxyFactory(target);
-        factory.setProxyTargetClass(true);
+        factory.addInterface(SampleService.class);
         factory.addAdvisor(new ServiceLoggingConfiguration().serviceInvocationLogging());
-        return (Sample) factory.getProxy();
-    }
-
-    @Service
-    static class Sample {
-        private final Sample inner;
-
-        Sample(Sample inner) {
-            this.inner = inner;
-        }
-
-        Sample() {
-            this(null);
-        }
-
-        public void work() {
-        }
-
-        public void refuse() {
-            throw new ConflictException().code(ErrorCode.ASSIGNMENT_CHANGED);
-        }
-
-        public void crash() {
-            throw new IllegalStateException("canary-data");
-        }
-
-        public void callInner() {
-            inner.crash();
-        }
+        return (SampleService) factory.getProxy();
     }
 
     record Event(Level level, String message, Throwable thrown) {

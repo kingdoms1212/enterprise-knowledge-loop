@@ -19,8 +19,10 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import com.ekl.core.retrieval.DocumentNeighbor;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -40,7 +42,7 @@ import com.ekl.framework.session.SessionCheck;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 
 /** Phase 3 of a question: the context, chosen and checked again before any text goes to the model (tx). */
 @Component
@@ -72,36 +74,36 @@ class QuerySelectionImpl implements QuerySelection {
     }
 
     @Override
-    public Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck) {
-        if (flow.early == null) {
-            commands.lockOrganizationForQuery(flow.session.organizationId());
+    public Prepared select(DocumentQueryState state, boolean retry, SessionCheck recheck) {
+        if (state.early() == null) {
+            commands.lockOrganizationForQuery(state.session().organizationId());
             // The policy epoch moves with every permission, publication and organization change. A move since the
             // search means the candidates were filtered with old permissions: search again rather than answer
             // "permission changed" for a change that may not touch this question.
-            var current = dao.pipeline(flow.session.organizationId()).orElse(null);
-            if (retry && !flow.pipeline.equals(current)) return null;
+            var current = dao.pipeline(state.session().organizationId()).orElse(null);
+            if (retry && !state.pipeline().equals(current)) return null;
         }
-        if (flow.early != null) return prepared(flow, Map.of(), false, flow.early);
-        var retrieved = flow.retrieved;
-        if (flow.reranked != null) flow.config = "HYBRID_MODEL";
-        var hits = procedureSlot(flow.question, retrieved, graphSlot(false, flow.filter, flow.pipeline, flow.keywords,
-                retrieved, flow.reranked != null ? flow.reranked : flow.vector == null
-                        ? retrieved.subList(0, Math.min(flow.topK, retrieved.size()))
-                        : ruleRerank(flow.question, retrieved, flow.topK)));
-        boolean degraded = flow.vector == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
-                || (flow.pipeline.reranker() != null && flow.reranked == null);
-        if (!checks.stillAllowed(recheck, flow.session, hits)) {
-            return prepared(flow, Map.of(), degraded, response(flow.id, "DENIED", "ACL_CHANGED"));
+        if (state.early() != null) return prepared(state, Map.of(), false, state.early());
+        var retrieved = state.retrieved();
+        if (state.reranked() != null) state.setConfig("HYBRID_MODEL");
+        var hits = procedureSlot(state.question(), retrieved, graphSlot(false, state.filter(), state.pipeline(), state.keywords(),
+                retrieved, state.reranked() != null ? state.reranked() : state.vector() == null
+                        ? retrieved.subList(0, Math.min(state.topK(), retrieved.size()))
+                        : ruleRerank(state.question(), retrieved, state.topK())));
+        boolean degraded = state.vector() == null || hits.stream().anyMatch(hit -> !hit.vectorReady())
+                || (state.pipeline().reranker() != null && state.reranked() == null);
+        if (!checks.stillAllowed(recheck, state.session(), hits)) {
+            return prepared(state, Map.of(), degraded, response(state.id(), "DENIED", "ACL_CHANGED"));
         }
         var sent = new LinkedHashMap<String, Hit>();
         for (var hit : withNeighbors(hits)) sent.put("s" + (sent.size() + 1), hit);
-        return prepared(flow, sent, degraded, null);
+        return prepared(state, sent, degraded, null);
     }
 
     @Override
-    public Prepared prepared(DocumentQueryFlow flow, Map<String, Hit> sent, boolean degraded, Response early) {
-        return new Prepared(flow.id, flow.started, flow.session, flow.pipeline, flow.issueId, flow.question,
-                flow.retrieved, sent, flow.config, degraded, flow.allFiltered, flow.trace, early);
+    public Prepared prepared(DocumentQueryState state, Map<String, Hit> sent, boolean degraded, Response early) {
+        return new Prepared(state.id(), state.started(), state.session(), state.pipeline(), state.issueId(), state.question(),
+                state.retrieved(), sent, state.config(), degraded, state.allFiltered(), state.trace(), early);
     }
 
     /**

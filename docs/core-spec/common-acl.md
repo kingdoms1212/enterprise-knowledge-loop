@@ -166,11 +166,11 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `request(RequestActor, EmergencyAccess.Request)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
+| `request(RequestActor, EmergencyAccess.Request)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
 | `list(RequestActor, String)` | List<EmergencyAccess.Item> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
-| `decide(RequestActor, UUID, EmergencyAccess.Decision)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
-| `revoke(RequestActor, UUID, EmergencyAccess.Close)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
-| `cancel(RequestActor, UUID, EmergencyAccess.Close)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
+| `decide(RequestActor, UUID, EmergencyAccess.Decision)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `revoke(RequestActor, UUID, EmergencyAccess.Close)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
+| `cancel(RequestActor, UUID, EmergencyAccess.Close)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
 
 ### NoReaderService / NoReaderServiceImpl
 
@@ -181,9 +181,9 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `organizations()` | List<UUID> | - | 있음 (readOnly = true) | - |
-| `daily(UUID)` | int | - | 있음 | - |
+| `daily(UUID)` | int | - | 규칙 (쓰기) | - |
 | `list(RequestActor)` | List<NoReader.Item> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
-| `resolve(RequestActor, UUID, NoReader.Resolve)` | CommandResult | - | 있음 | Conflict 409, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `resolve(RequestActor, UUID, NoReader.Resolve)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unavailable 503, Unprocessable 422 |
 
 ### PolicyChangeService / PolicyChangeServiceImpl
 
@@ -195,10 +195,10 @@ flowchart LR
 |---|---|---|---|---|
 | `view(RequestActor, String, UUID)` | PolicyChange.View | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | NotFound 404 |
 | `preview(RequestActor, String, UUID, PolicyChange.Edit)` | PolicyChange.Preview | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Conflict 409, NotFound 404, Unprocessable 422 |
-| `apply(RequestActor, String, UUID, PolicyChange.Apply)` | PolicyChange.Result | - | 있음 | Conflict 409, NotFound 404, Unprocessable 422 |
-| `move(RequestActor, String, UUID, PolicyChange.Move)` | PolicyChange.Result | - | 있음 | Conflict 409, NotFound 404, Unprocessable 422 |
+| `apply(RequestActor, String, UUID, PolicyChange.Apply)` | PolicyChange.Result | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unprocessable 422 |
+| `move(RequestActor, String, UUID, PolicyChange.Move)` | PolicyChange.Result | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unprocessable 422 |
 | `pending(RequestActor)` | List<PolicyChange.Pending> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Forbidden 403 |
-| `decide(RequestActor, UUID, PolicyChange.Decision)` | PolicyChange.Pending | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
+| `decide(RequestActor, UUID, PolicyChange.Decision)` | PolicyChange.Pending | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unprocessable 422 |
 
 ### PolicyGraphCheckService / PolicyGraphCheckServiceImpl
 
@@ -209,8 +209,8 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `Result(int, int)` | record | - | 없음 | - |
-| `checkAndRepair()` | Result | - | 있음 | - |
+| `Result(int, int)` | record | - | 규칙 (쓰기) | - |
+| `checkAndRepair()` | Result | - | 규칙 (쓰기) | - |
 
 ## BLO
 

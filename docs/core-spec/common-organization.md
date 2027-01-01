@@ -83,11 +83,11 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `list(RequestActor)` | DepartmentSuccession.Dashboard | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Forbidden 403 |
-| `create(RequestActor, String, DepartmentSuccession.Create)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
-| `preview(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 있음 | Conflict 409, Forbidden 403 |
-| `approve(RequestActor, UUID, DepartmentSuccession.Approval)` | DepartmentSuccession.Event | - | 있음 | Conflict 409, Forbidden 403, Unprocessable 422 |
-| `apply(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503 |
-| `cancel(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 있음 | Conflict 409, Forbidden 403 |
+| `create(RequestActor, String, DepartmentSuccession.Create)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503, Unprocessable 422 |
+| `preview(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 규칙 (쓰기) | Conflict 409, Forbidden 403 |
+| `approve(RequestActor, UUID, DepartmentSuccession.Approval)` | DepartmentSuccession.Event | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unprocessable 422 |
+| `apply(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503 |
+| `cancel(RequestActor, UUID, DepartmentSuccession.Change)` | DepartmentSuccession.Event | - | 규칙 (쓰기) | Conflict 409, Forbidden 403 |
 | `items(RequestActor, UUID)` | List<DepartmentSuccession.Item> | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | NotFound 404 |
 
 ## BLO

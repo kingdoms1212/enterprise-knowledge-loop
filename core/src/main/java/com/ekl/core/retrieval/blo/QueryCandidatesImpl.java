@@ -20,8 +20,10 @@
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S099] 2027-01-01 HTTP 예외(ResponseStatusException) 대신 framework 업무 예외를 던짐, HTTP 변환은 웹 층 GlobalExceptionHandler 한 곳
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,7 +42,7 @@ import com.ekl.framework.session.SessionContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
+import static com.ekl.core.retrieval.QueryRules.*;
 
 /** Phase 1 and 2 of a question: start (tx) and the permission-filtered search with graph candidates (tx). */
 @Component
@@ -63,67 +65,67 @@ class QueryCandidatesImpl implements QueryCandidates {
 
     /** The question and its size, checked before anything else (400). */
     @Override
-    public DocumentQueryFlow open(Request request) {
-        var flow = new DocumentQueryFlow();
+    public DocumentQueryState open(Request request) {
+        var state = new DocumentQueryState();
         String question = request.question() == null ? "" : request.question().strip();
         int topK = request.topK() == null ? 5 : request.topK();
         if (question.isBlank() || question.length() > 1000 || question.indexOf(0) >= 0 || topK < 1 || topK > 8) {
             throw new BadRequestException();
         }
-        flow.question = question;
-        flow.topK = topK;
-        flow.issueId = request.issueId();
-        return flow;
+        state.setQuestion(question);
+        state.setTopK(topK);
+        state.setIssueId(request.issueId());
+        return state;
     }
 
     /** The linked issue must be readable; reads the active pipeline. The Service took the lock and the session. */
     @Override
-    public void start(DocumentQueryFlow flow, SessionContext session) {
-        flow.session = session;
-        if (flow.issueId != null) {
-            var read = authorization.checkRead(flow.session, flow.issueId, "ISSUE");
+    public void start(DocumentQueryState state, SessionContext session) {
+        state.setSession(session);
+        if (state.issueId() != null) {
+            var read = authorization.checkRead(state.session(), state.issueId(), "ISSUE");
             if (!read.allowed() || read.emergency()) {
                 throw new NotFoundException();
             }
         }
-        flow.pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
-        if (flow.pipeline == null) flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
+        state.setPipeline(dao.pipeline(state.session().organizationId()).orElse(null));
+        if (state.pipeline() == null) state.setEarly(response(state.id(), "AI_UNAVAILABLE", "MODEL_ERROR"));
     }
 
     @Override
-    public void retrieve(DocumentQueryFlow flow, SessionCheck recheck) {
-        if (flow.early != null) return;
-        commands.lockOrganizationForQuery(flow.session.organizationId());
-        var pipeline = dao.pipeline(flow.session.organizationId()).orElse(null);
+    public void retrieve(DocumentQueryState state, SessionCheck recheck) {
+        if (state.early() != null) return;
+        commands.lockOrganizationForQuery(state.session().organizationId());
+        var pipeline = dao.pipeline(state.session().organizationId()).orElse(null);
         if (pipeline == null) {
-            flow.early = response(flow.id, "AI_UNAVAILABLE", "MODEL_ERROR");
+            state.setEarly(response(state.id(), "AI_UNAVAILABLE", "MODEL_ERROR"));
             return;
         }
         // Another pipeline was activated after the question was embedded: its index cannot be searched with the old
         // vector or morphemes, so this question runs keyword-only on the new index (degraded).
-        if (!java.util.Objects.equals(pipeline.model(), flow.pipeline.model())) flow.vector = null;
-        if (pipeline.kiwi() != flow.pipeline.kiwi()) flow.keywords = KeywordQuery.of(flow.question);
-        flow.pipeline = pipeline;
+        if (!java.util.Objects.equals(pipeline.model(), state.pipeline().model())) state.setVector(null);
+        if (pipeline.kiwi() != state.pipeline().kiwi()) state.setKeywords(KeywordQuery.of(state.question()));
+        state.setPipeline(pipeline);
         // Core computes the readable ACL ids, clearance and scope values once; the search SQL compares policy
         // columns with them (ADR15). An empty filter means nothing is searchable and no SQL runs.
-        var filter = authorization.searchFilter(flow.session);
-        flow.filter = filter;
-        flow.trace.filter(filter.searchAclIds().size());
-        flow.trace.stage("filter");
+        var filter = authorization.searchFilter(state.session());
+        state.setFilter(filter);
+        state.trace().filter(filter.searchAclIds().size());
+        state.trace().stage("filter");
         var retrieved = filter.isEmpty() ? List.<Hit>of()
-                : dao.search(filter, flow.keywords, pipeline, flow.vector, 20);
-        flow.trace.stage("search");
-        retrieved = withGraph(false, filter, pipeline, flow.keywords, retrieved);
-        flow.trace.stage("graph");
-        flow.retrieved = retrieved;
-        flow.allFiltered = filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty());
-        flow.config = flow.vector == null ? "FTS" : "HYBRID_RULE";
-        flow.reranked = null;
+                : dao.search(filter, state.keywords(), pipeline, state.vector(), 20);
+        state.trace().stage("search");
+        retrieved = withGraph(false, filter, pipeline, state.keywords(), retrieved);
+        state.trace().stage("graph");
+        state.setRetrieved(retrieved);
+        state.setAllFiltered(filter.isEmpty() || (retrieved.isEmpty() && dao.eligible(filter).isEmpty()));
+        state.setConfig(state.vector() == null ? "FTS" : "HYBRID_RULE");
+        state.setReranked(null);
         if (retrieved.isEmpty()) {
-            flow.early = response(flow.id, "NO_EVIDENCE", "NO_EVIDENCE");
-        } else if (!checks.stillAllowed(recheck, flow.session, retrieved)) {
+            state.setEarly(response(state.id(), "NO_EVIDENCE", "NO_EVIDENCE"));
+        } else if (!checks.stillAllowed(recheck, state.session(), retrieved)) {
             // Checked right before any chunk text leaves Core for the reranker.
-            flow.early = response(flow.id, "DENIED", "ACL_CHANGED");
+            state.setEarly(response(state.id(), "DENIED", "ACL_CHANGED"));
         }
     }
 

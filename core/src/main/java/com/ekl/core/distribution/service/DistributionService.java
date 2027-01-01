@@ -6,6 +6,7 @@
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession), 잠금은 CommandBlo로
 // [S107] 2027-01-01 배포 객체별 Service 하나로(DistributionService·DistributionService를 묶음), 기본 조회는 BaseService
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.distribution.service;
 
 import com.ekl.common.support.blo.CommandBlo;
@@ -24,7 +25,6 @@ import com.ekl.framework.session.SessionContext;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /** The distribution object's Service: the base reads (BaseService) and the distribution's own commands and inbox. */
 public interface DistributionService extends BaseService<DistributionSummary> {

@@ -3,15 +3,14 @@
 // [S074] 2026-12-28 질의 횟수 제한: 버킷이 비면 DB·모델에 닿기 전에 429
 // [S090] 2026-12-30 시작 단계가 질문 확인(open)과 시작(start)으로 나뉘어도 모델 호출 동안 트랜잭션이 없음을 확인
 // [S099] 2027-01-01 업무 예외 타입으로 확인
-package com.ekl.core.retrieval.service;
+// [S108] 2027-01-01 순서는 flow(DocumentQueryFlow), 단계는 실제 DocumentQueryServiceImpl에 선언적 트랜잭션 프록시를 씌워 확인
+package com.ekl.core.retrieval.flow;
 
-import com.ekl.core.retrieval.blo.DocumentQueryFlow;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-import com.ekl.framework.session.RequestActor;
-import com.ekl.framework.session.SessionContext;
+import com.ekl.common.acl.SearchFilter;
 import com.ekl.core.retrieval.DocumentQuery.Generation;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Pipeline;
@@ -21,15 +20,27 @@ import com.ekl.core.retrieval.DocumentQuery.Ranked;
 import com.ekl.core.retrieval.DocumentQuery.Request;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.core.retrieval.DocumentQuery.Trace;
+import com.ekl.core.retrieval.DocumentQueryState;
 import com.ekl.core.retrieval.blo.DocumentQueryBlo;
+import com.ekl.core.retrieval.service.DocumentQueryService;
+import com.ekl.framework.session.RequestActor;
+import com.ekl.framework.session.SessionContext;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.beans.BeanUtils;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The flow of one question against the real DocumentQueryServiceImpl behind a transaction proxy (no database): every
+ * database phase runs in a transaction, every model call with none.
+ */
 class QueryTransactionsTest {
     private static final SessionContext SESSION = new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
             UUID.randomUUID(), "E", "N", UUID.randomUUID(), 1);
@@ -55,11 +66,10 @@ class QueryTransactionsTest {
     @Test
     void anEmptyBucketAnswers429BeforeAnyTransaction() {
         var blo = new Recording(0);
-        var service = new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(),
-                key -> new com.ekl.framework.ratelimit.RateLimiter.Decision(false, 7));
+        var flow = flow(blo, key -> new com.ekl.framework.ratelimit.RateLimiter.Decision(false, 7));
         com.ekl.framework.ratelimit.RateLimitedException failure = null;
         try {
-            service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
+            flow.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
         } catch (com.ekl.framework.ratelimit.RateLimitedException limited) {
             failure = limited;
         }
@@ -69,11 +79,11 @@ class QueryTransactionsTest {
         assertThat(failure.properties()).containsEntry("code", "QUERY_RATE_LIMITED");
         assertThat(blo.calls).isEmpty();
     }
+
     @Test
     void everyModelCallRunsWithNoTransactionAndAPolicyMoveSearchesOnceMore() {
         var blo = new Recording(1);
-        var service = new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(), ALLOW);
-        service.query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
+        flow(blo, ALLOW).query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
         assertThat(blo.calls).containsExactly(
                 "open:tx", "start:tx", "understand:-", "retrieve:tx", "rerank:-", "select(retry):tx",
                 "retrieve:tx", "rerank:-", "select(last):tx", "generate:-", "finish:tx");
@@ -82,9 +92,26 @@ class QueryTransactionsTest {
     @Test
     void aSecondMoveDoesNotLoopAgain() {
         var blo = new Recording(5);
-        new DocumentQueryServiceImpl(blo, SESSIONS, COMMANDS, new Transactions(), ALLOW).query(new RequestActor("s", UUID.randomUUID()),
-                new Request("q", 3, null));
+        flow(blo, ALLOW).query(new RequestActor("s", UUID.randomUUID()), new Request("q", 3, null));
         assertThat(blo.calls.stream().filter(call -> call.startsWith("select"))).hasSize(2);
+    }
+
+    /** The real Service (package-private, so built by reflection as Spring builds it) behind a transaction proxy. */
+    private static DocumentQueryFlow flow(Recording blo, com.ekl.framework.ratelimit.RateLimiter limit) {
+        try {
+            var type = Class.forName("com.ekl.core.retrieval.service.DocumentQueryServiceImpl");
+            var service = BeanUtils.instantiateClass(type.getDeclaredConstructors()[0], blo, SESSIONS, COMMANDS);
+            var proxy = new ProxyFactory(service);
+            proxy.addInterface(DocumentQueryService.class);
+            proxy.addAdvice(new TransactionInterceptor(new Transactions(), new AnnotationTransactionAttributeSource()));
+            return new DocumentQueryFlowImpl((DocumentQueryService) proxy.getProxy(), blo.models(), limit);
+        } catch (ClassNotFoundException missing) {
+            throw new IllegalStateException(missing);
+        }
+    }
+
+    private static void call(List<String> calls, String name) {
+        calls.add(name + (TransactionSynchronizationManager.isActualTransactionActive() ? ":tx" : ":-"));
     }
 
     /** Records each phase and whether a transaction was open; select reports a policy move the first n times. */
@@ -97,48 +124,68 @@ class QueryTransactionsTest {
         }
 
         private void call(String name) {
-            calls.add(name + (TransactionSynchronizationManager.isActualTransactionActive() ? ":tx" : ":-"));
+            QueryTransactionsTest.call(calls, name);
+        }
+
+        /** The model steps, recorded in the same list. */
+        QueryModels models() {
+            return new QueryModels() {
+                @Override
+                public String vector(Pipeline pipeline, String question) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
+                public void understand(DocumentQueryState state) {
+                    call("understand");
+                }
+
+                @Override
+                public void rerank(DocumentQueryState state) {
+                    call("rerank");
+                }
+
+                @Override
+                public Generation generate(Prepared prepared) {
+                    call("generate");
+                    return null;
+                }
+
+                @Override
+                public String keywords(Pipeline pipeline, String question) {
+                    throw new UnsupportedOperationException();
+                }
+
+                @Override
+                public List<Hit> modelRerank(String model, String question, List<Hit> candidates, int limit, Trace trace) {
+                    throw new UnsupportedOperationException();
+                }
+            };
         }
 
         @Override
-        public DocumentQueryFlow open(Request request) {
+        public DocumentQueryState open(Request request) {
             call("open");
-            return new DocumentQueryFlow();
+            return new DocumentQueryState();
         }
 
         @Override
-        public void start(DocumentQueryFlow flow, SessionContext session) {
+        public void start(DocumentQueryState state, SessionContext session) {
             call("start");
         }
 
         @Override
-        public void understand(DocumentQueryFlow flow) {
-            call("understand");
-        }
-
-        @Override
-        public void retrieve(DocumentQueryFlow flow, com.ekl.framework.session.SessionCheck recheck) {
+        public void retrieve(DocumentQueryState state, com.ekl.framework.session.SessionCheck recheck) {
             call("retrieve");
         }
 
         @Override
-        public void rerank(DocumentQueryFlow flow) {
-            call("rerank");
-        }
-
-        @Override
-        public Prepared select(DocumentQueryFlow flow, boolean retry, com.ekl.framework.session.SessionCheck recheck) {
+        public Prepared select(DocumentQueryState state, boolean retry, com.ekl.framework.session.SessionCheck recheck) {
             call(retry ? "select(retry)" : "select(last)");
             if (retry && moves-- > 0) return null;
             return new Prepared(UUID.randomUUID(), 0, new SessionContext(UUID.randomUUID(), UUID.randomUUID(),
                     UUID.randomUUID(), "E", "N", UUID.randomUUID(), 1), null, null, "q", List.of(), java.util.Map.of(),
                     null, false, false, new Trace(), null);
-        }
-
-        @Override
-        public Generation generate(Prepared prepared) {
-            call("generate");
-            return null;
         }
 
         @Override
@@ -148,17 +195,33 @@ class QueryTransactionsTest {
         }
 
         @Override
-        public Probe probeGeneration(com.ekl.core.retrieval.DocumentQuery.Pipeline pipeline, String question, List<Hit> hits) {
+        public Prepared probePrepared(Pipeline pipeline, String question, List<Hit> hits) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public Ranked rankForEvaluation(SessionContext subject, Pipeline pipeline, String question, int topK) {
+        public Probe probeResult(Prepared prepared, Generation generated) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryFlow flow, com.ekl.framework.session.SessionCheck recheck) {
+        public SearchFilter evaluationFilter(SessionContext subject) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<Hit> searchForEvaluation(SearchFilter filter, Pipeline pipeline, String vector, String keywords) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Ranked rankForEvaluation(SearchFilter filter, Pipeline pipeline, String question, int topK, String vector,
+                                        String keywords, List<Hit> retrieved, List<Hit> reranked) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public List<com.ekl.core.retrieval.DocumentQuery.Found> found(DocumentQueryState state, com.ekl.framework.session.SessionCheck recheck) {
             throw new UnsupportedOperationException();
         }
 

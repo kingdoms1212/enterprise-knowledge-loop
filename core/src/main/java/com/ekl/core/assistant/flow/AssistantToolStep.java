@@ -1,7 +1,10 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S090] 2026-12-30 AssistantBloImpl에서 도구 한 단계 실행을 옮김(동작 같음)
-package com.ekl.core.assistant.blo;
+// [S108] 2027-01-01 도구 고르기·호출은 flow 패키지로(도구마다 Service 호출, 트랜잭션 밖에서 순서만)
+package com.ekl.core.assistant.flow;
 
+import com.ekl.core.assistant.AssistantRunProgress;
+import com.ekl.core.assistant.AssistantTools;
 import com.ekl.core.assistant.AssistantUsed;
 import java.util.ArrayList;
 import java.util.List;
@@ -11,7 +14,7 @@ import com.ekl.core.assistant.Assistant;
 import com.ekl.core.issue.IssueWorkspace;
 import com.ekl.framework.ratelimit.RateLimitedException;
 
-import static com.ekl.core.assistant.blo.AssistantText.*;
+import static com.ekl.core.assistant.AssistantText.*;
 
 /** One read-only tool step as the runner: what the model sees next, and what the record shows. */
 final class AssistantToolStep {
@@ -47,13 +50,13 @@ final class AssistantToolStep {
                 for (var hit : hits) {
                     var key = next(run, "s");
                     var result = new Assistant.Result(key, hit.type(), hit.resource(), cut(hit.title(), 300));
-                    run.keys.put(key, result);
+                    run.keys().put(key, result);
                     shown.add(result);
                     found.add(new AssistantPort.Result(key, hit.type(), result.title(), cut(hit.text(), RESULT_TEXT)));
                 }
             }
             case "follow_relation" -> {
-                var known = argument == null ? null : run.keys.get(argument);
+                var known = argument == null ? null : run.keys().get(argument);
                 if (known == null || "ISSUE".equals(known.kind())) {
                     outcome = "INVALID_ARGUMENT";
                     break;
@@ -74,13 +77,13 @@ final class AssistantToolStep {
                 for (var hit : hits) {
                     var key = next(run, "s");
                     var result = new Assistant.Result(key, hit.type(), hit.resource(), cut(hit.title(), 300));
-                    run.keys.put(key, result);
+                    run.keys().put(key, result);
                     shown.add(result);
                     found.add(new AssistantPort.Result(key, hit.type(), result.title(), cut(hit.text(), RESULT_TEXT)));
                 }
             }
             case "similar_issues" -> {
-                var similar = tools.similar(run.issueId);
+                var similar = tools.similar(run.issueId());
                 if (similar.isEmpty()) {
                     outcome = "NOT_FOUND";
                     stop = "ISSUE_NOT_READABLE";
@@ -90,7 +93,7 @@ final class AssistantToolStep {
                     var key = next(run, "i");
                     var row = item.issue();
                     var result = new Assistant.Result(key, "ISSUE", row.id(), cut(row.title(), 300));
-                    run.keys.put(key, result);
+                    run.keys().put(key, result);
                     shown.add(result);
                     found.add(new AssistantPort.Result(key, "ISSUE", result.title(),
                             "상태: " + row.state() + (row.closeType() == null ? "" : ", 종결: " + row.closeType())
@@ -98,7 +101,7 @@ final class AssistantToolStep {
                 }
             }
             case "open_issue" -> {
-                var known = argument == null ? null : run.keys.get(argument);
+                var known = argument == null ? null : run.keys().get(argument);
                 if (known == null || !"ISSUE".equals(known.kind())) {
                     outcome = "INVALID_ARGUMENT";
                     break;
@@ -115,10 +118,10 @@ final class AssistantToolStep {
             default -> outcome = "INVALID_ARGUMENT";
         }
         if ("OK".equals(outcome) && found.isEmpty()) outcome = "EMPTY";
-        var done = new AssistantPort.Done(run.steps + 1, step.tool(), argument,
+        var done = new AssistantPort.Done(run.steps() + 1, step.tool(), argument,
                 "OK".equals(outcome) || "EMPTY".equals(outcome) || "NOT_FOUND".equals(outcome)
                         || "INVALID_ARGUMENT".equals(outcome) ? outcome : "NOT_FOUND", found);
-        if (stop == null) run.history.add(done);
+        if (stop == null) run.history().add(done);
         return new AssistantUsed(done, shown, stop, millis(started));
     }
 

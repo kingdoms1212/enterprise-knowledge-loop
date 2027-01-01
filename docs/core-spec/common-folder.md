@@ -12,27 +12,30 @@ flowchart LR
     n0["FolderCommandController"]
   end
   subgraph Service["Service"]
-    n1["FolderCommandService"]
+    n1["FolderService"]
   end
   subgraph BLO["BLO"]
-    n2["FolderCommandBlo"]
+    n2["FolderBlo"]
+    n3["FolderCommandBlo"]
   end
   subgraph DAO["DAO"]
-    n3["FolderDao"]
+    n4["FolderDao"]
   end
   subgraph other["다른 영역"]
-    n4["AclDao"]
-    n5["AuthorizationBlo"]
-    n6["CommandBlo"]
-    n7["PolicyRegistrationBlo"]
+    n5["AclDao"]
+    n6["AuthorizationBlo"]
+    n7["CommandBlo"]
+    n8["PolicyRegistrationBlo"]
   end
   n2 --> n4
-  n2 --> n5
-  n2 --> n6
-  n2 --> n3
-  n2 --> n7
+  n3 --> n5
+  n3 --> n6
+  n3 --> n7
+  n3 --> n4
+  n3 --> n8
   n0 --> n1
   n1 --> n2
+  n1 --> n3
 ```
 
 ## 한눈에
@@ -41,7 +44,7 @@ flowchart LR
 |---|---|
 | Controller | 1 |
 | Service | 1 |
-| BLO | 1 |
+| BLO | 2 |
 | DAO | 1 |
 
 ## Controller
@@ -50,7 +53,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/common/folder/controller/FolderCommandController.java`](../../core/src/main/java/com/ekl/common/folder/controller/FolderCommandController.java)
-- 주입받는 것: `FolderCommandService`
+- 주입받는 것: `FolderService`
 - 기본 경로: `/api/v1/document-folders`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -61,19 +64,27 @@ flowchart LR
 
 ## Service
 
-### FolderCommandService / FolderCommandServiceImpl
+### FolderService / FolderServiceImpl
 
 - 계층: Service
-- 원본: [`core/src/main/java/com/ekl/common/folder/service/FolderCommandService.java`](../../core/src/main/java/com/ekl/common/folder/service/FolderCommandService.java)
-- 주입받는 것: `FolderCommandBlo`, `CurrentSession`
+- 원본: [`core/src/main/java/com/ekl/common/folder/service/FolderService.java`](../../core/src/main/java/com/ekl/common/folder/service/FolderService.java)
+- 역할: The folder object's Service: the base reads (BaseService) and the folder's own commands.
+- 주입받는 것: `CurrentSession`, `FolderBlo`, `FolderCommandBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `create(RequestActor, String, FolderChange.Create)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `rename(RequestActor, UUID, FolderChange.Rename)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
-| `archive(RequestActor, UUID)` | void | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
+| `create(RequestActor, String, FolderChange.Create)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `rename(RequestActor, UUID, FolderChange.Rename)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
+| `archive(RequestActor, UUID)` | void | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
 
 ## BLO
+
+### FolderBlo / FolderBloImpl
+
+- 계층: BLO
+- 원본: [`core/src/main/java/com/ekl/common/folder/blo/FolderBlo.java`](../../core/src/main/java/com/ekl/common/folder/blo/FolderBlo.java)
+- 역할: The base reads of FolderSummary rows (the template does them; see BaseBloImpl).
+- 주입받는 것: `FolderDao`, `ResourcePermissions`, `ReadAudit`
 
 ### FolderCommandBlo / FolderCommandBloImpl
 

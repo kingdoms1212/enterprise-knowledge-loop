@@ -18,7 +18,8 @@
 // [S076] 2026-12-28 VOC 처리 도우미 검색 도구: 같은 권한 필터·재확인, 생성 없이
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
-package com.ekl.core.retrieval.blo;
+// [S108] 2027-01-01 질의 단계(BLO)와 모델 호출(flow)이 같이 쓰는 계산이라 모델 패키지로
+package com.ekl.core.retrieval;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -29,26 +30,23 @@ import java.util.Set;
 import java.util.UUID;
 
 import com.ekl.common.acl.SearchFilter;
-import com.ekl.core.retrieval.DevelopmentEmbedding;
 import com.ekl.core.retrieval.DocumentQuery.Hit;
 import com.ekl.core.retrieval.DocumentQuery.Response;
 
-import static com.ekl.core.retrieval.blo.QueryRules.*;
-
 /** Calculations every query phase shares; no state, no database, no model. */
-final class QueryRules {
-    static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
-    static final Set<String> MODES = Set.of("DUMMY", "MODEL");
+public final class QueryRules {
+    public static final List<String> SOURCE_TYPES = List.of("DOCUMENT", "KNOWLEDGE_VERSION");
+    public static final Set<String> MODES = Set.of("DUMMY", "MODEL");
     /** The answer prompt when a pipeline version names none. */
-    static final String PROMPT_VERSION = "content-search-v1";
-    static final int TOKEN_BUDGET = 512;
+    public static final String PROMPT_VERSION = "content-search-v1";
+    public static final int TOKEN_BUDGET = 512;
     /** Graph candidates added to the 20 search candidates before rerank. */
-    static final int GRAPH_LIMIT = 6;
+    public static final int GRAPH_LIMIT = 6;
 
     private QueryRules() {
     }
 
-    static String contextText(Hit hit, boolean withPath) {
+    public static String contextText(Hit hit, boolean withPath) {
         var path = hit.path();
         if (!withPath || path == null) return hit.text();
         var line = new StringBuilder("연결: '").append(path.seedTitle()).append("'에 나온 ").append(path.viaName());
@@ -63,14 +61,14 @@ final class QueryRules {
             Map.of("CAUSED_BY", "원인", "RESOLVED_BY", "조치", "AFFECTS", "영향");
 
     /** Development fallback: how many question words a chunk contains. */
-    static List<Hit> ruleRerank(String question, List<Hit> candidates, int limit) {
+    public static List<Hit> ruleRerank(String question, List<Hit> candidates, int limit) {
         return diversify(candidates.stream().sorted(Comparator.comparingDouble(
                 (Hit hit) -> DevelopmentEmbedding.tokenCoverage(question, hit.text())).reversed()
                 .thenComparing(Comparator.comparingDouble(Hit::rank).reversed()).thenComparing(Hit::chunk)).toList(), limit);
     }
 
     /** At most two chunks per document, so one long document cannot fill the whole context. */
-    static List<Hit> diversify(List<Hit> ranked, int limit) {
+    public static List<Hit> diversify(List<Hit> ranked, int limit) {
         var counts = new HashMap<UUID, Integer>();
         var selected = new ArrayList<Hit>();
         for (var hit : ranked) {
@@ -80,11 +78,11 @@ final class QueryRules {
         return selected;
     }
 
-    static Response response(UUID id, String status, String reason) {
+    public static Response response(UUID id, String status, String reason) {
         return new Response(id, status, reason, true, null, null, List.of());
     }
 
-    static Response failed(UUID id, String failure) {
+    public static Response failed(UUID id, String failure) {
         return switch (failure == null ? "" : failure) {
             case "AI_INVALID_RESPONSE" -> response(id, "CITATION_FAILED", "OUTPUT_BLOCKED");
             case "AI_TIMEOUT" -> response(id, "TIMEOUT", "TIMEOUT");

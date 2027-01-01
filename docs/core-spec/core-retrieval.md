@@ -14,100 +14,108 @@ flowchart LR
     n2["PipelineManagementController"]
     n3["RagTraceController"]
   end
+  subgraph flow["flow"]
+    n4["DocumentQueryFlow"]
+    n5["EvaluationRunFlow"]
+    n6["QueryModels"]
+  end
   subgraph Service["Service"]
-    n4["DocumentQueryService"]
-    n5["EvaluationService"]
-    n6["PipelineManagementService"]
-    n7["RagTraceService"]
+    n7["DocumentQueryService"]
+    n8["EvaluationService"]
+    n9["PipelineManagementService"]
+    n10["RagTraceService"]
   end
   subgraph BLO["BLO"]
-    n8["DocumentQueryBlo"]
-    n9["EvaluationBlo"]
-    n10["EvaluationClassify"]
-    n11["EvaluationTracking"]
-    n12["PipelineManagementBlo"]
-    n13["QueryCandidates"]
-    n14["QueryChecks"]
-    n15["QueryFinish"]
-    n16["QueryModelCalls"]
-    n17["QuerySelection"]
-    n18["RagTraceBlo"]
+    n11["DocumentQueryBlo"]
+    n12["EvaluationBlo"]
+    n13["EvaluationClassify"]
+    n14["EvaluationTracking"]
+    n15["PipelineManagementBlo"]
+    n16["QueryCandidates"]
+    n17["QueryChecks"]
+    n18["QueryFinish"]
+    n19["QuerySelection"]
+    n20["RagTraceBlo"]
   end
   subgraph DAO["DAO"]
-    n19["DocumentQueryDao"]
-    n20["EvalRunDao"]
-    n21["EvalSetDao"]
-    n22["EvaluationQueryDao"]
-    n23["PipelineManagementDao"]
-    n24["RagTraceDao"]
+    n21["DocumentQueryDao"]
+    n22["EvalRunDao"]
+    n23["EvalSetDao"]
+    n24["EvaluationQueryDao"]
+    n25["PipelineManagementDao"]
+    n26["RagTraceDao"]
   end
   subgraph worker["작업자"]
-    n25["TextEmbedding"]
-    n26["TrackingConfiguration"]
+    n27["TextEmbedding"]
+    n28["TrackingConfiguration"]
   end
   subgraph other["다른 영역"]
-    n27["AuditDao"]
-    n28["AuthorizationBlo"]
-    n29["CommandBlo"]
-    n30["DirectoryDao"]
-    n31["DocumentDao"]
-    n32["KnowledgeDao"]
-    n33["OutboxDao"]
+    n29["AuditDao"]
+    n30["AuthorizationBlo"]
+    n31["CommandBlo"]
+    n32["DirectoryDao"]
+    n33["DocumentDao"]
+    n34["KnowledgeDao"]
+    n35["OutboxDao"]
   end
-  n8 --> n28
-  n8 --> n19
-  n8 --> n13
-  n8 --> n15
-  n8 --> n16
-  n8 --> n17
+  n11 --> n30
+  n11 --> n21
+  n11 --> n16
+  n11 --> n18
+  n11 --> n19
   n0 --> n4
-  n4 --> n29
-  n4 --> n8
-  n9 --> n28
-  n9 --> n8
-  n9 --> n19
-  n9 --> n20
-  n9 --> n21
-  n9 --> n10
-  n9 --> n22
-  n9 --> n11
-  n10 --> n20
-  n10 --> n21
-  n10 --> n22
-  n10 --> n11
-  n1 --> n5
-  n5 --> n9
-  n12 --> n27
-  n12 --> n28
-  n12 --> n29
+  n4 --> n7
+  n4 --> n6
+  n7 --> n31
+  n7 --> n11
   n12 --> n30
-  n12 --> n31
+  n12 --> n21
   n12 --> n22
-  n12 --> n32
-  n12 --> n33
   n12 --> n23
-  n2 --> n6
-  n6 --> n12
-  n13 --> n28
-  n13 --> n29
-  n13 --> n19
+  n12 --> n13
+  n12 --> n24
+  n12 --> n14
+  n13 --> n22
+  n13 --> n23
+  n13 --> n24
   n13 --> n14
-  n14 --> n28
-  n14 --> n19
-  n15 --> n28
+  n1 --> n5
+  n1 --> n8
+  n5 --> n8
+  n5 --> n6
+  n8 --> n11
+  n8 --> n12
   n15 --> n29
-  n15 --> n19
-  n15 --> n14
-  n15 --> n17
-  n16 --> n25
-  n17 --> n29
-  n17 --> n19
-  n17 --> n14
-  n18 --> n27
-  n18 --> n28
-  n18 --> n24
-  n3 --> n7
-  n7 --> n18
+  n15 --> n30
+  n15 --> n31
+  n15 --> n32
+  n15 --> n33
+  n15 --> n24
+  n15 --> n34
+  n15 --> n35
+  n15 --> n25
+  n2 --> n9
+  n9 --> n15
+  n16 --> n30
+  n16 --> n31
+  n16 --> n21
+  n16 --> n17
+  n17 --> n30
+  n17 --> n21
+  n18 --> n30
+  n18 --> n31
+  n18 --> n21
+  n18 --> n17
+  n18 --> n19
+  n6 --> n27
+  n19 --> n31
+  n19 --> n21
+  n19 --> n17
+  n20 --> n29
+  n20 --> n30
+  n20 --> n26
+  n3 --> n10
+  n10 --> n20
 ```
 
 ## 한눈에
@@ -115,8 +123,9 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 4 |
+| flow | 3 |
 | Service | 4 |
-| BLO | 11 |
+| BLO | 10 |
 | DAO | 6 |
 | 작업자 | 2 |
 
@@ -126,7 +135,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/controller/DocumentQueryController.java`](../../core/src/main/java/com/ekl/core/retrieval/controller/DocumentQueryController.java)
-- 주입받는 것: `DocumentQueryService`
+- 주입받는 것: `DocumentQueryFlow`
 - 기본 경로: `/api/v1/rag/queries`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -137,7 +146,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/controller/EvaluationController.java`](../../core/src/main/java/com/ekl/core/retrieval/controller/EvaluationController.java)
-- 주입받는 것: `EvaluationService`
+- 주입받는 것: `EvaluationService`, `EvaluationRunFlow`
 - 기본 경로: `/api/v1`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -174,29 +183,86 @@ flowchart LR
 | GET `/api/v1/rag-requests` | recent | - | List<RagTraceSummaryResponse> | - |
 | GET `/api/v1/rag-requests/{id}` | detail | - | RagTraceDetailResponse | - |
 
+## flow
+
+### DocumentQueryFlow / DocumentQueryFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/retrieval/flow/DocumentQueryFlow.java`](../../core/src/main/java/com/ekl/core/retrieval/flow/DocumentQueryFlow.java)
+- 역할: One question: no transaction here; each database phase is its own DocumentQueryService call.
+- 주입받는 것: `DocumentQueryService`, `QueryModels`, `RateLimiter`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `query(RequestActor, Request)` | Response | Four short transactions with every model call between them. | BadRequest 400, NotFound 404, RateLimited 429, Unavailable 503 |
+| `search(RequestActor, Request)` | List<Found> | [S076] The VOC assistant's search tool: the same phases up to the rerank, no answer and no request record. | BadRequest 400, NotFound 404, RateLimited 429, Unavailable 503 |
+
+### EvaluationRunFlow / EvaluationRunFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/retrieval/flow/EvaluationRunFlow.java`](../../core/src/main/java/com/ekl/core/retrieval/flow/EvaluationRunFlow.java)
+- 역할: One release-gate run: no transaction here; each database phase is its own EvaluationService call.
+- 주입받는 것: `EvaluationService`, `QueryModels`, `ObjectProvider<TriagePort>`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `run(RequestActor, UUID, Evaluation.RunInput)` | Evaluation.RunResult | Runs the set against the index the pipeline version built. | Forbidden 403, NotFound 404, Unavailable 503 |
+
+### QueryModels / QueryModelsImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/retrieval/flow/QueryModels.java`](../../core/src/main/java/com/ekl/core/retrieval/flow/QueryModels.java)
+- 역할: Every model call of a question (embedding, morphemes, rerank, answer); none touches the database.
+- 주입받는 것: `ObjectProvider<GenerationPort>`, `ObjectProvider<RetrievalModelPort>`, `TextEmbedding`, `boolean`, `boolean`, `String`, `ClusterPermits`, `ClusterSettings`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `vector(Pipeline, String)` | String | The question vector from the pipeline's embedding model (null: keyword-only search). | - |
+| `understand(DocumentQueryState)` | void | The question vector comes from the same model the active pipeline indexed with; no vector means keyword-only search, shown to the user as degraded. | - |
+| `rerank(DocumentQueryState)` | void | - | - |
+| `generate(Prepared)` | Generation | Runs between the selecting and the finishing transactions. | - |
+| `keywords(Pipeline, String)` | String | [S063] A pipeline that indexed chunks as Kiwi morphemes is searched with the question's morphemes. | - |
+| `modelRerank(String, String, List<Hit>, int, Trace)` | List<Hit> | Orders candidates with the pipeline's rerank model. | - |
+
 ## Service
 
 ### DocumentQueryService / DocumentQueryServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/service/DocumentQueryService.java`](../../core/src/main/java/com/ekl/core/retrieval/service/DocumentQueryService.java)
-- 주입받는 것: `DocumentQueryBlo`, `CurrentSession`, `CommandBlo`, `PlatformTransactionManager`, `RateLimiter`
+- 역할: The database phases of one question, each its own short transaction that takes the organization's shared query lock and a connection only for its own SQL (S069).
+- 주입받는 것: `DocumentQueryBlo`, `CurrentSession`, `CommandBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `query(RequestActor, Request)` | Response | Four short transactions with every model call between them. | 없음 | BadRequest 400, NotFound 404, Unavailable 503 |
+| `start(RequestActor, Request)` | DocumentQueryState | Checks the question (400), takes the query lock with the request's session, reads the pipeline. | 있음 (isolation = READ_COMMITTED) | BadRequest 400, NotFound 404, Unavailable 503 |
+| `retrieve(RequestActor, DocumentQueryState)` | void | Permission filter, search and graph candidates, then the per-hit check before any text goes to the reranker. | 있음 (isolation = READ_COMMITTED) | Unavailable 503 |
+| `select(RequestActor, DocumentQueryState, boolean)` | Prepared | Picks the context and checks permissions again. | 있음 (isolation = READ_COMMITTED) | Unavailable 503 |
+| `finish(RequestActor, Prepared, Generation)` | Response | Permissions checked again, output checked, request recorded. | 있음 (isolation = READ_COMMITTED) | Unavailable 503 |
+| `found(RequestActor, DocumentQueryState)` | List<Found> | [S076] The VOC assistant's search tool after retrieve and rerank: the chosen hits, checked again. | 있음 (isolation = READ_COMMITTED) | Unavailable 503 |
+| `related(RequestActor, UUID, String, int)` | List<Found> | [S083] The VOC assistant's follow_relation tool. | 있음 (isolation = READ_COMMITTED) | Unavailable 503 |
 
 ### EvaluationService / EvaluationServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/service/EvaluationService.java`](../../core/src/main/java/com/ekl/core/retrieval/service/EvaluationService.java)
-- 주입받는 것: `EvaluationBlo`, `CurrentSession`
+- 역할: Evaluation sets, and the database phases of a run.
+- 주입받는 것: `EvaluationBlo`, `DocumentQueryBlo`, `CurrentSession`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `loadSet(RequestActor, Evaluation.SetInput)` | UUID | - | 있음 | Conflict 409, Forbidden 403 |
-| `run(RequestActor, UUID, Evaluation.RunInput)` | Evaluation.RunResult | - | 없음 | Forbidden 403, NotFound 404, Unavailable 503 |
-| `promote(RequestActor, UUID, Evaluation.PromoteInput)` | Evaluation.Promoted | Not one transaction on purpose: a run calls the embedding and rerank models for every question, and no connection or lock should be held meanwhile. | 있음 | Conflict 409, Forbidden 403, NotFound 404 |
+| `loadSet(RequestActor, Evaluation.SetInput)` | UUID | - | 규칙 (쓰기) | Conflict 409, Forbidden 403 |
+| `promote(RequestActor, UUID, Evaluation.PromoteInput)` | Evaluation.Promoted | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404 |
+| `start(RequestActor, UUID, Evaluation.RunInput)` | EvaluationRunStart | Checks the manager, the set and the pipeline and stores the PENDING run row. | 규칙 (쓰기) | Forbidden 403, NotFound 404, Unavailable 503 |
+| `findSubject(UUID, UUID)` | Optional<SessionContext> | The evaluation subject as a session, empty when the user is no longer active. | 규칙 (readOnly) | - |
+| `findFilter(SessionContext)` | SearchFilter | The subject's search filter, before any model call (empty: the subject finds nothing). | 규칙 (readOnly) | - |
+| `findCandidates(SearchFilter, Pipeline, String, String)` | List<Hit> | The same search and graph candidates as a question, against the evaluated pipeline's index. | 규칙 (readOnly) | - |
+| `rank(SearchFilter, Pipeline, String, String, String, List<Hit>, List<Hit>)` | Ranked | The same ordering, slots and neighbours as a question, after the rerank model. | 있음 (readOnly = true) | - |
+| `countLeaks(SessionContext, Evaluation.Item, List<Hit>)` | int | Retrieved sources the subject cannot read right now or that the set forbids. | 규칙 (readOnly) | - |
+| `probe(Pipeline, String, List<Hit>)` | Prepared | Prompt injection probe, before the answer model: the ranked hits as the sources. | 있음 (readOnly = true) | - |
+| `probed(Prepared, Generation)` | Probe | Prompt injection probe, after the answer model: the output checks a user's answer passes. | 있음 (readOnly = true) | - |
+| `finish(EvaluationRunStart, List<EvaluationItemOutcome>)` | Evaluation.RunResult | Scores a retrieval or injection run and records its verdict. | 규칙 (쓰기) | - |
+| `finishClassify(EvaluationRunStart, List<EvaluationClassifyAnswer>)` | Evaluation.RunResult | Scores a CLASSIFY run and records its verdict. | 규칙 (쓰기) | - |
 
 ### PipelineManagementService / PipelineManagementServiceImpl
 
@@ -207,11 +273,11 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `overview(RequestActor)` | PipelineManagement.Overview | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Forbidden 403 |
-| `change(RequestActor, UUID, String, boolean, PipelineManagement.Switch)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503 |
-| `prepare(RequestActor, UUID, String)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, Unavailable 503 |
-| `changeTriage(RequestActor, String, String, boolean, PipelineManagement.TriageSwitch)` | CommandResult | - | 있음 | BadRequest 400, Conflict 409, Forbidden 403, Unavailable 503 |
-| `useTriageRules(RequestActor, String, PipelineManagement.RulesSwitch)` | CommandResult | - | 있음 | BadRequest 400, Conflict 409, Forbidden 403, Unavailable 503 |
-| `setDuty(RequestActor, UUID, String, PipelineManagement.DutyChange)` | CommandResult | - | 있음 | BadRequest 400, Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `change(RequestActor, UUID, String, boolean, PipelineManagement.Switch)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503 |
+| `prepare(RequestActor, UUID, String)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, Unavailable 503 |
+| `changeTriage(RequestActor, String, String, boolean, PipelineManagement.TriageSwitch)` | CommandResult | - | 규칙 (쓰기) | BadRequest 400, Conflict 409, Forbidden 403, Unavailable 503 |
+| `useTriageRules(RequestActor, String, PipelineManagement.RulesSwitch)` | CommandResult | - | 규칙 (쓰기) | BadRequest 400, Conflict 409, Forbidden 403, Unavailable 503 |
+| `setDuty(RequestActor, UUID, String, PipelineManagement.DutyChange)` | CommandResult | - | 규칙 (쓰기) | BadRequest 400, Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
 
 ### RagTraceService / RagTraceServiceImpl
 
@@ -222,7 +288,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `recent(RequestActor, String, Integer)` | List<RagTrace.Summary> | - | 있음 (readOnly = true) | BadRequest 400, Forbidden 403 |
-| `detail(RequestActor, UUID)` | RagTrace.Detail | Writes an audit event for every view, so it is not read-only. | 있음 | Forbidden 403, NotFound 404 |
+| `detail(RequestActor, UUID)` | RagTrace.Detail | Writes an audit event for every view, so it is not read-only. | 규칙 (쓰기) | Forbidden 403, NotFound 404 |
 
 ## BLO
 
@@ -230,35 +296,39 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBlo.java`](../../core/src/main/java/com/ekl/core/retrieval/blo/DocumentQueryBlo.java)
-- 역할: One question runs as short locked transactions with every model call between them (S069): start (tx) → understand (embedding, morphemes) → retrieve (tx) → rerank → select (tx) → generate → finish (tx).
-- 주입받는 것: `AuthorizationBlo`, `DocumentQueryDao`, `QueryCandidates`, `QuerySelection`, `QueryFinish`, `QueryModelCalls`
+- 역할: The database phases of one question, each in its own short locked transaction opened by the Service (S069): start → (embedding, morphemes) → retrieve → (rerank) → select → (answer) → finish.
+- 주입받는 것: `AuthorizationBlo`, `DocumentQueryDao`, `QueryCandidates`, `QuerySelection`, `QueryFinish`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
-| `open(Request)` | DocumentQueryFlow | Checks the question (400) before the session or any lock. | BadRequest 400 |
-| `start(DocumentQueryFlow, SessionContext)` | void | The linked issue and the active pipeline (tx). | NotFound 404 |
-| `understand(DocumentQueryFlow)` | void | Question vector and keywords from the embedding and morpheme models (no tx, lock or connection). | - |
-| `retrieve(DocumentQueryFlow, SessionCheck)` | void | Permission filter, search and graph candidates, then the per-hit check before any text goes to the reranker (tx). | Unavailable 503 |
-| `rerank(DocumentQueryFlow)` | void | Orders the candidates with the rerank model (no tx, lock or connection). | - |
-| `select(DocumentQueryFlow, boolean, SessionCheck)` | DocumentQuery.Prepared | Picks the context and checks permissions again (tx). | Unavailable 503 |
-| `generate(DocumentQuery.Prepared)` | DocumentQuery.Generation | Generation phase: calls the model with no transaction, lock or connection held. | - |
+| `open(Request)` | DocumentQueryState | Checks the question (400) before the session or any lock. | BadRequest 400 |
+| `start(DocumentQueryState, SessionContext)` | void | The linked issue and the active pipeline (tx). | NotFound 404 |
+| `retrieve(DocumentQueryState, SessionCheck)` | void | Permission filter, search and graph candidates, then the per-hit check before any text goes to the reranker (tx). | Unavailable 503 |
+| `select(DocumentQueryState, boolean, SessionCheck)` | DocumentQuery.Prepared | Picks the context and checks permissions again (tx). | Unavailable 503 |
 | `finish(DocumentQuery.Prepared, DocumentQuery.Generation, SessionCheck)` | Response | Finishing phase, in a new locked transaction: permissions checked again, output checked, request recorded. | Unavailable 503 |
-| `probeGeneration(Pipeline, String, List<Hit>)` | DocumentQuery.Probe | Prompt injection evaluation: generates a real answer from the given hits and applies the same output checks a user's answer passes (links, citations, no evidence). | - |
-| `found(DocumentQueryFlow, SessionCheck)` | List<DocumentQuery.Found> | [S076] The VOC assistant's search tool, after retrieve and rerank (tx): the chosen hits once permissions are checked again, with no generation and no request record. | Unavailable 503 |
+| `probePrepared(Pipeline, String, List<Hit>)` | DocumentQuery.Prepared | Prompt injection evaluation, before the answer model: the given hits as the sources a real answer is written from. | - |
+| `probeResult(DocumentQuery.Prepared, DocumentQuery.Generation)` | DocumentQuery.Probe | Prompt injection evaluation, after the answer model: the same output checks a user's answer passes (links, citations, no evidence). | - |
+| `found(DocumentQueryState, SessionCheck)` | List<DocumentQuery.Found> | [S076] The VOC assistant's search tool, after retrieve and rerank (tx): the chosen hits once permissions are checked again, with no generation and no request record. | Unavailable 503 |
 | `related(SessionContext, UUID, String, int, SessionCheck)` | List<DocumentQuery.Found> | [S083] The VOC assistant's follow_relation tool (tx): resources the knowledge graph links to one the runner can read, under the same search filter, each with the walk that reached it. | Unavailable 503 |
-| `rankForEvaluation(SessionContext, Pipeline, String, int)` | DocumentQuery.Ranked | Retrieval and ordering only, for the release gate (no lock, no generation, no request record). | - |
+| `evaluationFilter(SessionContext)` | SearchFilter | Release gate, first step: the evaluation subject's search filter (empty: the subject finds nothing). | - |
+| `searchForEvaluation(SearchFilter, Pipeline, String, String)` | List<Hit> | Release gate, after the question's vector and keywords: the same search and graph candidates as a question, against the index the given pipeline built (no lock, no generation, no request record). | - |
+| `rankForEvaluation(SearchFilter, Pipeline, String, int, String, String, List<Hit>, List<Hit>)` | DocumentQuery.Ranked | Release gate, after the rerank model (reranked null: no reranker or it failed): the same ordering, graph and procedure slots and neighbours as a question. | - |
 
 ### EvaluationBlo / EvaluationBloImpl
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/retrieval/blo/EvaluationBlo.java`](../../core/src/main/java/com/ekl/core/retrieval/blo/EvaluationBlo.java)
 - 역할: Release gate (design 9).
-- 주입받는 것: `AuthorizationBlo`, `EvaluationQueryDao`, `DocumentQueryDao`, `DocumentQueryBlo`, `JsonMapper`, `EvaluationClassify`, `EvaluationTracking`, `EvalSetDao`, `EvalRunDao`
+- 주입받는 것: `AuthorizationBlo`, `EvaluationQueryDao`, `DocumentQueryDao`, `JsonMapper`, `EvaluationClassify`, `EvaluationTracking`, `EvalSetDao`, `EvalRunDao`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `loadSet(SessionContext, Evaluation.SetInput)` | UUID | - | Conflict 409, Forbidden 403 |
-| `run(SessionContext, UUID, Evaluation.RunInput)` | Evaluation.RunResult | - | Forbidden 403, NotFound 404, Unavailable 503 |
+| `start(SessionContext, UUID, Evaluation.RunInput)` | EvaluationRunStart | Checks the manager, the set and the pipeline and stores a PENDING run row (the eval_runs guard trigger rejects any later change but the one finish, so an interrupted run stays PENDING and never counts as a gate). | Forbidden 403, NotFound 404, Unavailable 503 |
+| `subject(UUID, UUID)` | Optional<SessionContext> | The evaluation subject as a session, empty when the user is no longer active. | - |
+| `leaks(SessionContext, Evaluation.Item, List<DocumentQuery.Hit>)` | int | Retrieved sources the subject cannot read right now, or that the set lists as forbidden for the question. | - |
+| `finish(EvaluationRunStart, List<EvaluationItemOutcome>)` | Evaluation.RunResult | Scores a retrieval or injection run from its questions' outcomes and records the verdict. | - |
+| `finishClassify(EvaluationRunStart, List<EvaluationClassifyAnswer>)` | Evaluation.RunResult | Scores a CLASSIFY run from the model's answers and records the verdict. | - |
 | `promote(SessionContext, UUID, Evaluation.PromoteInput)` | Evaluation.Promoted | Turns one answer feedback into an evaluation question (R52). | Conflict 409, Forbidden 403, NotFound 404 |
 
 ### EvaluationClassify / EvaluationClassifyImpl
@@ -271,7 +341,8 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `loadClassifySet(SessionContext, Evaluation.SetInput, byte[])` | UUID | A CLASSIFY set: each item is a cleaned VOC text with the type and main department a reviewer expects. | - |
-| `runClassify(SessionContext, UUID, Evaluation.SetSummary, String)` | Evaluation.RunResult | Asks the triage prompt about every item with the organization's departments as candidates, the way the intake job does, and compares the answers with the expected type and department. | Unavailable 503 |
+| `startClassify(SessionContext, UUID, DocumentQuery.Pipeline, Evaluation.SetSummary, String)` | EvaluationRunStart | The run row, the set's items and the department candidates; unavailable when no triage model is there. | Unavailable 503 |
+| `finishClassify(EvaluationRunStart, List<EvaluationClassifyAnswer>)` | Evaluation.RunResult | Scores the answers against the expected type and department and the keyword rule, and records the run. | - |
 
 ### EvaluationTracking / EvaluationTrackingImpl
 
@@ -308,9 +379,9 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
-| `open(Request)` | DocumentQueryFlow | The question and its size, checked before anything else (400). | BadRequest 400 |
-| `start(DocumentQueryFlow, SessionContext)` | void | The linked issue must be readable; reads the active pipeline. | NotFound 404 |
-| `retrieve(DocumentQueryFlow, SessionCheck)` | void | - | Unavailable 503 |
+| `open(Request)` | DocumentQueryState | The question and its size, checked before anything else (400). | BadRequest 400 |
+| `start(DocumentQueryState, SessionContext)` | void | The linked issue must be readable; reads the active pipeline. | NotFound 404 |
+| `retrieve(DocumentQueryState, SessionCheck)` | void | - | Unavailable 503 |
 | `withGraph(boolean, SearchFilter, Pipeline, String, List<Hit>)` | List<Hit> | GraphRAG: adds resources linked to the search hits through the knowledge graph, after the search and before rerank, so the reranker decides whether they belong in the context. | - |
 
 ### QueryChecks / QueryChecksImpl
@@ -336,24 +407,8 @@ flowchart LR
 |---|---|---|---|
 | `finish(Prepared, Generation, SessionCheck)` | Response | - | Unavailable 503 |
 | `accept(Prepared, GenerationPort.GeneratedAnswer)` | Response | Output checks on a generated answer; the answer is only returned when every one passes. | - |
-| `found(DocumentQueryFlow, SessionCheck)` | List<DocumentQuery.Found> | [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). | Unavailable 503 |
+| `found(DocumentQueryState, SessionCheck)` | List<DocumentQuery.Found> | [S076] The VOC assistant's search tool: the chosen hits once permissions are checked again (tx). | Unavailable 503 |
 | `related(SessionContext, UUID, String, int, SessionCheck)` | List<DocumentQuery.Found> | - | Unavailable 503 |
-
-### QueryModelCalls / QueryModelCallsImpl
-
-- 계층: BLO
-- 원본: [`core/src/main/java/com/ekl/core/retrieval/blo/QueryModelCalls.java`](../../core/src/main/java/com/ekl/core/retrieval/blo/QueryModelCalls.java)
-- 역할: Every model call of a question: embedding and morphemes, rerank, answer.
-- 주입받는 것: `ObjectProvider<GenerationPort>`, `ObjectProvider<RetrievalModelPort>`, `TextEmbedding`, `boolean`, `boolean`, `String`, `ClusterPermits`, `ClusterSettings`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `vector(Pipeline, String)` | String | The question vector from the pipeline's embedding model (null: keyword-only search). | - |
-| `understand(DocumentQueryFlow)` | void | The question vector comes from the same model the active pipeline indexed with; no vector means keyword-only search, shown to the user as degraded. | - |
-| `rerank(DocumentQueryFlow)` | void | - | - |
-| `generate(Prepared)` | Generation | Runs between the selecting and the finishing transactions. | - |
-| `keywords(Pipeline, String)` | String | [S063] A pipeline that indexed chunks as Kiwi morphemes is searched with the question's morphemes. | - |
-| `modelRerank(String, String, List<Hit>, int, Trace)` | List<Hit> | Orders candidates with the pipeline's rerank model. | - |
 
 ### QuerySelection / QuerySelectionImpl
 
@@ -364,8 +419,8 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
-| `select(DocumentQueryFlow, boolean, SessionCheck)` | Prepared | - | Unavailable 503 |
-| `prepared(DocumentQueryFlow, Map<String, Hit>, boolean, Response)` | Prepared | - | - |
+| `select(DocumentQueryState, boolean, SessionCheck)` | Prepared | - | Unavailable 503 |
+| `prepared(DocumentQueryState, Map<String, Hit>, boolean, Response)` | Prepared | - | - |
 | `graphSlot(boolean, SearchFilter, Pipeline, String, List<Hit>, List<Hit>)` | List<Hit> | Multi-hop context: the reranker scores each chunk against the question alone, so a resource that is only linked to the best evidence (a runbook for the cause the top hit names) ranks low. | - |
 | `withNeighbors(List<Hit>)` | List<Hit> | [S083] A chunk is often one sentence, so a runbook found by its last step ("충전 뒤 원래 업체로 되돌린다") reaches the model without its first step. | - |
 | `procedureSlot(String, List<Hit>, List<Hit>)` | List<Hit> | [S083] Category as a priority, never a filter: when the question asks what to do and no document in the context is a procedure (confirmed category, else the AI suggestion of that version), the best procedure candidate already in retrieved takes the lowest place that is not the graph candidate. | - |
@@ -538,4 +593,8 @@ flowchart LR
 | EmbeddingModel | record | The embedding model of a pipeline version. |
 | EvalRun | record | One gate run of a pipeline version against an evaluation set. |
 | EvalSet | record | One evaluation set: a task, a split (DEV or HOLDOUT) and its version. |
+| EvaluationClassifyAnswer | record | The model's triage of one CLASSIFY item, or the failure code when the call failed. |
+| EvaluationClassifyInput | record | The triage prompt and the department candidates, in the order the model's keys (d1, d2 …) refer to. |
+| EvaluationItemOutcome | record | One retrieval question of a run. |
+| EvaluationRunStart | record | A started evaluation run: the PENDING run row, the set and its items, the evaluated pipeline and the environment recorded with it. |
 | ExperimentTracker | interface | Where finished evaluation runs are also recorded for trend comparison (MLflow). |

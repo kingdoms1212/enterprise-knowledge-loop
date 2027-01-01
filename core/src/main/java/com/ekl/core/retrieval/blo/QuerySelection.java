@@ -19,8 +19,10 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별로 나눔(후보 찾기·문맥 고르기·마무리·모델 호출·공통 계산), 동작 같음
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 flow 분리·Service 경계 트랜잭션에 맞춤
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.util.List;
 import java.util.Map;
 
@@ -32,9 +34,9 @@ import com.ekl.core.retrieval.DocumentQuery.Response;
 import com.ekl.framework.session.SessionCheck;
 
 interface QuerySelection {
-    Prepared select(DocumentQueryFlow flow, boolean retry, SessionCheck recheck);
+    Prepared select(DocumentQueryState state, boolean retry, SessionCheck recheck);
 
-    Prepared prepared(DocumentQueryFlow flow, Map<String, Hit> sent, boolean degraded, Response early);
+    Prepared prepared(DocumentQueryState state, Map<String, Hit> sent, boolean degraded, Response early);
 
     /**
      * Multi-hop context: the reranker scores each chunk against the question alone, so a resource that is only linked

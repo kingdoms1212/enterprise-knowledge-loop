@@ -7,6 +7,7 @@
 // [S091] 2026-12-30 표 소유: DAO 종류(BaseDao·AppendOnlyDao·QueryDao), 행 레코드(T)는 도메인 패키지의 top-level 하나, T를 실제로 씀
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
 // [S107] 2027-01-01 상속은 framework Base 템플릿(BaseServiceImpl·BaseCrudServiceImpl·BaseBloImpl·BaseCrudBloImpl)만 허용, 업무 클래스끼리는 금지
+// [S108] 2027-01-01 TransactionTemplate 단계 Service 규칙 대신: Service는 선언적 트랜잭션만(TransactionTemplate·트랜잭션 관리자 직접 사용 금지)
 package com.ekl.architecture;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -305,23 +306,21 @@ class LayerRulesTest {
     }
 
     /**
-     * Short-transaction Services (TransactionTemplate per phase, model calls between phases with no transaction):
-     * an @Transactional on the class or a method would make the phases join one outer transaction that holds the
-     * database connection during model calls (2026-12-26).
+     * [S108] Services open their transactions declaratively (the boundary rule or their own @Transactional), never with
+     * TransactionTemplate or the transaction manager; work that must run with no transaction is a flow.
      */
     @Test
-    void shortTransactionServicesHaveNoDeclarativeTransaction() {
+    void servicesOpenTransactionsDeclaratively() {
         var found = new TreeSet<String>();
         for (var type : classes) {
             if (!inLayer(type, "service")) continue;
-            boolean template = type.getDirectDependenciesFromSelf().stream().anyMatch(dependency ->
-                    dependency.getTargetClass().getName().equals("org.springframework.transaction.support.TransactionTemplate"));
-            if (!template) continue;
-            if (type.isAnnotatedWith("org.springframework.transaction.annotation.Transactional")
-                    || type.getMethods().stream().anyMatch(method ->
-                    method.isAnnotatedWith("org.springframework.transaction.annotation.Transactional"))) {
-                found.add(outer(type) + " @Transactional with TransactionTemplate");
-            }
+            type.getDirectDependenciesFromSelf().forEach(dependency -> {
+                var target = dependency.getTargetClass().getName();
+                if (target.startsWith("org.springframework.transaction.support.TransactionTemplate")
+                        || target.equals("org.springframework.transaction.PlatformTransactionManager")) {
+                    found.add(outer(type) + " -> " + dependency.getTargetClass().getSimpleName());
+                }
+            });
         }
         check("short-transaction", found);
     }

@@ -1,13 +1,14 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S001] 2026-11-25 서버 코드 (core) 1차 구현
 // [S100] 2027-01-01 예외 기록의 주 위치: 업무 예외는 WARN 한 줄(코드만, 스택 없음), 예상 밖 예외는 ERROR와 스택 한 번, 줄마다 request_id
+// [S108] 2027-01-01 트랜잭션과 같은 경계(ServiceBoundary: Service 인터페이스 메서드)에 트랜잭션 없는 flow 메서드를 더함
 package com.ekl.framework.logging;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.concurrent.TimeUnit;
 
 import com.ekl.framework.exception.BusinessException;
+import com.ekl.framework.service.ServiceBoundary;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -20,8 +21,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.Ordered;
-import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.stereotype.Service;
 
 @Configuration(proxyBeanMethods = false)
 class ServiceLoggingConfiguration {
@@ -33,11 +32,11 @@ class ServiceLoggingConfiguration {
         var pointcut = new StaticMethodMatcherPointcut() {
             @Override
             public boolean matches(Method method, Class<?> targetClass) {
-                return Modifier.isPublic(method.getModifiers()) && method.getDeclaringClass() != Object.class;
+                return ServiceBoundary.isServiceMethod(method, targetClass)
+                        || ServiceBoundary.isFlowMethod(method, targetClass);
             }
         };
-        pointcut.setClassFilter(type -> type.getPackageName().startsWith("com.ekl.")
-                && AnnotatedElementUtils.hasAnnotation(type, Service.class));
+        pointcut.setClassFilter(type -> ServiceBoundary.isService(type) || ServiceBoundary.isFlow(type));
 
         MethodInterceptor interceptor = invocation -> {
             var service = invocation.getThis().getClass().getSimpleName();

@@ -2,6 +2,7 @@
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S066] 2026-12-20 세션과 세션 문맥을 DB에서 Redis로 이전
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.common.organization.service;
 
 import java.util.List;
@@ -38,25 +39,21 @@ class DepartmentSuccessionServiceImpl implements DepartmentSuccessionService {
     }
 
     @Override
-    @Transactional
     public CommandResult create(RequestActor actor, String key, DepartmentSuccession.Create input) {
         return blo.create(sessions.current(actor), key, input);
     }
 
     @Override
-    @Transactional
     public DepartmentSuccession.Event preview(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
         return blo.preview(sessions.current(actor), id, input);
     }
 
     @Override
-    @Transactional
     public DepartmentSuccession.Event approve(RequestActor actor, UUID id, DepartmentSuccession.Approval input) {
         return blo.approve(sessions.current(actor), id, input);
     }
 
     @Override
-    @Transactional
     public DepartmentSuccession.Event apply(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
         var applied = blo.apply(sessions.current(actor), id, input);
         // The source department is closed: its people's sessions (in Redis) are checked again on their next request.
@@ -71,7 +68,6 @@ class DepartmentSuccessionServiceImpl implements DepartmentSuccessionService {
     }
 
     @Override
-    @Transactional
     public DepartmentSuccession.Event cancel(RequestActor actor, UUID id, DepartmentSuccession.Change input) {
         return blo.cancel(sessions.current(actor), id, input);
     }

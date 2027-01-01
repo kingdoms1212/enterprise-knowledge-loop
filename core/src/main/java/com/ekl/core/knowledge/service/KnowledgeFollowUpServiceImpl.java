@@ -2,6 +2,7 @@
 // [S020] 2026-11-29 지식화 후보 감지와 지식 재검토 기한
 // [S031] 2026-11-30 보완 필요 피드백 지식화 후보와 지식 개정 초안
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.knowledge.service;
 
 import java.util.List;
@@ -27,7 +28,6 @@ class KnowledgeFollowUpServiceImpl implements KnowledgeFollowUpService {
     }
 
     @Override
-    @Transactional
     public int detect() {
         return blo.detect();
     }
@@ -39,13 +39,11 @@ class KnowledgeFollowUpServiceImpl implements KnowledgeFollowUpService {
     }
 
     @Override
-    @Transactional
     public KnowledgeFollowUp.Promoted promote(RequestActor actor, UUID id, KnowledgeFollowUp.Promote input) {
         return blo.promote(sessions.current(actor), id, input);
     }
 
     @Override
-    @Transactional
     public CommandResult dismiss(RequestActor actor, UUID id, KnowledgeFollowUp.Dismiss input) {
         return blo.dismiss(sessions.current(actor), id, input);
     }
@@ -57,7 +55,6 @@ class KnowledgeFollowUpServiceImpl implements KnowledgeFollowUpService {
     }
 
     @Override
-    @Transactional
     public CommandResult completeReview(RequestActor actor, UUID knowledge, UUID version,
                                         KnowledgeFollowUp.ReviewComplete input) {
         return blo.completeReview(sessions.current(actor), knowledge, version, input);

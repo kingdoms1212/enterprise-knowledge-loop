@@ -1,6 +1,7 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S006] 2026-11-29 VOC·Case 지식화 및 운영·하이브리드 검색 구현
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.job.service;
 
 import java.util.UUID;
@@ -43,7 +44,6 @@ class JobOperationsServiceImpl implements JobOperationsService {
     }
 
     @Override
-    @Transactional
     public CommandResult retry(RequestActor actor, UUID id, String key, JobOperations.Retry request) {
         return blo.retry(sessions.current(actor), id, key, request);
     }

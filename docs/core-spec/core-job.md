@@ -11,83 +11,88 @@ flowchart LR
   subgraph Controller["Controller"]
     n0["JobOperationsController"]
   end
+  subgraph flow["flow"]
+    n1["GraphExtractionFlow"]
+    n2["KeywordTokenFlow"]
+    n3["VectorBackfillFlow"]
+  end
   subgraph Service["Service"]
-    n1["DocumentIndexService"]
-    n2["DocumentParseJobService"]
-    n3["GraphExtractionService"]
-    n4["JobOperationsService"]
-    n5["KeywordTokenService"]
-    n6["VectorBackfillService"]
+    n4["DocumentIndexService"]
+    n5["DocumentParseJobService"]
+    n6["GraphExtractionService"]
+    n7["JobOperationsService"]
+    n8["KeywordTokenService"]
+    n9["VectorBackfillService"]
   end
   subgraph BLO["BLO"]
-    n7["DocumentIndexBlo"]
-    n8["DocumentIndexJobBlo"]
-    n9["DocumentParseJobBlo"]
-    n10["GraphExtractionBlo"]
-    n11["JobOperationsBlo"]
-    n12["KeywordTokenBlo"]
-    n13["VectorBackfillBlo"]
+    n10["DocumentIndexBlo"]
+    n11["DocumentIndexJobBlo"]
+    n12["DocumentParseJobBlo"]
+    n13["GraphExtractionBlo"]
+    n14["JobOperationsBlo"]
+    n15["KeywordTokenBlo"]
+    n16["VectorBackfillBlo"]
   end
   subgraph DAO["DAO"]
-    n14["DocumentIndexDao"]
-    n15["DocumentParseJobDao"]
-    n16["GraphExtractionDao"]
-    n17["JobOperationsDao"]
+    n17["DocumentIndexDao"]
+    n18["DocumentParseJobDao"]
+    n19["GraphExtractionDao"]
+    n20["JobOperationsDao"]
   end
   subgraph worker["작업자"]
-    n18["DocumentCategoryScheduler"]
-    n19["DocumentIndexScheduler"]
-    n20["DocumentParseScheduler"]
-    n21["DocumentParseWorker"]
-    n22["GraphExtractionScheduler"]
-    n23["KeywordTokenScheduler"]
-    n24["VectorBackfillScheduler"]
+    n21["DocumentIndexScheduler"]
+    n22["DocumentParseScheduler"]
+    n23["DocumentParseWorker"]
+    n24["GraphExtractionScheduler"]
+    n25["KeywordTokenScheduler"]
+    n26["VectorBackfillScheduler"]
   end
   subgraph other["다른 영역"]
-    n25["AuditDao"]
-    n26["AuthorizationBlo"]
-    n27["CommandBlo"]
-    n28["DocumentCategoryService"]
-    n29["DocumentDao"]
-    n30["IssueDao"]
-    n31["KnowledgeDao"]
-    n32["OutboxDao"]
+    n27["AuditDao"]
+    n28["AuthorizationBlo"]
+    n29["CommandBlo"]
+    n30["DocumentDao"]
+    n31["IssueDao"]
+    n32["KnowledgeDao"]
+    n33["OutboxDao"]
   end
-  n18 --> n28
-  n7 --> n29
-  n7 --> n14
-  n7 --> n31
-  n8 --> n27
-  n8 --> n7
-  n8 --> n14
-  n8 --> n31
-  n8 --> n32
-  n19 --> n1
-  n1 --> n8
-  n9 --> n29
-  n9 --> n15
-  n9 --> n32
-  n2 --> n9
-  n20 --> n21
-  n21 --> n2
-  n10 --> n16
-  n22 --> n3
-  n3 --> n10
-  n11 --> n25
-  n11 --> n26
-  n11 --> n27
+  n10 --> n30
+  n10 --> n17
+  n10 --> n32
   n11 --> n29
-  n11 --> n30
+  n11 --> n10
   n11 --> n17
   n11 --> n32
-  n0 --> n4
+  n11 --> n33
+  n21 --> n4
   n4 --> n11
-  n12 --> n14
-  n23 --> n5
+  n12 --> n30
+  n12 --> n18
+  n12 --> n33
   n5 --> n12
-  n13 --> n14
-  n24 --> n6
+  n22 --> n23
+  n23 --> n5
+  n13 --> n19
+  n1 --> n6
+  n24 --> n1
   n6 --> n13
+  n14 --> n27
+  n14 --> n28
+  n14 --> n29
+  n14 --> n30
+  n14 --> n31
+  n14 --> n20
+  n14 --> n33
+  n0 --> n7
+  n7 --> n14
+  n15 --> n17
+  n2 --> n8
+  n25 --> n2
+  n8 --> n15
+  n16 --> n17
+  n3 --> n9
+  n26 --> n3
+  n9 --> n16
 ```
 
 ## 한눈에
@@ -95,10 +100,11 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 1 |
+| flow | 3 |
 | Service | 6 |
 | BLO | 7 |
 | DAO | 4 |
-| 작업자 | 7 |
+| 작업자 | 6 |
 
 ## Controller
 
@@ -116,6 +122,44 @@ flowchart LR
 | GET `/api/v1/jobs/{id}` | job | - | JobOperationsJobResponse | - |
 | POST `/api/v1/jobs/{id}/retry` | retry | JobOperationsRetryRequest | Map<String, UUID> | - |
 
+## flow
+
+### GraphExtractionFlow / GraphExtractionFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/job/flow/GraphExtractionFlow.java`](../../core/src/main/java/com/ekl/core/job/flow/GraphExtractionFlow.java)
+- 역할: The graph extraction of one revision: no transaction here; each database step is its own Service call.
+- 주입받는 것: `GraphExtractionService`, `ObjectProvider<GraphExtractionPort>`, `ClusterMarks`, `ClusterPermits`, `ClusterSettings`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `runNext()` | boolean | Takes the next revision no server works on, extracts and stores its graph. | - |
+| `extract(GraphExtractionJob)` | ExtractedGraph | The model step alone (no database): the extraction model reads the job's text. | - |
+
+### KeywordTokenFlow / KeywordTokenFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/job/flow/KeywordTokenFlow.java`](../../core/src/main/java/com/ekl/core/job/flow/KeywordTokenFlow.java)
+- 역할: The keyword tokens of one revision: no transaction here; each database step is its own Service call.
+- 주입받는 것: `KeywordTokenService`, `ObjectProvider<RetrievalModelPort>`, `ClusterMarks`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `runNext()` | boolean | Takes the next revision no server works on, tokenizes and stores it. | - |
+| `tokenize(PendingTokens)` | Map<UUID, String> | The model step alone (no database): the morpheme analyzer, chunk by chunk in batches. | - |
+
+### VectorBackfillFlow / VectorBackfillFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/job/flow/VectorBackfillFlow.java`](../../core/src/main/java/com/ekl/core/job/flow/VectorBackfillFlow.java)
+- 역할: The vectors of one revision: no transaction here; each database step is its own Service call.
+- 주입받는 것: `VectorBackfillService`, `TextEmbedding`, `ClusterMarks`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `runNext()` | boolean | Takes the next revision no server works on, embeds and stores it. | - |
+| `embed(PendingVectors)` | Map<UUID, String> | The model step alone (no database): the pipeline's embedding model. | - |
+
 ## Service
 
 ### DocumentIndexService / DocumentIndexServiceImpl
@@ -126,11 +170,11 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `claim(String)` | Optional<DocumentOutboxJob> | - | 있음 | - |
-| `claimKnowledge(String)` | Optional<DocumentOutboxJob> | - | 있음 | - |
-| `handleKnowledge(DocumentOutboxJob, String)` | void | - | 있음 | - |
-| `handle(DocumentOutboxJob, String)` | void | - | 있음 | - |
-| `retry(DocumentOutboxJob)` | void | - | 있음 | - |
+| `claim(String)` | Optional<DocumentOutboxJob> | - | 규칙 (쓰기) | - |
+| `claimKnowledge(String)` | Optional<DocumentOutboxJob> | - | 규칙 (쓰기) | - |
+| `handleKnowledge(DocumentOutboxJob, String)` | void | - | 규칙 (쓰기) | - |
+| `handle(DocumentOutboxJob, String)` | void | - | 규칙 (쓰기) | - |
+| `retry(DocumentOutboxJob)` | void | - | 규칙 (쓰기) | - |
 
 ### DocumentParseJobService / DocumentParseJobServiceImpl
 
@@ -141,10 +185,10 @@ flowchart LR
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `claim()` | Optional<DocumentOutboxJob> | - | 있음 | - |
+| `claim()` | Optional<DocumentOutboxJob> | - | 규칙 (쓰기) | - |
 | `input(DocumentOutboxJob)` | Optional<DocumentOutboxJob.Input> | - | 있음 (readOnly = true) | - |
-| `succeed(DocumentOutboxJob, ParsedDocument)` | void | - | 있음 | - |
-| `fail(DocumentOutboxJob, String, boolean)` | void | - | 있음 | - |
+| `succeed(DocumentOutboxJob, ParsedDocument)` | void | - | 규칙 (쓰기) | - |
+| `fail(DocumentOutboxJob, String, boolean)` | void | - | 규칙 (쓰기) | - |
 
 ### GraphExtractionService / GraphExtractionServiceImpl
 
@@ -156,8 +200,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `next(List<UUID>)` | Optional<GraphExtractionJob> | - | 있음 (readOnly = true) | - |
-| `extract(GraphExtractionJob)` | ExtractedGraph | - | 없음 | - |
-| `complete(GraphExtractionJob, ExtractedGraph)` | boolean | - | 있음 | - |
+| `complete(GraphExtractionJob, ExtractedGraph)` | boolean | Checks the model's graph again (types, names, indexes) and stores it; an invalid graph stores nothing. | 규칙 (쓰기) | - |
 
 ### JobOperationsService / JobOperationsServiceImpl
 
@@ -170,7 +213,7 @@ flowchart LR
 | `available(RequestActor)` | boolean | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | - |
 | `dashboard(RequestActor)` | JobOperations.Dashboard | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Forbidden 403 |
 | `find(RequestActor, UUID)` | JobOperations.Job | - | 있음 (readOnly = true, isolation = REPEATABLE_READ) | Forbidden 403, NotFound 404 |
-| `retry(RequestActor, UUID, String, JobOperations.Retry)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
+| `retry(RequestActor, UUID, String, JobOperations.Retry)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503 |
 
 ### KeywordTokenService / KeywordTokenServiceImpl
 
@@ -181,8 +224,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `next(List<UUID>)` | Optional<PendingTokens> | - | 있음 (readOnly = true) | - |
-| `tokenize(PendingTokens)` | Map<UUID, String> | Calls Kiwi in the AI service. | 없음 | - |
-| `complete(PendingTokens, Map<UUID, String>)` | boolean | - | 있음 | - |
+| `complete(PendingTokens, Map<UUID, String>)` | boolean | - | 규칙 (쓰기) | - |
 
 ### VectorBackfillService / VectorBackfillServiceImpl
 
@@ -193,8 +235,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
 | `next(List<UUID>)` | Optional<PendingVectors> | - | 있음 (readOnly = true) | - |
-| `embed(PendingVectors)` | Map<UUID, String> | Calls the embedding model. | 없음 | - |
-| `complete(PendingVectors, Map<UUID, String>)` | boolean | - | 있음 | - |
+| `complete(PendingVectors, Map<UUID, String>)` | boolean | - | 규칙 (쓰기) | - |
 
 ## BLO
 
@@ -244,8 +285,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `next(List<UUID>)` | Optional<GraphExtractionJob> | - | - |
-| `extract(GraphExtractionJob)` | ExtractedGraph | Calls the AI service; runs outside any transaction. | - |
-| `complete(GraphExtractionJob, ExtractedGraph)` | boolean | - | - |
+| `complete(GraphExtractionJob, ExtractedGraph)` | boolean | Checks the model's graph again (types, names, indexes) and stores it; an invalid graph stores nothing. | - |
 
 ### JobOperationsBlo / JobOperationsBloImpl
 
@@ -264,24 +304,22 @@ flowchart LR
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/job/blo/KeywordTokenBlo.java`](../../core/src/main/java/com/ekl/core/job/blo/KeywordTokenBlo.java)
-- 주입받는 것: `DocumentIndexDao`, `ObjectProvider<RetrievalModelPort>`
+- 주입받는 것: `DocumentIndexDao`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `next(List<UUID>)` | Optional<PendingTokens> | - | - |
-| `tokenize(PendingTokens)` | Map<UUID, String> | - | - |
 | `complete(PendingTokens, Map<UUID, String>)` | boolean | - | - |
 
 ### VectorBackfillBlo / VectorBackfillBloImpl
 
 - 계층: BLO
 - 원본: [`core/src/main/java/com/ekl/core/job/blo/VectorBackfillBlo.java`](../../core/src/main/java/com/ekl/core/job/blo/VectorBackfillBlo.java)
-- 주입받는 것: `DocumentIndexDao`, `TextEmbedding`
+- 주입받는 것: `DocumentIndexDao`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `next(List<UUID>)` | Optional<PendingVectors> | - | - |
-| `embed(PendingVectors)` | Map<UUID, String> | - | - |
 | `complete(PendingVectors, Map<UUID, String>)` | boolean | - | - |
 
 ## DAO
@@ -361,17 +399,6 @@ flowchart LR
 
 ## 작업자
 
-### DocumentCategoryScheduler
-
-- 계층: 작업자
-- 원본: [`core/src/main/java/com/ekl/core/job/DocumentCategoryScheduler.java`](../../core/src/main/java/com/ekl/core/job/DocumentCategoryScheduler.java)
-- 역할: Suggests a category for each parsed current document version, one at a time, like graph extraction.
-- 주입받는 것: `DocumentCategoryService`, `ClusterMarks`, `ClusterPermits`, `ClusterSettings`
-
-| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
-|---|---|---|---|
-| `poll()` | void | - | - |
-
 ### DocumentIndexScheduler
 
 - 계층: 작업자
@@ -407,8 +434,8 @@ flowchart LR
 
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/job/GraphExtractionScheduler.java`](../../core/src/main/java/com/ekl/core/job/GraphExtractionScheduler.java)
-- 역할: Builds the knowledge graph from published, indexed sources one revision at a time.
-- 주입받는 것: `GraphExtractionService`, `ClusterMarks`, `ClusterPermits`, `ClusterSettings`
+- 역할: When the work runs; the work itself (no transaction, each database step its own Service call) is the flow.
+- 주입받는 것: `GraphExtractionFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
@@ -418,8 +445,8 @@ flowchart LR
 
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/job/KeywordTokenScheduler.java`](../../core/src/main/java/com/ekl/core/job/KeywordTokenScheduler.java)
-- 역할: Fills Kiwi keyword tokens for revisions of a pipeline that indexes with Kiwi (chunk_config keyword = kiwi).
-- 주입받는 것: `KeywordTokenService`, `ClusterMarks`
+- 역할: When the work runs; the work itself (no transaction, each database step its own Service call) is the flow.
+- 주입받는 것: `KeywordTokenFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
@@ -429,8 +456,8 @@ flowchart LR
 
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/job/VectorBackfillScheduler.java`](../../core/src/main/java/com/ekl/core/job/VectorBackfillScheduler.java)
-- 역할: Fills model vectors (bge-m3) for index revisions that were published keyword-only.
-- 주입받는 것: `VectorBackfillService`, `ClusterMarks`
+- 역할: When the work runs; the work itself (no transaction, each database step its own Service call) is the flow.
+- 주입받는 것: `VectorBackfillFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|

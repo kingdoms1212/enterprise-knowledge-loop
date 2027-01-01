@@ -3,8 +3,10 @@
 // [S083] 2026-12-30 행동을 묻는 질문에 절차 문서 자리 보장(카테고리는 필터가 아니라 우선순위)
 // [S090] 2026-12-30 질의 BLO를 단계별 클래스로 나눈 뒤에도 같은 단계 순서로 확인
 // [S104] 2027-01-01 구현 클래스 직접 주입을 인터페이스 주입으로(인터페이스+구현 Impl로 나눔)
+// [S108] 2027-01-01 모델 단계는 flow(QueryModels)로 옮겨 시험에서는 개발용 임베딩과 규칙 키워드로 대신함
 package com.ekl.core.retrieval.blo;
 
+import com.ekl.core.retrieval.DocumentQueryState;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
@@ -58,15 +60,15 @@ class QueryPhasesTest {
     void anEpochMoveBetweenSearchAndSelectionAsksForOneMoreSearch() {
         epochs = new long[]{1, 1, 2};
         var blo = blo();
-        var flow = blo.start(ACTOR, QUESTION);
-        blo.understand(flow);
-        blo.retrieve(ACTOR, flow);
-        blo.rerank(flow);
-        assertThat(blo.select(ACTOR, flow, true)).as("candidates filtered with old permissions").isNull();
+        var state = blo.start(ACTOR, QUESTION);
+        blo.understand(state);
+        blo.retrieve(ACTOR, state);
+        blo.rerank(state);
+        assertThat(blo.select(ACTOR, state, true)).as("candidates filtered with old permissions").isNull();
 
-        blo.retrieve(ACTOR, flow);
-        blo.rerank(flow);
-        var prepared = blo.select(ACTOR, flow, true);
+        blo.retrieve(ACTOR, state);
+        blo.rerank(state);
+        var prepared = blo.select(ACTOR, state, true);
         assertThat(prepared.early()).isNull();
         assertThat(prepared.sent()).containsOnlyKeys("s1");
         assertThat(prepared.pipeline().epoch()).isEqualTo(2);
@@ -76,10 +78,10 @@ class QueryPhasesTest {
     void withoutRetryTheHitCheckDecidesAlone() {
         epochs = new long[]{1, 1, 2};
         var blo = blo();
-        var flow = blo.start(ACTOR, QUESTION);
-        blo.understand(flow);
-        blo.retrieve(ACTOR, flow);
-        var prepared = blo.select(ACTOR, flow, false);
+        var state = blo.start(ACTOR, QUESTION);
+        blo.understand(state);
+        blo.retrieve(ACTOR, state);
+        var prepared = blo.select(ACTOR, state, false);
         assertThat(prepared.early()).isNull();
         assertThat(prepared.sent()).hasSize(1);
     }
@@ -89,11 +91,11 @@ class QueryPhasesTest {
         // check 1 is before the reranker (retrieve), check 2 before the answer model (select)
         permitted = check -> check == 1;
         var blo = blo();
-        var flow = blo.start(ACTOR, QUESTION);
-        blo.understand(flow);
-        blo.retrieve(ACTOR, flow);
-        blo.rerank(flow);
-        var prepared = blo.select(ACTOR, flow, true);
+        var state = blo.start(ACTOR, QUESTION);
+        blo.understand(state);
+        blo.retrieve(ACTOR, state);
+        blo.rerank(state);
+        var prepared = blo.select(ACTOR, state, true);
         assertThat(prepared.early().status()).isEqualTo("DENIED");
         assertThat(prepared.early().outcomeReason()).isEqualTo("ACL_CHANGED");
         assertThat(prepared.sent()).isEmpty();
@@ -103,11 +105,11 @@ class QueryPhasesTest {
     void aPermissionRemovedBeforeTheRerankerKeepsTheTextInCore() {
         permitted = check -> false;
         var blo = blo();
-        var flow = blo.start(ACTOR, QUESTION);
-        blo.understand(flow);
-        blo.retrieve(ACTOR, flow);
-        blo.rerank(flow);
-        var prepared = blo.select(ACTOR, flow, true);
+        var state = blo.start(ACTOR, QUESTION);
+        blo.understand(state);
+        blo.retrieve(ACTOR, state);
+        blo.rerank(state);
+        var prepared = blo.select(ACTOR, state, true);
         assertThat(prepared.early().outcomeReason()).isEqualTo("ACL_CHANGED");
         assertThat(permissionChecks).as("select does not check again once retrieve stopped").hasValue(1);
     }
@@ -117,13 +119,13 @@ class QueryPhasesTest {
         var other = new EmbeddingModel(UUID.randomUUID(), "dev2", DevelopmentEmbedding.RUNTIME, 32);
         models = new EmbeddingModel[]{LOCAL, other};
         var blo = blo();
-        var flow = blo.start(ACTOR, QUESTION);
-        blo.understand(flow);
-        assertThat(flow.vector).isNotNull();
-        blo.retrieve(ACTOR, flow);
-        assertThat(flow.vector).as("an old vector cannot search the new index").isNull();
-        blo.rerank(flow);
-        var prepared = blo.select(ACTOR, flow, true);
+        var state = blo.start(ACTOR, QUESTION);
+        blo.understand(state);
+        assertThat(state.vector()).isNotNull();
+        blo.retrieve(ACTOR, state);
+        assertThat(state.vector()).as("an old vector cannot search the new index").isNull();
+        blo.rerank(state);
+        var prepared = blo.select(ACTOR, state, true);
         assertThat(prepared.config()).isEqualTo("FTS");
         assertThat(prepared.degraded()).isTrue();
     }
@@ -169,42 +171,44 @@ class QueryPhasesTest {
         });
         ObjectProvider<?> none = stub(ObjectProvider.class, (name, args) -> null);
         @SuppressWarnings("unchecked")
-        var models = new QueryModelCallsImpl((ObjectProvider) none, (ObjectProvider) none, embedding((ObjectProvider) none),
-                false, false, "", new com.ekl.framework.cluster.LocalCluster(),
-                org.springframework.boot.context.properties.bind.Binder.get(new org.springframework.core.env.StandardEnvironment())
-                        .bindOrCreate("ekl.cluster", com.ekl.framework.cluster.ClusterSettings.class));
+        com.ekl.core.retrieval.TextEmbedding embedding = embedding((ObjectProvider) none);
         int graphDepth = slotFromContext ? 1 : -1;
         var checks = new QueryChecksImpl(authorization, dao);
         var candidates = new QueryCandidatesImpl(authorization, dao, commands, checks, graphDepth);
         var selection = new QuerySelectionImpl(dao, commands, checks, graphDepth, slotFromContext, procedureSlot,
                 neighborChars, slotFromContext);
         var finish = new QueryFinishImpl(authorization, dao, commands, checks, selection, graphDepth);
-        return new Q(new DocumentQueryBloImpl(authorization, dao, candidates, selection, finish, models), selection);
+        return new Q(new DocumentQueryBloImpl(authorization, dao, candidates, selection, finish), selection, embedding);
     }
 
-    /** The phases as the Service runs them, with the asker's session for every re-check. */
-    private record Q(DocumentQueryBloImpl blo, QuerySelection selection) {
-        DocumentQueryFlow start(com.ekl.framework.session.RequestActor actor, Request request) {
-            var flow = blo.open(request);
-            blo.start(flow, actor.context());
-            return flow;
+    /**
+     * The phases as the flow runs them, with the asker's session for every re-check. The model steps between them are
+     * what QueryModels does with no rerank or morpheme model: the development embedding and the rule keyword query.
+     */
+    private record Q(DocumentQueryBloImpl blo, QuerySelection selection, com.ekl.core.retrieval.TextEmbedding embedding) {
+        DocumentQueryState start(com.ekl.framework.session.RequestActor actor, Request request) {
+            var state = blo.open(request);
+            blo.start(state, actor.context());
+            return state;
         }
 
-        void understand(DocumentQueryFlow flow) {
-            blo.understand(flow);
+        void understand(DocumentQueryState state) {
+            if (state.early() != null) return;
+            state.setVector(embedding.query(state.pipeline().model(), state.question()));
+            state.setKeywords(com.ekl.core.retrieval.KeywordQuery.of(state.question()));
         }
 
-        void retrieve(com.ekl.framework.session.RequestActor actor, DocumentQueryFlow flow) {
-            blo.retrieve(flow, actor::context);
+        void retrieve(com.ekl.framework.session.RequestActor actor, DocumentQueryState state) {
+            blo.retrieve(state, actor::context);
         }
 
-        void rerank(DocumentQueryFlow flow) {
-            blo.rerank(flow);
+        void rerank(DocumentQueryState state) {
+            if (state.early() == null) state.setReranked(null);
         }
 
         com.ekl.core.retrieval.DocumentQuery.Prepared select(com.ekl.framework.session.RequestActor actor,
-                                                             DocumentQueryFlow flow, boolean retry) {
-            return blo.select(flow, retry, actor::context);
+                                                             DocumentQueryState state, boolean retry) {
+            return blo.select(state, retry, actor::context);
         }
 
         List<Hit> withNeighbors(List<Hit> hits) {
@@ -261,10 +265,10 @@ class QueryPhasesTest {
         var graphHit = new Hit(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "DOCUMENT", UUID.randomUUID(),
                 UUID.randomUUID(), 1, 1, "PG 인증서 만료 조치", null, null, "키 보관소에서 새 인증서를 받는다.", 1f, true,
                 null, null, 1, null, path);
-        assertThat(QueryRules.contextText(graphHit, true)).isEqualTo(
+        assertThat(com.ekl.core.retrieval.QueryRules.contextText(graphHit, true)).isEqualTo(
                 "연결: '결제 오류 기록'에 나온 결제 화면 E7731 → 원인 → 조치 → PG 인증서 만료 (이 자료는 그 연결로 찾은 자료)\n"
                         + "키 보관소에서 새 인증서를 받는다.");
-        assertThat(QueryRules.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
+        assertThat(com.ekl.core.retrieval.QueryRules.contextText(graphHit, false)).isEqualTo("키 보관소에서 새 인증서를 받는다.");
     }
 
     private static Hit doc(String title, boolean graph) {

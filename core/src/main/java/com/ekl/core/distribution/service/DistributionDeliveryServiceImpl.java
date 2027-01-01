@@ -15,7 +15,6 @@ import com.ekl.core.distribution.blo.DistributionDeliveryBlo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 @Service
@@ -28,7 +27,6 @@ class DistributionDeliveryServiceImpl implements DistributionDeliveryService {
     }
 
     @Override
-    @Transactional
     public Optional<DistributionWork> next() {
         return delivery.next();
     }
@@ -38,7 +36,6 @@ class DistributionDeliveryServiceImpl implements DistributionDeliveryService {
      * (Spring's SavepointManager on the current TransactionStatus; the same as a NESTED call, without a second bean).
      */
     @Override
-    @Transactional
     public boolean deliver(DistributionWork work) {
         var recipients = delivery.start(work).orElse(null);
         if (recipients == null) {
@@ -65,7 +62,6 @@ class DistributionDeliveryServiceImpl implements DistributionDeliveryService {
     }
 
     @Override
-    @Transactional
     public void fail(DistributionWork work, String code) {
         delivery.fail(work, code);
     }

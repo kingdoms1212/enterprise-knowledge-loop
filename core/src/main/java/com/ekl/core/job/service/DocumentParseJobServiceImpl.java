@@ -2,6 +2,7 @@
 // [S003] 2026-11-27 Core–AI 문서 파싱 및 더미 생성 연동
 // [S004] 2026-11-27 문서 색인 및 권한 기반 질의 API 구현
 // [S060] 2026-12-09 서비스의 DAO 직접 호출을 BLO로 옮김 (계층 규칙: Service → BLO → DAO)
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.job.service;
 
 import java.util.Optional;
@@ -22,7 +23,6 @@ class DocumentParseJobServiceImpl implements DocumentParseJobService {
     }
 
     @Override
-    @Transactional
     public Optional<DocumentOutboxJob> claim() {
         return jobs.claim();
     }
@@ -34,13 +34,11 @@ class DocumentParseJobServiceImpl implements DocumentParseJobService {
     }
 
     @Override
-    @Transactional
     public void succeed(DocumentOutboxJob job, ParsedDocument result) {
         jobs.succeed(job, result);
     }
 
     @Override
-    @Transactional
     public void fail(DocumentOutboxJob job, String code, boolean retryable) {
         jobs.fail(job, code, retryable);
     }

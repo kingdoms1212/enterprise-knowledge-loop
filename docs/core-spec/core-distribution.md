@@ -12,44 +12,50 @@ flowchart LR
     n0["DistributionCommandController"]
     n1["DistributionInboxController"]
   end
+  subgraph flow["flow"]
+    n2["DistributionDeliveryFlow"]
+  end
   subgraph Service["Service"]
-    n2["DistributionCommandService"]
     n3["DistributionDeliveryService"]
-    n4["DistributionInboxService"]
+    n4["DistributionService"]
   end
   subgraph BLO["BLO"]
-    n5["DistributionCommandBlo"]
-    n6["DistributionDeliveryBlo"]
-    n7["DistributionInboxBlo"]
+    n5["DistributionBlo"]
+    n6["DistributionCommandBlo"]
+    n7["DistributionDeliveryBlo"]
+    n8["DistributionInboxBlo"]
   end
   subgraph DAO["DAO"]
-    n8["DistributionDao"]
-    n9["DistributionInboxDao"]
+    n9["DistributionDao"]
+    n10["DistributionInboxDao"]
   end
   subgraph worker["작업자"]
-    n10["DistributionDeliveryScheduler"]
+    n11["DistributionDeliveryScheduler"]
   end
   subgraph other["다른 영역"]
-    n11["AuthorizationBlo"]
-    n12["CommandBlo"]
-    n13["OutboxDao"]
+    n12["AuthorizationBlo"]
+    n13["CommandBlo"]
+    n14["OutboxDao"]
   end
-  n5 --> n11
-  n5 --> n12
-  n5 --> n8
-  n0 --> n2
-  n2 --> n5
-  n6 --> n11
+  n5 --> n9
   n6 --> n12
-  n6 --> n8
   n6 --> n13
-  n10 --> n3
-  n3 --> n6
-  n7 --> n11
+  n6 --> n9
+  n0 --> n4
+  n7 --> n12
+  n7 --> n13
   n7 --> n9
+  n7 --> n14
+  n2 --> n3
+  n11 --> n2
+  n3 --> n7
+  n8 --> n12
+  n8 --> n10
   n1 --> n4
-  n4 --> n12
-  n4 --> n7
+  n4 --> n13
+  n4 --> n5
+  n4 --> n6
+  n4 --> n8
 ```
 
 ## 한눈에
@@ -57,8 +63,9 @@ flowchart LR
 | 계층 | 수 |
 |---|---|
 | Controller | 2 |
-| Service | 3 |
-| BLO | 3 |
+| flow | 1 |
+| Service | 2 |
+| BLO | 4 |
 | DAO | 2 |
 | 작업자 | 1 |
 
@@ -68,7 +75,7 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/distribution/controller/DistributionCommandController.java`](../../core/src/main/java/com/ekl/core/distribution/controller/DistributionCommandController.java)
-- 주입받는 것: `DistributionCommandService`
+- 주입받는 것: `DistributionService`
 - 기본 경로: `/api/v1/distributions`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
@@ -82,50 +89,65 @@ flowchart LR
 
 - 계층: Controller
 - 원본: [`core/src/main/java/com/ekl/core/distribution/controller/DistributionInboxController.java`](../../core/src/main/java/com/ekl/core/distribution/controller/DistributionInboxController.java)
-- 주입받는 것: `DistributionInboxService`
+- 주입받는 것: `DistributionService`
 - 기본 경로: `/`
 
 | API | 메서드 | 받는 것 | 돌려주는 것 | 설명 |
 |---|---|---|---|---|
 | GET `/api/v1/distributions/inbox` | list | - | CursorPage<DistributionInboxItemResponse> | - |
 
+## flow
+
+### DistributionDeliveryFlow / DistributionDeliveryFlowImpl
+
+- 계층: flow
+- 원본: [`core/src/main/java/com/ekl/core/distribution/flow/DistributionDeliveryFlow.java`](../../core/src/main/java/com/ekl/core/distribution/flow/DistributionDeliveryFlow.java)
+- 역할: One distribution run: no transaction here; each step is its own Service call.
+- 주입받는 것: `DistributionDeliveryService`
+
+| 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
+|---|---|---|---|
+| `deliverNext()` | boolean | Delivers the oldest ready distribution. | Unavailable 503 |
+
 ## Service
-
-### DistributionCommandService / DistributionCommandServiceImpl
-
-- 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/distribution/service/DistributionCommandService.java`](../../core/src/main/java/com/ekl/core/distribution/service/DistributionCommandService.java)
-- 주입받는 것: `DistributionCommandBlo`, `CurrentSession`
-
-| 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
-|---|---|---|---|---|
-| `create(RequestActor, String, DistributionPlan)` | CommandResult | - | 있음 | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
-| `preview(RequestActor, DistributionPreview.Request)` | DistributionPreview.Result | - | 있음 | Forbidden 403, NotFound 404, Unprocessable 422 |
-| `departments(RequestActor)` | List<TargetDepartmentNode> | - | 없음 | Forbidden 403 |
-| `redeliver(RequestActor, UUID, String)` | CommandResult | - | 있음 | Conflict 409, NotFound 404, Unavailable 503 |
-| `acknowledge(RequestActor, UUID)` | OffsetDateTime | - | 있음 | NotFound 404, Unavailable 503 |
 
 ### DistributionDeliveryService / DistributionDeliveryServiceImpl
 
 - 계층: Service
 - 원본: [`core/src/main/java/com/ekl/core/distribution/service/DistributionDeliveryService.java`](../../core/src/main/java/com/ekl/core/distribution/service/DistributionDeliveryService.java)
-- 주입받는 것: `DistributionDeliveryBlo`, `PlatformTransactionManager`
+- 역할: The steps of one distribution run, each its own transaction; the order is DistributionDeliveryFlow's.
+- 주입받는 것: `DistributionDeliveryBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `deliverNext()` | boolean | Delivers the oldest ready distribution. | 없음 | Unavailable 503 |
+| `next()` | Optional<DistributionWork> | Claims the oldest ready distribution. | 규칙 (쓰기) | - |
+| `deliver(DistributionWork)` | boolean | Delivers to every current reader in one transaction; a failure for one recipient is rolled back to its savepoint and recorded as FAILED. | 규칙 (쓰기) | Unavailable 503 |
+| `fail(DistributionWork, String)` | void | Records a failure of the whole run on its outbox event with a retry delay. | 규칙 (쓰기) | - |
 
-### DistributionInboxService / DistributionInboxServiceImpl
+### DistributionService / DistributionServiceImpl
 
 - 계층: Service
-- 원본: [`core/src/main/java/com/ekl/core/distribution/service/DistributionInboxService.java`](../../core/src/main/java/com/ekl/core/distribution/service/DistributionInboxService.java)
-- 주입받는 것: `CurrentSession`, `CommandBlo`, `DistributionInboxBlo`
+- 원본: [`core/src/main/java/com/ekl/core/distribution/service/DistributionService.java`](../../core/src/main/java/com/ekl/core/distribution/service/DistributionService.java)
+- 역할: The distribution object's Service: the base reads (BaseService) and the distribution's own commands and inbox.
+- 주입받는 것: `CurrentSession`, `DistributionBlo`, `DistributionCommandBlo`, `CommandBlo`, `DistributionInboxBlo`
 
 | 메서드 | 돌려주는 것 | 설명 | 트랜잭션 | 업무 예외 |
 |---|---|---|---|---|
-| `list(RequestActor, String, int)` | CursorPage<DistributionInbox.Item> | - | 있음 (readOnly = true) | Unavailable 503 |
+| `create(RequestActor, String, DistributionPlan)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, Forbidden 403, NotFound 404, Unavailable 503, Unprocessable 422 |
+| `preview(RequestActor, DistributionPreview.Request)` | DistributionPreview.Result | - | 규칙 (쓰기) | Forbidden 403, NotFound 404, Unprocessable 422 |
+| `departments(RequestActor)` | List<TargetDepartmentNode> | - | 규칙 (쓰기) | Forbidden 403 |
+| `redeliver(RequestActor, UUID, String)` | CommandResult | - | 규칙 (쓰기) | Conflict 409, NotFound 404, Unavailable 503 |
+| `acknowledge(RequestActor, UUID)` | OffsetDateTime | - | 규칙 (쓰기) | NotFound 404, Unavailable 503 |
+| `list(RequestActor, String, int)` | CursorPage<DistributionInbox.Item> | - | 규칙 (readOnly) | Unavailable 503 |
 
 ## BLO
+
+### DistributionBlo / DistributionBloImpl
+
+- 계층: BLO
+- 원본: [`core/src/main/java/com/ekl/core/distribution/blo/DistributionBlo.java`](../../core/src/main/java/com/ekl/core/distribution/blo/DistributionBlo.java)
+- 역할: The base reads of DistributionSummary rows (the template does them; see BaseBloImpl).
+- 주입받는 것: `DistributionDao`, `ResourcePermissions`, `ReadAudit`
 
 ### DistributionCommandBlo / DistributionCommandBloImpl
 
@@ -229,7 +251,7 @@ flowchart LR
 
 - 계층: 작업자
 - 원본: [`core/src/main/java/com/ekl/core/distribution/DistributionDeliveryScheduler.java`](../../core/src/main/java/com/ekl/core/distribution/DistributionDeliveryScheduler.java)
-- 주입받는 것: `DistributionDeliveryService`
+- 주입받는 것: `DistributionDeliveryFlow`
 
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|

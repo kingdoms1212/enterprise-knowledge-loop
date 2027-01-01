@@ -35,6 +35,7 @@ flowchart LR
 | 메서드 | 돌려주는 것 | 설명 | 업무 예외 |
 |---|---|---|---|
 | `recordAccess(ResourceAccessAudit)` | void | - | - |
+| `recordRead(SessionContext, UUID, String, ReadDecision, boolean)` | void | A read through the base template: READ, or EMERGENCY_READ when an emergency grant allowed it. | - |
 
 ## DAO
 

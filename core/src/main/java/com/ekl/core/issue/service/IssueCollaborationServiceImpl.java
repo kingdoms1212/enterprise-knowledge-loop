@@ -3,6 +3,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S025] 2026-11-29 남은 Case 이름을 이슈로 정리
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.issue.service;
 
 import java.util.List;
@@ -40,13 +41,11 @@ class IssueCollaborationServiceImpl implements IssueCollaborationService {
     }
 
     @Override
-    @Transactional
     public CommandResult request(RequestActor actor, UUID issueId, String key, IssueCollaboration.Request input) {
         return blo.request(sessions.current(actor), issueId, key, input);
     }
 
     @Override
-    @Transactional
     public CommandResult transition(RequestActor actor, UUID taskId, String command, IssueCollaboration.Transition input) {
         return blo.transition(sessions.current(actor), taskId, command, input);
     }
@@ -58,19 +57,16 @@ class IssueCollaborationServiceImpl implements IssueCollaborationService {
     }
 
     @Override
-    @Transactional
     public UUID opinion(RequestActor actor, UUID taskId, IssueCollaboration.Opinion input) {
         return blo.opinion(sessions.current(actor), taskId, input);
     }
 
     @Override
-    @Transactional
     public UUID action(RequestActor actor, UUID taskId, IssueCollaboration.Action input) {
         return blo.action(sessions.current(actor), taskId, input);
     }
 
     @Override
-    @Transactional
     public UUID reference(RequestActor actor, UUID taskId, IssueCollaboration.Reference input) {
         return blo.reference(sessions.current(actor), taskId, input);
     }

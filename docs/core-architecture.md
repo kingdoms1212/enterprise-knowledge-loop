@@ -19,6 +19,9 @@
 11. [검색 질의: 짧은 트랜잭션 4단계](#11-검색-질의-짧은-트랜잭션-4단계)
 12. [업무 패키지 사이 순환 금지](#12-업무-패키지-사이-순환-금지)
 13. [구조 시험 목록](#13-구조-시험-목록)
+14. [기본 CRUD 템플릿: BaseService·BaseBlo](#14-기본-crud-템플릿-baseservicebaseblo)
+15. [트랜잭션·로그 AOP: Service 인터페이스 경계](#15-트랜잭션로그-aop-service-인터페이스-경계)
+16. [트랜잭션 없는 흐름: flow 패키지](#16-트랜잭션-없는-흐름-flow-패키지)
 
 ## 1. 패키지 세 층
 
@@ -46,24 +49,28 @@ flowchart TB
 | `common` | 권한·로그인·문서·폴더·조직·감사·명령 실행처럼 여러 업무가 기대는 기능 | `core`를 모른다 |
 | `core` | VOC 이슈·지식·배포·검색·작업자 등 EKL 업무 | `common`과 `framework`를 쓴다 |
 
-각 업무 패키지 안은 `controller/ service/ blo/ dao/`와 모델(패키지 바로 아래 record)로 나뉩니다.
+각 업무 패키지 안은 `controller/ service/ blo/ dao/`와 모델(패키지 바로 아래 record)로 나뉩니다. 모델을 기다리는 등 트랜잭션이
+걸리면 안 되는 일만 `flow/`에 따로 둡니다([16절](#16-트랜잭션-없는-흐름-flow-패키지)).
 
 ## 2. 계층 규칙
 
 ```mermaid
 flowchart TB
   C["Controller<br/>요청·응답 DTO ⇄ Converter ⇄ 모델"]
+  FL["flow<br/>트랜잭션 없음<br/>Service 단계와 모델 호출의 순서"]
   S["Service<br/>트랜잭션·세션은 여기서만<br/>여러 BLO를 조합"]
   B["BLO<br/>업무 규칙<br/>트랜잭션을 열지 않음"]
   D["DAO<br/>SQL(JdbcClient)<br/>framework/dao Base 상속"]
   C --> S --> B --> D
+  C --> FL --> S
   S -. "부르지 않음" .-x S2["다른 Service"]
   B -. "부르지 않음" .-x S
 ```
 
 Controller → Service → BLO → DAO 계층은 사용자가 입사 전부터 익숙했던 스프링 구조이고 이전 회사도 같은 방식입니다.
 
-- **트랜잭션과 세션은 Service에서만** 엽니다. 조회는 `readOnly`입니다. BLO와 DAO는 트랜잭션을 열지 않습니다.
+- **트랜잭션과 세션은 Service에서만** 엽니다. Service 인터페이스 경계에 AOP로 기본 규칙이 걸립니다([15절](#15-트랜잭션로그-aop-service-인터페이스-경계)).
+  BLO와 DAO는 트랜잭션을 열지 않습니다.
 - **Service는 다른 Service를 부르지 않습니다.** 여러 BLO를 조합해 한 트랜잭션 안에서 일을 끝냅니다.
 - **BLO는 Service를 부르지 않습니다.** BLO가 Service를 부르면 트랜잭션 경계가 BLO 안에서 다시 열려 꼬이기 때문입니다.
 - Service·BLO·DAO는 모두 **인터페이스와 `XxxImpl` 구현** 한 쌍입니다. 구현 클래스는 패키지 밖에서 보이지 않습니다.
@@ -72,18 +79,19 @@ Controller → Service → BLO → DAO 계층은 사용자가 입사 전부터 �
 ## 3. 인터페이스와 조합, 상속은 기술 공통층에만
 
 업무 클래스(Service·BLO·DAO 구현, 작업자)는 다른 빈을 **인터페이스로 주입받아 조합**합니다. 상속은 기술 공통층의
-DAO Base(`BaseDao`·`QueryDao`·`AppendOnlyDao`)에만 씁니다.
+Base에만 씁니다: DAO Base(`BaseDao`·`QueryDao`·`AppendOnlyDao`)와 기본 CRUD 템플릿(`BaseServiceImpl`·`BaseCrudServiceImpl`·
+`BaseBloImpl`·`BaseCrudBloImpl`, [14절](#14-기본-crud-템플릿-baseservicebaseblo)).
 
 | 대상 | 방식 | 예 |
 |---|---|---|
 | 원본 파일 저장 | 인터페이스 `BlobStore`, 구현 `LocalBlobStore`(패키지 안) | 문서·VOC 원문 |
 | 지금 세션 | 인터페이스 `CurrentSession`, 구현 `StoredCurrentSession`(Redis 세션 저장소 위) | Service 26곳 |
 | 명령 순서 | 인터페이스 `CommandBlo.locked(...)` 주입 | BLO 9개 18곳 |
-| 검색 단계 도우미 | `QueryCandidates`·`QuerySelection`·`QueryFinish`·`QueryModelCalls`·`QueryChecks` 인터페이스 + `Impl` | `DocumentQueryBloImpl` |
+| 검색 단계 도우미 | `QueryCandidates`·`QuerySelection`·`QueryFinish`·`QueryChecks` 인터페이스 + `Impl`, 모델 호출은 flow의 `QueryModels` | `DocumentQueryBloImpl`, `DocumentQueryFlowImpl` |
 | 정해진 시각 작업 | 인터페이스 `BatchRunner`, 구현 `ClusterBatchRunner`(작업을 이름으로 찾아 한 대만 실행) | 예약 작업 3개 |
 | 아래 영역이 위 영역에 맡기는 일 | 아래 영역이 인터페이스(포트)를 정하고 위 영역 DAO가 구현 | [12절](#12-업무-패키지-사이-순환-금지) |
 
-구조 시험: `business-inheritance`(service·blo 클래스는 아무것도 상속하지 않음),
+구조 시험: `business-inheritance`(service·blo 클래스는 framework의 Base 템플릿만 상속),
 `concrete-injection`(업무 클래스 생성자에 `com.ekl` 빈 구현 클래스를 받지 않음).
 
 ## 4. DAO Base 구조
@@ -152,7 +160,7 @@ flowchart LR
   S -- "예상 밖 예외" --> E["ERROR + 스택 한 번<br/>예외 메시지는 남기지 않음"]
   S --> H["GlobalExceptionHandler<br/>HTTP 응답으로 바꿈"]
   H -- "Service를 거치지 않은 업무 예외만" --> W2["WARN 한 줄"]
-  J["작업자·예약 작업"] --> S
+  J["작업자·예약 작업"] --> FLOW["flow<br/>(같은 로그 AOP)"] --> S
 ```
 
 - **한 예외는 한 번만** 기록합니다(`FailureLog`). Service가 다른 Service를 부르지 않지만, 작업자가 Service 둘을 이어 부르는 등
@@ -187,13 +195,14 @@ flowchart LR
 
 ## 11. 검색 질의: 짧은 트랜잭션 4단계
 
-모델(임베딩·형태소·재정렬·생성)을 부르는 동안에는 DB 트랜잭션과 연결을 잡지 않습니다. 그래서 검색 질의 Service는
-`@Transactional` 대신 단계마다 짧은 트랜잭션을 엽니다.
+모델(임베딩·형태소·재정렬·생성)을 부르는 동안에는 DB 트랜잭션과 연결을 잡지 않습니다. 그래서 순서는 트랜잭션 없는
+`DocumentQueryFlow`가 정하고, DB 단계 넷은 각각 `DocumentQueryService` 메서드 하나(짧은 트랜잭션)입니다. 모델은 flow가
+`QueryModels`로 직접 부릅니다.
 
 ```mermaid
 sequenceDiagram
-  participant S as DocumentQueryService
-  participant DB as DB 트랜잭션
+  participant S as DocumentQueryFlow
+  participant DB as DocumentQueryService(단계마다 트랜잭션)
   participant M as 모델(AI 서비스)
   S->>S: 질의 횟수 확인(Redis, DB 전)
   S->>DB: ① 시작: 질문 확인 · 조직 질의 잠금 · 세션 다시 읽기
@@ -206,8 +215,8 @@ sequenceDiagram
 ```
 
 - 청크 본문이 Core 밖으로 나가기 직전(재정렬 전, 생성 전, 응답 전)마다 묻는 사람의 세션과 권한을 다시 확인합니다.
-- `QueryTransactionsTest`가 모델을 부르는 동안 트랜잭션이 없는지, 구조 시험 `short-transaction`이 이런 Service에
-  `@Transactional`이 없는지 확인합니다.
+- `QueryTransactionsTest`가 실제 `DocumentQueryServiceImpl`에 트랜잭션 프록시를 씌워, 단계는 트랜잭션 안에서, 모델 호출은
+  트랜잭션 밖에서 도는지 확인합니다.
 
 ## 12. 업무 패키지 사이 순환 금지
 
@@ -233,8 +242,8 @@ sequenceDiagram
 | `LayerRulesTest` `blo-service` | BLO가 Service를 부름 |
 | `service-service` | Service가 다른 Service를 부름 |
 | `transaction` | Service가 아닌 곳에서 트랜잭션을 엶 |
-| `short-transaction` | 모델을 부르는 Service에 `@Transactional` |
-| `business-inheritance` | service·blo 클래스가 다른 클래스를 상속 |
+| `short-transaction` | Service가 `TransactionTemplate`·트랜잭션 관리자를 직접 씀(선언적 트랜잭션만) |
+| `business-inheritance` | service·blo 클래스가 framework Base 템플릿이 아닌 클래스를 상속 |
 | `concrete-injection` | 업무 클래스가 빈 구현 클래스를 생성자로 받음 |
 | `http-in-business` | service·blo·dao에서 HTTP 타입 사용 |
 | `area-cycle` | 업무 영역 사이 순환 |
@@ -245,3 +254,63 @@ sequenceDiagram
 | `controller-dto` | Controller가 자기 DTO가 아닌 타입을 주고받음 |
 | `DaoOwnershipTest` | 표마다 쓰는 DAO가 둘 이상, 조회 DAO의 쓰기, 이유 없는 손 쓰기 SQL |
 | `ControllerDtoShapeTest` | DTO와 모델의 JSON 모양이 다름 |
+| `TransactionBoundaryTest` | 기본 규칙과 같은 `@Transactional`을 다시 적음, Service 밖의 `@Transactional`, flow가 BLO·DAO·연결·트랜잭션에 닿음, Service·BLO·DAO가 flow를 부름, 인터페이스 없는 flow |
+
+## 14. 기본 CRUD 템플릿: BaseService·BaseBlo
+
+```text
+framework/service   BaseService<T>        get(actor, id) · list(actor, 조건, 커서, 쪽 크기)
+                    BaseCrudService<T>    + create · update · delete
+                    BaseServiceImpl       세션을 꺼내 BLO에 맡김(코드 0줄로 get·list)
+                    BaseCrudServiceImpl
+framework/blo       BaseBlo<T>            get · list
+                    BaseCrudBlo<T>        + create · update · delete
+                    BaseBloImpl           권한 판정 → 판정으로 행 읽기 → 열람 감사 / 목록은 권한 조건 + 검색 + 쪽
+                    BaseCrudBloImpl       업무 잠금 → 행 잠금 → 권한 → 버전 → 검사 → 쓰기
+```
+
+- 객체마다 Service 하나입니다(`DocumentService`·`IssueService`·`KnowledgeService`·`DistributionService`·`FolderService`).
+  `BaseService`를 이어받아 기본 읽기는 코드 없이 얻고, 고유 기능만 메서드로 둡니다.
+- 권한·감사·명령 순서는 framework 인터페이스(`ResourcePermissions`·`ReadAudit`·`CommandGuard`)로 부르고, common의
+  `AuthorizationBlo`·`AuditBlo`·`CommandBlo`가 구현합니다(framework가 업무를 모르게).
+- 이슈·지식·배포·문서·폴더는 `BaseCrudService`(기본 쓰기)를 열지 않습니다. 기본 쓰기는 결재·상태 전이·멱등 키를 건너뛰기 때문에,
+  이 객체들의 쓰기는 고유 명령(결재 상신, 종결 등)으로만 합니다.
+
+## 15. 트랜잭션·로그 AOP: Service 인터페이스 경계
+
+```mermaid
+flowchart LR
+  call["Service 인터페이스 메서드 호출"] --> log["로그 AOP<br/>(같은 경계 + flow)"]
+  log --> q{"구현 메서드에<br/>@Transactional?"}
+  q -- "있음(규칙과 다른 것)" --> std["스프링 표준 처리기<br/>그 표시대로"]
+  q -- "없음" --> rule["기본 규칙 처리기<br/>get·list·find·count → 읽기 전용<br/>나머지 → 쓰기, 모든 예외에 되돌림"]
+```
+
+- 경계(`ServiceBoundary`)는 service 패키지의 클래스가 구현한 `*Service` 인터페이스의 메서드입니다. 스프링이 인터페이스로 주입하고
+  프록시로 감싸는 그 자리에 트랜잭션과 로그를 겁니다.
+- 기본 규칙은 `ServiceTransactionRule`입니다. 같은 `TransactionInterceptor`를 쓰고 속성만 규칙에서 나옵니다. 구현 메서드에
+  `@Transactional`이 있으면 규칙 쪽은 손대지 않아 표준 처리기가 그 표시대로 하고, 한 메서드를 두 번 감싸지 않습니다.
+- 규칙과 같은 표시 106개를 지웠습니다. 남은 표시는 규칙과 다른 것만입니다: 격리 수준(REPEATABLE_READ 조회, 질의·도우미
+  READ_COMMITTED), 이름과 다른 읽기(`next`·`capabilities`·`current` 등 `readOnly = true`), 업무 예외에도 기록을 남기는
+  `noRollbackFor`. 같은 표시를 다시 적으면 `TransactionBoundaryTest`가 실패합니다.
+- 로그인 세션 메서드 5개(`current`·`selectAssignment`·`recheckDepartment`·`recheckAccounts`·`endSessions`)도 Service 규칙대로
+  짧은 읽기 트랜잭션입니다(세션 쓰기는 Redis에만).
+
+## 16. 트랜잭션 없는 흐름: flow 패키지
+
+```mermaid
+flowchart LR
+  T["스케줄러·Controller"] --> F["flow<br/>트랜잭션 없음"]
+  F -->|"① 일 받기"| S1["Service<br/>짧은 트랜잭션"]
+  F -->|"② 모델 호출"| M["모델 포트<br/>(임베딩·재정렬·생성·분류)"]
+  F -->|"③ 저장(모델 답 다시 검사)"| S2["Service<br/>짧은 트랜잭션"]
+```
+
+- 모델 답을 기다리는 동안(수 초~수십 초) DB 연결과 잠금을 잡지 않으려고, 그런 일은 `flow` 패키지에 둡니다. flow는 Service와
+  모델 포트만 부르고, DB에는 Service로만 닿습니다. 모델 답을 믿지 않고 다시 검사하는 일은 저장 단계(Service → BLO)가 합니다.
+- flow 목록: 그래프 추출·형태소 토큰·벡터 채우기(`core/job/flow`), 문서 성격 제안(`core/document/flow`), VOC 분석
+  (`core/issue/flow`), 이슈 지식화 초안(`core/knowledge/flow`), 배포 발송(`core/distribution/flow`), 검색 질의·평가 실행
+  (`core/retrieval/flow`), 도우미 실행(`core/assistant/flow`).
+- 스케줄러는 시각만 정하고 flow를 부릅니다. Controller는 질의·도우미 실행·평가 실행만 flow로 받고 나머지는 Service로 받습니다.
+- 배포 발송은 받는 사람마다 지금 트랜잭션의 savepoint를 씁니다(한 사람 실패가 다른 사람 발송을 되돌리지 않게).
+- 남은 `TransactionTemplate`은 개발용 시연 데이터를 넣는 `DemoSeedRunner` 하나입니다(업무 계층 밖, 시작할 때 한 번).

@@ -10,6 +10,7 @@
 // [S090] 2026-12-30 세션은 Service 입구에서(CurrentSession)
 // [S090] 2026-12-30 호출 방향 정리: 공통 기능은 BLO로 부르고, 세션은 Service 입구에서 꺼내 받음
 // [S107] 2027-01-01 문서 객체별 Service 하나로(DocumentService·DocumentService·DocumentService를 묶음), 기본 조회는 BaseService
+// [S108] 2027-01-01 기본 규칙과 같은 @Transactional 지움(Service 인터페이스 경계 AOP가 get·list·find·count는 읽기 전용, 나머지는 쓰기로 검)
 package com.ekl.core.document.service;
 
 import com.ekl.common.acl.RegistrationPolicyPreview;
@@ -120,31 +121,26 @@ class DocumentServiceImpl extends BaseServiceImpl<DocumentRow, DocumentBlo> impl
     }
 
     @Override
-    @Transactional
     public CommandResult create(RequestActor actor, String key, DocumentChange.Create input) {
         return commands.create(session(actor), key, input);
     }
 
     @Override
-    @Transactional
     public CommandResult addVersion(RequestActor actor, UUID id, String key, Long version, DocumentChange.File file) {
         return commands.addVersion(session(actor), id, key, version, file);
     }
 
     @Override
-    @Transactional
     public CommandResult publish(RequestActor actor, UUID id, UUID revision, String key, Long version) {
         return commands.publish(session(actor), id, revision, key, version);
     }
 
     @Override
-    @Transactional
     public CommandResult unpublish(RequestActor actor, UUID id, UUID revision, Long expectedVersion) {
         return commands.unpublish(session(actor), id, revision, expectedVersion);
     }
 
     @Override
-    @Transactional
     public CommandResult retire(RequestActor actor, UUID id, DocumentChange.Retire input) {
         return commands.retire(session(actor), id, input);
     }
