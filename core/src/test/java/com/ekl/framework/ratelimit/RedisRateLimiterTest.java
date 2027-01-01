@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S074] 2026-12-28 질의 횟수 제한 토큰 버킷을 실제 Redis(Core ACL 사용자)로 확인
+// [S109] 2027-01-01 채움 속도를 2초에 한 개로: 느린 기계에서 1.1초 대기가 두 개를 채워 흔들리던 시험
 package com.ekl.framework.ratelimit;
 
 import java.util.ArrayList;
@@ -34,20 +35,21 @@ class RedisRateLimiterTest {
 
     @Test
     void twoServersShareOneBucketAndItRefills() throws Exception {
-        var serverA = new RedisRateLimiter(redis, "query", 3, 60);
-        var serverB = new RedisRateLimiter(redis, "query", 3, 60);
+        // 30 a minute: one token every 2 s, so a slow machine (up to 1.8 s late) still sees exactly one new token.
+        var serverA = new RedisRateLimiter(redis, "query", 3, 30);
+        var serverB = new RedisRateLimiter(redis, "query", 3, 30);
         var person = UUID.randomUUID().toString();
         assertThat(serverA.take(person).allowed()).isTrue();
         assertThat(serverB.take(person).allowed()).isTrue();
         assertThat(serverA.take(person).allowed()).isTrue();
         var refused = serverB.take(person);
         assertThat(refused.allowed()).isFalse();
-        assertThat(refused.retryAfterSeconds()).isEqualTo(1);
+        assertThat(refused.retryAfterSeconds()).isEqualTo(2);
         // Somebody else has a bucket of their own.
         assertThat(serverB.take(UUID.randomUUID().toString()).allowed()).isTrue();
         // The bucket expires once it would be full again; nothing stays in Redis for an idle person.
-        assertThat(redis.getExpire(serverA.key(person))).isBetween(1L, 4L);
-        Thread.sleep(1100);
+        assertThat(redis.getExpire(serverA.key(person))).isBetween(1L, 8L);
+        Thread.sleep(2200);
         assertThat(serverA.take(person).allowed()).isTrue();
         assertThat(serverA.take(person).allowed()).isFalse();
     }

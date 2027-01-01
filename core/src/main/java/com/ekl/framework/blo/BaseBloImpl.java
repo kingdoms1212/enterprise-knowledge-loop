@@ -1,5 +1,6 @@
 // 개발 내역 (작업 번호는 회고 자료 commentList.txt와 같음)
 // [S107] 2027-01-01 기본 조회 템플릿: get(권한 판정 → 그 판정으로 행 조회 → 열람 감사), list(권한 조건 + 검색 + 쪽)
+// [S109] 2027-01-01 get도 목록과 같은 권한 조건 SQL로 행을 읽음(상세 전용 판정 없앰, 조회용 연결 행이 없으면 목록·상세 모두 닫힘)
 package com.ekl.framework.blo;
 
 import java.util.Optional;
@@ -10,7 +11,6 @@ import com.ekl.framework.dao.QueryOrder;
 import com.ekl.framework.dao.QueryPage;
 import com.ekl.framework.dao.ReadAccess;
 import com.ekl.framework.dao.ReadDao;
-import com.ekl.framework.dao.ReadScope;
 import com.ekl.framework.dao.SearchCondition;
 import com.ekl.framework.dao.Table;
 import com.ekl.framework.page.CursorPage;
@@ -22,9 +22,8 @@ import com.ekl.framework.session.SessionContext;
  * {@link #resourceType()} and keeps only its own methods.
  *
  * <ul>
- *     <li>{@link #get}: secured tables ask the permission layer, read the row under that decision (no read by id
- *     without one) and record the read, allowed or refused; rows secured through another resource use the READ
- *     condition of lists instead. An emergency grant reads nothing here: business
+ *     <li>{@link #get}: secured tables read the row under the READ condition of lists (the same SQL filter, no
+ *     detail-only check) and record the read, allowed or refused. An emergency grant reads nothing here: business
  *     details that allow it say so in their own methods. Open tables read the organization's row.</li>
  *     <li>{@link #list}: the permission condition (secured) or the organization (open), the query's own
  *     conditions, then a page of {@code limit} rows.</li>
@@ -51,15 +50,14 @@ public abstract class BaseBloImpl<T extends Record> implements BaseBlo<T> {
         if (!secured()) {
             return dao.findBySearch(organizationAccess(session), byId(id)).stream().findFirst();
         }
-        if (!table().idColumn().equals(table().resourceColumn())) {
-            // Rows secured through another resource (a distribution through its knowledge version): the READ
-            // condition of lists decides, so several rows of one resource are never read as one.
-            return dao.findBySearch(permissions.readFilter(session), byId(id)).stream().findFirst();
+        // One rule for lists and details: the row is read under the same READ condition as list (no detail-only
+        // check), so what a list does not show a detail does not open either (a missing lookup row closes both).
+        var row = dao.findBySearch(permissions.readFilter(session), byId(id)).stream().findFirst();
+        if (table().idColumn().equals(table().resourceColumn())) {
+            // The audit line keeps who asked and the policy revision; it never widens what the condition allowed.
+            audit.recordRead(session, id, resourceType(), permissions.checkRead(session, id, resourceType()),
+                    row.isPresent());
         }
-        var decision = permissions.checkRead(session, id, resourceType());
-        var row = decision.allowed() && !decision.emergency() && ReadScope.isFor(decision.scope(), id)
-                ? dao.findReadable(decision.scope()) : Optional.<T>empty();
-        audit.recordRead(session, id, resourceType(), decision, row.isPresent());
         return row;
     }
 

@@ -5,6 +5,7 @@
 // [S023] 2026-11-29 VOC와 Case를 이슈 하나로 통합
 // [S037] 2026-11-30 허용 범위 일괄 계산
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
+// [S109] 2027-01-01 참조·부모의 조회용 행(closure·policy_paths)이 있는지 같이 읽음(목록 SQL과 같은 판정)
 package com.ekl.common.acl.dao;
 
 import com.ekl.common.acl.AuthorizationDimensionValue;
@@ -23,6 +24,15 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 class AuthorizationDaoImpl implements AuthorizationDao {
+    /** The search lookup row of the current parent exists (the list SQL needs it, AccessConditions.path). */
+    private static final String PARENT_INDEXED = """
+            (rp.parent_resource_id is null or exists (select 1 from iam.resource_policy_paths pp
+                 where pp.resource_id = rp.resource_id and pp.ancestor_resource_id = rp.parent_resource_id))""";
+    /** The search lookup row of a dependency exists (the list SQL needs it, AccessConditions.permitted). */
+    private static final String INDEXED = """
+            exists (select 1 from iam.resource_dependency_closure dc where dc.resource_id = d.resource_id
+                     and dc.source_resource_id = d.depends_on_resource_id and dc.action = d.required_action)""";
+
     private final JdbcClient jdbc;
 
     AuthorizationDaoImpl(JdbcClient jdbc) {
@@ -104,7 +114,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
         return jdbc.sql("""
                 select rp.resource_id, rp.acl_id, rp.policy_revision, rp.classification_level, rp.blocked,
                        rp.parent_resource_id, sr.resource_type, rp.department_scope_mode, rp.customer_scope_mode,
-                       rp.project_scope_mode
+                       rp.project_scope_mode, %s as parent_indexed
                   from iam.resource_policies rp
                   join iam.secured_resources sr on sr.id = rp.resource_id and sr.organization_id = rp.organization_id
                   join iam.acls acl on acl.id = rp.acl_id and acl.organization_id = rp.organization_id
@@ -113,13 +123,13 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                                     where d.id = sr.id and d.disposed_at is not null)
                    and not exists (select 1 from intake.document_folders f
                                     where f.id = sr.id and f.archived_at is not null)
-                """).param("orgId", organizationId).param("resourceId", resourceId)
+                """.formatted(PARENT_INDEXED)).param("orgId", organizationId).param("resourceId", resourceId)
                 .query((row, index) -> new AuthorizationPolicy(row.getObject("resource_id", UUID.class),
                         row.getObject("acl_id", UUID.class), row.getLong("policy_revision"),
                         row.getObject("classification_level", Integer.class), row.getBoolean("blocked"),
                         row.getObject("parent_resource_id", UUID.class), row.getString("resource_type"),
                         row.getString("department_scope_mode"), row.getString("customer_scope_mode"),
-                        row.getString("project_scope_mode"))).optional();
+                        row.getString("project_scope_mode"), row.getBoolean("parent_indexed"))).optional();
     }
 
     @Override
@@ -171,12 +181,12 @@ class AuthorizationDaoImpl implements AuthorizationDao {
     @Override
     public List<AuthorizationDependency> loadDependencies(UUID resourceId) {
         return jdbc.sql("""
-                select depends_on_resource_id, required_action
-                  from iam.resource_dependencies
-                 where resource_id = :resourceId and released_by_review_id is null
-                """).param("resourceId", resourceId)
+                select d.depends_on_resource_id, d.required_action, %s as indexed
+                  from iam.resource_dependencies d
+                 where d.resource_id = :resourceId and d.released_by_review_id is null
+                """.formatted(INDEXED)).param("resourceId", resourceId)
                 .query((row, index) -> new AuthorizationDependency(row.getObject("depends_on_resource_id", UUID.class),
-                        row.getString("required_action"))).list();
+                        row.getString("required_action"), row.getBoolean("indexed"))).list();
     }
 
     @Override
@@ -186,7 +196,7 @@ class AuthorizationDaoImpl implements AuthorizationDao {
             jdbc.sql("""
                     select rp.resource_id, rp.acl_id, rp.policy_revision, rp.classification_level, rp.blocked,
                            rp.parent_resource_id, sr.resource_type, rp.department_scope_mode, rp.customer_scope_mode,
-                           rp.project_scope_mode
+                           rp.project_scope_mode, %s as parent_indexed
                       from iam.resource_policies rp
                       join iam.secured_resources sr on sr.id = rp.resource_id and sr.organization_id = rp.organization_id
                       join iam.acls acl on acl.id = rp.acl_id and acl.organization_id = rp.organization_id
@@ -195,13 +205,13 @@ class AuthorizationDaoImpl implements AuthorizationDao {
                                         where d.id = sr.id and d.disposed_at is not null)
                        and not exists (select 1 from intake.document_folders f
                                         where f.id = sr.id and f.archived_at is not null)
-                    """).param("orgId", organizationId).param("ids", chunk)
+                    """.formatted(PARENT_INDEXED)).param("orgId", organizationId).param("ids", chunk)
                     .query((row, index) -> new AuthorizationPolicy(row.getObject("resource_id", UUID.class),
                             row.getObject("acl_id", UUID.class), row.getLong("policy_revision"),
                             row.getObject("classification_level", Integer.class), row.getBoolean("blocked"),
                             row.getObject("parent_resource_id", UUID.class), row.getString("resource_type"),
                             row.getString("department_scope_mode"), row.getString("customer_scope_mode"),
-                            row.getString("project_scope_mode"))).list()
+                            row.getString("project_scope_mode"), row.getBoolean("parent_indexed"))).list()
                     .forEach(policy -> result.put(policy.resourceId(), policy));
         }
         return result;
@@ -250,13 +260,13 @@ class AuthorizationDaoImpl implements AuthorizationDao {
         var result = new java.util.HashMap<UUID, List<AuthorizationDependency>>();
         for (var chunk : chunks(resourceIds)) {
             jdbc.sql("""
-                    select resource_id, depends_on_resource_id, required_action
-                      from iam.resource_dependencies
-                     where resource_id in (:ids) and released_by_review_id is null
-                    """).param("ids", chunk)
+                    select d.resource_id, d.depends_on_resource_id, d.required_action, %s as indexed
+                      from iam.resource_dependencies d
+                     where d.resource_id in (:ids) and d.released_by_review_id is null
+                    """.formatted(INDEXED)).param("ids", chunk)
                     .query((row, index) -> java.util.Map.entry(row.getObject("resource_id", UUID.class),
                             new AuthorizationDependency(row.getObject("depends_on_resource_id", UUID.class),
-                                    row.getString("required_action")))).list()
+                                    row.getString("required_action"), row.getBoolean("indexed")))).list()
                     .forEach(entry -> result.computeIfAbsent(entry.getKey(), key -> new java.util.ArrayList<>()).add(entry.getValue()));
         }
         return result;

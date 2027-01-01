@@ -37,6 +37,7 @@
 // [S099] 2027-01-01 업무 예외 타입으로 확인
 // [S103] 2027-01-01 시험에서만 쓰던 Service(조회 위임 15개)를 지우고 시험은 BLO 인터페이스로 확인
 // [S107] 2027-01-01 기본 조회 템플릿(BaseBlo get·list)이 개별 권한 판정과 같은 행만 읽는지 확인
+// [S109] 2027-01-01 목록·상세 양방향 같음, 조회용 연결 행이 없는 참조는 목록·상세 모두 닫힘
 package com.ekl.core.it;
 
 import com.ekl.common.acl.ResourceSearchScope;
@@ -70,6 +71,8 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
     private com.ekl.common.document.blo.DocumentBlo documentRows;
     @org.springframework.beans.factory.annotation.Autowired
     private com.ekl.core.issue.blo.IssueBlo issueRows;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.ekl.common.acl.dao.PolicyGraphDao policyGraph;
     private AccessSteps access;
     private IssueSteps issues;
     private RetrievalSteps retrievalSteps;
@@ -193,6 +196,8 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             jdbc.update("""
                     insert into iam.resource_dependencies(resource_id, depends_on_resource_id) values (?, ?)
                     """, documentId, loginFixtureId(57));
+            // What Core does after it records a reference: the lookup rows lists and details both read.
+            policyGraph.refreshDependencies(List.of(documentId));
             assertThat(authRequest(client, "GET", documentPath, null, authenticatedCookie, null)
                     .statusCode()).isEqualTo(404);
             var restricted = authRequest(client, "GET", "/api/v1/documents?view=RECENT", null, authenticatedCookie, null);
@@ -518,12 +523,13 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             templateRows += assertTemplateReadsMatchChecks(session, "ISSUE", issueRows, com.ekl.core.issue.IssueSummary::id);
         }
         assertThat(templateRows).isPositive();
+        assertMissingLookupRowClosesListAndDetail(sessions);
         assertSearchFilterMatchesEvaluation();
     }
 
     /**
      * The base read template reads only what a single check allows: get returns a row only under a normal READ
-     * grant (never through an emergency grant), and list pages only through rows get returns.
+     * grant (never through an emergency grant), and get and list read exactly the same rows.
      */
     private <T extends Record> int assertTemplateReadsMatchChecks(com.ekl.framework.session.SessionContext session,
                                                                    String type,
@@ -550,10 +556,74 @@ class BusinessFlowScenarioTest extends IntegrationTestBase {
             page.items().forEach(row -> listed.add(idOf.apply(row)));
             cursor = page.nextCursor();
         } while (cursor != null);
-        // A list may show less than single reads (a dependency whose closure is not computed yet hides the row from
-        // the list SQL), never more.
-        assertThat(got).as("template list %s for %s", type, session.assignmentId()).containsAll(listed);
+        // Both ways: what a list shows a detail opens, and what a list does not show a detail does not open.
+        assertThat(got).as("template list %s for %s", type, session.assignmentId()).isEqualTo(listed);
         return listed.size();
+    }
+
+    /**
+     * A reference (dependency) whose lookup row is not computed yet: the list hides the document, and so do the
+     * template detail and the single check every other detail uses. One rule for all of them.
+     */
+    private void assertMissingLookupRowClosesListAndDetail(List<com.ekl.framework.session.SessionContext> sessions) {
+        for (var session : sessions) {
+            var visible = new java.util.ArrayList<UUID>();
+            String cursor = null;
+            do {
+                var page = documentRows.list(session, com.ekl.framework.dao.Query.all(), cursor, 50);
+                page.items().forEach(row -> visible.add(row.id()));
+                cursor = page.nextCursor();
+            } while (cursor != null);
+            // Sources: other documents or issues the same person reads.
+            var sources = new java.util.ArrayList<>(visible);
+            String issueCursor = null;
+            do {
+                var page = issueRows.list(session, com.ekl.framework.dao.Query.all(), issueCursor, 50);
+                page.items().forEach(row -> sources.add(row.id()));
+                issueCursor = page.nextCursor();
+            } while (issueCursor != null);
+            UUID document = null;
+            UUID source = null;
+            for (int i = 0; i < visible.size() && document == null; i++) {
+                for (int j = 0; j < sources.size() && document == null; j++) {
+                    if (visible.get(i).equals(sources.get(j))) continue;
+                    // A pair with no reference yet in either direction.
+                    var taken = jdbc.queryForObject("""
+                            select count(*) from iam.resource_dependencies
+                             where (resource_id = ? and depends_on_resource_id = ?)
+                                or (resource_id = ? and depends_on_resource_id = ?)
+                            """, Integer.class, visible.get(i), sources.get(j), sources.get(j), visible.get(i));
+                    if (taken == 0) {
+                        document = visible.get(i);
+                        source = sources.get(j);
+                    }
+                }
+            }
+            if (document == null) continue;
+            jdbc.update("insert into iam.resource_dependencies (resource_id, depends_on_resource_id, required_action)"
+                    + " values (?, ?, 'READ')", document, source);
+            try {
+                var single = authorization.check(session, document, "DOCUMENT", "READ");
+                assertThat(single.allowed()).as("single check without the lookup row (the case lists and details"
+                        + " used to disagree on)").isFalse();
+                assertThat(single.reasonCode()).isEqualTo("SOURCE_READ_REQUIRED");
+                assertThat(documentRows.get(session, document)).as("detail without its lookup row").isEmpty();
+                var listed = new java.util.HashSet<UUID>();
+                String next = null;
+                do {
+                    var page = documentRows.list(session, com.ekl.framework.dao.Query.all(), next, 50);
+                    page.items().forEach(row -> listed.add(row.id()));
+                    next = page.nextCursor();
+                } while (next != null);
+                assertThat(listed).as("list without its lookup row").doesNotContain(document);
+            } finally {
+                jdbc.update("delete from iam.resource_dependencies where resource_id = ? and depends_on_resource_id = ?",
+                        document, source);
+            }
+            assertThat(documentRows.get(session, document)).as("opens again once the reference is gone").isPresent();
+            return;
+        }
+        throw new AssertionError("no session reads a document and another resource");
     }
 
     /**

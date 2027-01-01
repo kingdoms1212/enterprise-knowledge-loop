@@ -275,6 +275,21 @@ framework/blo       BaseBlo<T>            get · list
   `AuthorizationBlo`·`AuditBlo`·`CommandBlo`가 구현합니다(framework가 업무를 모르게).
 - 이슈·지식·배포·문서·폴더는 `BaseCrudService`(기본 쓰기)를 열지 않습니다. 기본 쓰기는 결재·상태 전이·멱등 키를 건너뛰기 때문에,
   이 객체들의 쓰기는 고유 명령(결재 상신, 종결 등)으로만 합니다.
+- 상세(`get`)도 목록(`list`)과 **같은 권한 조건 SQL**로 행을 읽습니다. 상세 전용 판정은 없습니다. 개별 판정
+  (`AuthorizationBlo.check`, 문서 상세·긴급 열람 등이 씀)도 같은 규칙이라, 조회용 행(참조의 `resource_dependency_closure`,
+  부모의 `resource_policy_paths`)이 아직 없으면 목록·상세·개별 판정 모두 닫힙니다. 시나리오 시험이 양방향(목록에 나오면
+  상세가 열리고, 안 나오면 안 열림)과 조회용 행이 빠진 경우를 확인합니다. 열람 감사에는 개별 판정의 사람·정책 판도 남깁니다.
+
+### 소유 DAO 표 30개 분류
+
+| 분류 | 표 | 처리 |
+|---|---|---|
+| 객체 Service가 `BaseService` 받음(기본 get·list, 쓰기는 고유 명령) | `intake.documents`, `intake.document_folders`, `casework.issues`, `knowledge.knowledge_versions`, `distribution.distributions` | 템플릿 적용. 결재·상태 전이·멱등 키가 있어 `BaseCrudService` 쓰기는 열지 않음 |
+| 추가만(`AppendOnlyDao`) | `audit.audit_events`, `ops.feedback` | 기록은 BLO가 남기고 API로 고치거나 지우지 않음 |
+| 화면 읽기가 다른 표와 엮은 모양 | `iam.resource_policies`, `iam.acls`, `iam.emergency_access_grants`, `iam.no_reader_alerts`, `iam.policy_change_requests`, `iam.org_change_events`, `ops.assistant_runs`, `casework.issue_department_tasks`, `casework.knowledge_candidates`, `knowledge.approval_lines`, `ops.active_pipeline`, `eval.eval_sets`, `eval.eval_runs`, `intake.document_category_suggestions` | API가 돌려주는 모양(결재선·대상 이름·단계 등을 엮은 record)이 표 한 줄(T)과 달라 기본 get·list로 바꾸면 응답이 바뀜. 쓰기도 상태 전이(신청→승인·반려 등)라 고유 메서드 유지 |
+| 내부 작업 표(API 조회 없음) | `intake.blobs`, `ops.idempotency_keys`, `iam.login_attempts`, `iam.principals`, `ops.outbox`, `knowledge.index_revisions`, `knowledge.graph_relations`, `intake.source_datasets`, `casework.ai_analyses` | BLO만 씀. 부르는 곳 없는 Service를 만들지 않음(안 쓰는 코드 정리 원칙) |
+
+기본 넣기·고치기·지우기 SQL은 모든 소유 DAO가 이미 DAO Base(`TableWriter`)로 씁니다([4절](#4-dao-base-구조)).
 
 ## 15. 트랜잭션·로그 AOP: Service 인터페이스 경계
 

@@ -589,7 +589,7 @@ flowchart LR
 | AclResource | record | A policy the department owns. |
 | AclRuleSet | record | A set of ACL rules, stored once per organization and canonical content (rows of iam.aces). |
 | AuthorizationAce | record |  |
-| AuthorizationDependency | record |  |
+| AuthorizationDependency | record | One unreleased dependency of a resource: the source, the action needed on it, and whether the search lookup row (resource_dependency_closure) for it exists. |
 | AuthorizationDimensionValue | record |  |
 | AuthorizationPolicy | record |  |
 | AuthorizationRule | record |  |

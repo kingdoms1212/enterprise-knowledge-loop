@@ -7,6 +7,7 @@
 // [S037] 2026-11-30 허용 범위 일괄 계산
 // [S050] 2026-12-08 검색 권한 계산을 ACL OID 집합(SearchFilter)으로 변경
 // [S090] 2026-12-30 목록 조회용 READ 필터(ReadFilter)
+// [S109] 2027-01-01 조회용 행이 없는 참조·부모는 닫힘(목록 SQL과 같은 규칙, 목록·상세 판정 하나로)
 package com.ekl.common.acl.blo;
 
 import com.ekl.common.acl.AuthorizationDependency;
@@ -237,6 +238,10 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         if (policy.blocked()) {
             return Outcome.deny("POLICY_BLOCKED");
         }
+        // Same rule as the list SQL: a parent without its lookup path row is an invalid path.
+        if (!policy.parentIndexed()) {
+            return Outcome.deny("INVALID_POLICY_PATH");
+        }
         if (actor.clearance() == null || policy.classification() == null
                 || actor.clearance() < policy.classification()) {
             return Outcome.deny("CLEARANCE_REQUIRED");
@@ -261,6 +266,10 @@ class AuthorizationBloImpl implements AuthorizationBlo {
         }
 
         for (var dependency : lookup.dependencies(policy.resourceId())) {
+            // Same rule as the list SQL: a reference without its lookup row is closed, in lists and details alike.
+            if (!dependency.indexed()) {
+                return Outcome.deny("SOURCE_READ_REQUIRED");
+            }
             var source = lookup.policy(actor.organizationId(), dependency.resourceId()).orElse(null);
             if (source == null) {
                 return Outcome.deny("SOURCE_READ_REQUIRED");
